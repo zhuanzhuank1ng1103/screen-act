@@ -1893,6 +1893,8 @@ async function submitOverlayText(text, exec) {
 // 不使用浏览器麦克风，也不常驻占麦。
 // ---------------------------------------------------------------------------
 let voiceCaptureBusy = false
+let voiceListenAbort = null
+let voiceListenGen = 0
 let voiceCancelRequested = false
 let voiceUiNoticeToken = 0
 let voiceSpeakChild = null
@@ -2017,7 +2019,7 @@ async function speakVoiceNow(text) {
   }
 }
 
-async function transcribeWavBuffer(wav, providerId = '', language = '') {
+async function transcribeWavBuffer(wav, providerId = '', language = '', signal = null) {
   const stt = screenHostCtx?.get?.('speechToText')
   if (!stt) throw new Error('语音识别服务未启用（请在 DSH 插件里启用「语音输入」）')
   const snap = stt.snapshot()
@@ -2030,7 +2032,7 @@ async function transcribeWavBuffer(wav, providerId = '', language = '') {
   const request = { audio: new Uint8Array(wav), providerId: pick.id }
   if (language) request.language = language
   const spec = stt.resolve(request)
-  const result = await stt.transcribe(spec, new AbortController().signal)
+  const result = await stt.transcribe(spec, signal || new AbortController().signal)
   return String(result?.text ?? '').trim()
 }
 
@@ -2069,6 +2071,9 @@ async function startVoiceListen(dryRun = false, interrupt = false, forceProvider
   if (!ownerSession) return { ok: false, text: '还没有接入会话：先调用一次 screen_look 或 screen_hud' }
   if (!overlayStatus().running) return { ok: false, text: '桌面圆团没有运行' }
   voiceCaptureBusy = true
+  const voiceGen = ++voiceListenGen
+  const voiceAbort = new AbortController()
+  voiceListenAbort = voiceAbort
   voiceCancelRequested = false
   stopVoiceSpeech() // 按 Ctrl+Alt+V 打断正在朗读的回复，马上让麦克风听你
   stopVoiceWake()
@@ -2097,6 +2102,7 @@ async function startVoiceListen(dryRun = false, interrupt = false, forceProvider
       if (rec.error === 'speech too long') throw new Error('说话时间太长，说完稍停一下')
       throw new Error(rec.error || '录音失败')
     }
+    if (voiceCancelRequested) throw new Error('已停止听写')
     const pcm = Buffer.alloc(rec.samples.length * 2)
     for (let i = 0; i < rec.samples.length; i++) {
       const s = Math.max(-1, Math.min(1, rec.samples[i]))
@@ -2108,9 +2114,10 @@ async function startVoiceListen(dryRun = false, interrupt = false, forceProvider
     sendVoiceUi('thinking')
     sendOverlay('VOICELEVEL 0')
     const tAsr = Date.now()
-    const text = await transcribeWavBuffer(wav, forceProvider, forceProvider === 'sensevoice-local' ? 'zh' : '')
+    const text = await transcribeWavBuffer(wav, forceProvider, forceProvider === 'sensevoice-local' ? 'zh' : '', voiceAbort.signal)
     timing.asrMs = Date.now() - tAsr
     timing.asr = lastAsrProvider
+    if (voiceCancelRequested) throw new Error('已停止听写')
     if (!text) throw new Error('没有听清，再说一次？')
     voiceLastText = text
     if (dryRun) return { ok: true, text: '听写自检：' + text }
@@ -2137,13 +2144,16 @@ async function startVoiceListen(dryRun = false, interrupt = false, forceProvider
     sendVoiceUi(voiceNoticeText(msg), 2400)
     return { ok: false, text: '语音失败：' + msg }
   } finally {
-    voiceListenChild = null
-    voiceCancelRequested = false
-    if (wavPath) unlink(wavPath).catch(() => { })
-    sendOverlay('VOICELEVEL 0')
-    voiceCaptureBusy = false
-    if (!voiceNotice) sendVoiceUi('idle')
-    syncVoiceWake()
+    if (voiceGen === voiceListenGen) {
+      voiceListenChild = null
+      voiceCancelRequested = false
+      voiceListenAbort = null
+      if (wavPath) unlink(wavPath).catch(() => { })
+      sendOverlay('VOICELEVEL 0')
+      voiceCaptureBusy = false
+      if (!voiceNotice) sendVoiceUi('idle')
+      syncVoiceWake()
+    }
   }
 }
 
@@ -2361,7 +2371,7 @@ function handleOverlayEvent(line, exec) {
     } else if (line === 'VC_TOGGLE') {
       void startVoiceListen()
     } else if (line === 'VOICE_TOGGLE') {
-      if (voiceCaptureBusy) { voiceCancelRequested = true; try { voiceListenChild?.kill?.() } catch { } }
+      if (voiceCaptureBusy) { voiceCancelRequested = true; try { voiceListenAbort?.abort?.() } catch { } try { voiceListenChild?.kill?.() } catch { } try { sendVoiceUi('idle') } catch { } }
       else { if (voiceSpeakChild || voiceSpeakAbort) stopVoiceSpeech(); void startVoiceListen() }
     } else if (line === 'STOP_SPEECH') {
       stopVoiceSpeech()

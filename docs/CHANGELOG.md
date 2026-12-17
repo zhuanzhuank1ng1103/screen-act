@@ -1,5 +1,11 @@
 # 更新日志
 
+## 0.54.0 — 语音识别取消修复：识别中再点语音不会再「取消无效 + 两条合成一条」
+- 朋友复现：抽屉语音 → 说完快速点语音按钮（识别中）→ 抽屉顶端没看到正在识别 → 等一会再说一次 → 两次语音被合成一条发给 DSH。
+- 根因：thinking 阶段点语音只置 voiceCancelRequested + kill 已经结束的录音子进程；正在跑的 speechToText.transcribe() 没有取消信号、代码也不检查取消标记 → 识别完照样 sendVoiceTranscript → 第一条也进队列，和第二条合并。
+- 修：transcribeWavBuffer 接受 AbortSignal；startVoiceListen 建 AbortController（voiceListenAbort）+ voiceListenGen 守卫；取消时 abort ASR + kill 录音；录音后 / 识别后各检查一次 voiceCancelRequested，丢弃结果；取消时立即 sendVoiceUi('idle')；finally 只在同 generation 时收尾。
+- UI：thinking 状态顶部文案改为「正在识别…」；麦克风提示「正在识别… 点一下取消」。
+- 版本 0.54.0。
 ## 0.53.0 — 只看抽屉也不漏事：授权提醒 + 消息排队可管 + CUA 时抽屉让路
 - 需求：用户只看圆团抽屉时，CUA 应用授权 / 系统键鼠授权请求全不知情。
 - 保持 0.52.3 的放行（授权仍走 DSH 原生卡，不拦截、不代替回答）；新增只读提醒：
