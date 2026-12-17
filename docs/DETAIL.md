@@ -27,7 +27,7 @@ screen-act 为 DeepSeek Harness 加上一层桌面感知与互动：本地 OCR �
 | `screen_act_background` | 把长任务放到独立会话 |
 | `screen_act_voice` | 语音输入与朗读（可选） |
 
-**安装**：见 [README](../README.md#30-秒上手)。需要 Windows x64 + DeepSeek Harness 桌面版。装好后在新会话说「一键部署 screen-act」（`screen_act_setup`）即可：自动接入会话、拉起圆团、预热本地 OCR（首次下载约 30 MB 模型）并报告还缺什么。
+**安装**：见 [README](../README.md#30-秒上手)。需要 Windows x64 + DeepSeek Harness 桌面版。最快是按包名装：DSH 插件 → 添加插件 → 输入 `dsh-screen-act`（npm，国内走 npmmirror）；装好后对 AI 说「一键部署 screen-act」。装好后在新会话说「一键部署 screen-act」（`screen_act_setup`）即可：自动接入会话、拉起圆团、预热本地 OCR（首次下载约 30 MB 模型）并报告还缺什么。
 
 想了解动机、设计取舍与更多细节，继续往下看。
 

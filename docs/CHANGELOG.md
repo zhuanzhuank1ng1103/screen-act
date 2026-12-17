@@ -1,5 +1,10 @@
 # 更新日志
 
+## 0.52.2 — 发布到 npm：现在可以按包名 `dsh-screen-act` 安装
+- 0.52.1 已发布到 npm（首次发布先出现 0.0.0-stage 占位，随后 0.52.1 上线，npm view 确认）。
+- README「30 秒上手」改为优先按包名装：DSH → 插件 → 添加插件 → 输入 **dsh-screen-act**（或 dsh plugin --profile desktop add dsh-screen-act）。走 npm registry（国内 npmmirror），快；以后插件页出现 Versions / Update available 可点更新。
+- 从 GitHub / 本地目录安装保留为「改代码 / 离线」方式。
+- sync-screen-act.mjs 生成开源版 package.json 时自动删掉 private（npm publish 必须）。版本 0.52.2。
 ## 0.52.1 — 猪团去掉嘴巴（更可爱）
 - 按用户要求：猪团六种表情的嘴巴全去掉（脚本不再输出 M[mood]），其它元素不变：眼睛、粉鼻头、腮红、耳朵、浅蓝翅膀、小星星、短手短脚。
 - 重新生成 lib/overlay/assets/companion-pig-*.svg/.png、COMPANION_PREVIEWS（6×10）与 previews/pig-neutral.png / pig-happy.png / docs/media/pig.png。

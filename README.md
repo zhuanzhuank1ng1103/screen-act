@@ -22,11 +22,20 @@ AI 会自己选合适的工具做事，你不需要记任何命令。
 
 **需要**：Windows x64 · 已安装 DeepSeek Harness 桌面版（`engines.dsh: ^0.3.0-rc.2`）
 
-1. 下载本仓库（`Code → Download ZIP` 解压，或 `git clone`）到某个目录，比如 `D:\screen-act`。
-2. 打开 DSH → 左侧「插件」→「添加插件」→ 选择**这个目录**（里面有 `package.json` 的那一层）→ 确认安装、启用。
-3. 新开一个会话，对 AI 说 **「一键部署 screen-act」**——它会调用 `screen_act_setup`：自动接入当前会话、拉起圆团、预热本地 OCR（首次约 30 MB 模型自动下载），并告诉你还缺什么。
+### 按包名安装（最快，推荐）
+
+1. 打开 DSH → 左侧「插件」→「添加插件」→ 输入 **`dsh-screen-act`** → 确认安装、启用。
+2. 新开一个会话，对 AI 说 **「一键部署 screen-act」**——它会调用 `screen_act_setup`：自动接入当前会话、拉起圆团、预热本地 OCR（首次约 30 MB 模型自动下载），并告诉你还缺什么。
    （设置 → 小助手设置 → 环境自检 卡片里也有一个 **「一键部署环境」** 按钮。以后日常排查说「检查一下 screen-act」→ `screen_act_check` 只读自检。）
-4. 再试一句：**「看看屏幕上有什么，把『保存』指给我看」**。
+3. 再试一句：**「看看屏幕上有什么，把『保存』指给我看」**。
+
+也可以命令行安装：`dsh plugin --profile desktop add dsh-screen-act`。安装走 npm registry（国内会走 npmmirror 镜像），比从 GitHub 拉快；以后有新版本，插件页里会出现 **Versions / Update available**，点一下就能更新。
+
+### 从 GitHub 安装（改代码 / 离线时用）
+
+1. 下载本仓库（`Code → Download ZIP` 解压，或 `git clone`）到某个目录，比如 `D:\screen-act`。
+2. DSH → 左侧「插件」→「添加插件」→ 选择**这个目录**（里面有 `package.json` 的那一层）→ 确认安装、启用。
+3. 之后同上：新会话对 AI 说「一键部署 screen-act」。
 
 第一次安装要联网装一次依赖（`rapidocr-node` 等）；装好之后，看屏的文字识别都在本地跑，**不联网、0 API token**。
 
