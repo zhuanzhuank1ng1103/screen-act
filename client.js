@@ -234,6 +234,16 @@ window.__ModuleLoader__.load({
         if (!scaleRef.current || document.activeElement !== scaleRef.current) setScaleUi(v)
       }, [value.companionScale])
 
+      // 拖动时每帧最多一次：直接让 host 把 csize 立刻推给 overlay（不等配置保存往返），跟手。
+      const scalePreviewFrameRef = React.useRef(0)
+      const queueScalePreview = (v) => {
+        if (scalePreviewFrameRef.current) cancelAnimationFrame(scalePreviewFrameRef.current)
+        scalePreviewFrameRef.current = requestAnimationFrame(() => {
+          scalePreviewFrameRef.current = 0
+          try { fetch('/screen-act/scale-preview?v=' + encodeURIComponent(String(v)), { cache: 'no-store' }).catch(() => { }) } catch { }
+        })
+      }
+
       // 大小滑块：单飞（single-flight）。上一次写入回来前只记最新值，回来立刻发最新值，拖动越快也不会堆积中间值。
       const scaleWantedRef = React.useRef(null)
       const scaleInflightRef = React.useRef(false)
@@ -550,7 +560,7 @@ window.__ModuleLoader__.load({
               type: 'range', min: 0.7, max: 1.4, step: 0.05,
               value: scaleUi, 'aria-label': '小伙伴大小',
               disabled,
-              onChange: e => { const v = Number(e.target.value); setScaleUi(v); pushScale(v) },
+              onChange: e => { const v = Number(e.target.value); setScaleUi(v); queueScalePreview(v); pushScale(v) },
               style: { width: '150px' },
             }),
             h('span', { className: 'sa-desc', style: { minWidth: '40px' } }, Math.round(scaleUi * 100) + '%'),

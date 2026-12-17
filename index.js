@@ -1747,17 +1747,17 @@ async function runSelfCheck(exec) {
         add('vision', '模型看图能力', 'ok', `${label} 声明支持图片输入（${mods.join(', ')}）`)
       } else {
         add('vision', '模型看图能力', 'warn',
-          `${label} 没有声明图片输入（${mods.join(', ') || '未声明'}）：DSH 会把图剥掉，原生看图/OCR 不可靠时的补看会用不了；本地 OCR 仍可用。`
-          + ' 换一个声明支持图片的模型，或在确认网关真的支持后，在 DSH 的模型配置里给它加 input: [text, image]（改前先备份）。')
+          `${label} 没有声明图片输入（${mods.join(', ') || '未声明'}）：DSH 会把图剥掉，原生看图 / OCR 拿不准时的补看用不了；本地 OCR 仍可用。修法：设置 → 模型 → 展开该模型 → Input types 勾上 Image（保留 Text）→ Apply。`)
         visionHelp = {
           title: '当前模型没有声明支持图片输入',
           route: label,
           steps: [
-            '在 DSH 的模型选择里换一个声明支持图片输入的模型。',
-            '如果当前模型/网关确实支持图片：在 DSH 的模型配置里给它补上 input: [text, image]（改前先备份）。',
-            '改完回到这里点「再检查一次」。本地 OCR 不依赖图片输入，仍可用。',
+            '打开 DSH 的 设置 → 模型，找到当前在用的模型（点该行 / Model options 展开）。',
+            '在「Input types（输入类型）」勾上 Image（Text 保留别取消）→ Apply 保存。DeepSeek 路由存的是 inputModalities；pi-ai 路由存的是 input: [text, image]。',
+            '回到这里点「重新检查」或说「检查一下 screen-act」。模型收回图后原生看图可用；本地 OCR 不受影响。',
+            '如果这个模型/网关本身不支持图片：在模型选择里换一个声明支持图片输入的模型。',
           ],
-          copyText: `模型 ${label} 没有声明图片输入（inputModalities: ${mods.join(', ') || '未声明'}）。可换一个声明支持图片输入的模型；若网关确实支持图片，给它的模型配置补 input: [text, image]（改前备份）。本地 OCR 仍可用。`,
+          copyText: `模型 ${label} 没有声明图片输入（inputModalities: ${mods.join(', ') || '未声明'}）。修法：DSH 设置 → 模型 → 展开该模型 → Input types 勾上 Image（保留 Text）→ Apply。DeepSeek 路由写 inputModalities，pi-ai 路由写 input: [text, image]；也可以换成声明支持图片的模型。本地 OCR 仍可用。`,
         }
       }
     } catch (error) {
@@ -1822,7 +1822,12 @@ async function runSetup(exec) {
   if (manual.length) {
     lines.push('', '还需要你留意（不影响本地看屏）：')
     for (const c of manual) lines.push(`· ${c.title}：${c.detail}`)
-  } else if (steps.every((s) => s.ok)) {
+  }
+  if (check?.visionHelp) {
+    lines.push('', '让模型支持图像输入（可选；本地 OCR 仍可用）：')
+    check.visionHelp.steps.forEach((x, i) => lines.push(`${i + 1}. ${x}`))
+  }
+  if (!manual.length && steps.every((s) => s.ok)) {
     lines.push('', '环境就绪！可以直接对 AI 说：「看看屏幕上有什么」「把『保存』指给我看」。')
   }
   return {
@@ -2616,6 +2621,7 @@ function normalizeDrawerLabel(value) {
   return chars.length >= 2 ? chars.slice(0, 6).join('') : '主会话'
 }
 
+let companionScalePreview = null
 function readUiConfig() {
   const c = screenConfig
   const glow = cfgValue(c?.glow, 'soft')
@@ -2646,7 +2652,7 @@ function readUiConfig() {
     glow: ['off', 'soft', 'strong'].includes(glow) ? glow : 'soft',
     companionColor: ['original', 'ocean', 'lavender', 'peach', 'amber', 'sakura', 'cloud', 'mint', 'butter', 'cocoa'].includes(cfgValue(c?.companionColor, 'original')) ? cfgValue(c?.companionColor, 'original') : 'original',
     companionShape: ['blob', 'star', 'cloud', 'cat', 'ghost', 'pig'].includes(cfgValue(c?.companionShape, 'blob')) ? cfgValue(c?.companionShape, 'blob') : 'blob',
-    companionScale: (() => { const v = Number(cfgValue(c?.companionScale, 1)); return Number.isFinite(v) ? Math.max(0.7, Math.min(1.4, Math.round(v * 100) / 100)) : 1 })(),
+    companionScale: companionScalePreview != null ? companionScalePreview : (() => { const v = Number(cfgValue(c?.companionScale, 1)); return Number.isFinite(v) ? Math.max(0.7, Math.min(1.4, Math.round(v * 100) / 100)) : 1 })(),
     reduceMotion: cfgValue(c?.reduceMotion, false) === true,
     fontSize: fontSize === 'large' ? 'large' : 'standard',
     resetPositionToken: String(cfgValue(c?.resetPositionToken, '') || ''),
@@ -2750,6 +2756,10 @@ export function apply(ctx, config) {
     const disposeSettings = ctx.on('settings/document-updated', (ns) => {
       if (ns !== 'screen-act' && ns !== '@local/screen-act') return
       syncOwnerFromConfig()
+      if (companionScalePreview != null) {
+        const sv = Number(cfgValue(screenConfig?.companionScale, NaN))
+        if (Number.isFinite(sv) && Math.abs(sv - companionScalePreview) < 0.001) companionScalePreview = null
+      }
       applyOverlayConfig()
       syncVoiceWake()
       if (overlayStatus().running) void pollAutoStatus()
@@ -2860,6 +2870,16 @@ export function apply(ctx, config) {
       ownerValid: !ownerSession || !!hit,
       items: list.items,
     })
+  })
+  mountScreenActRoute(ctx, '/screen-act/scale-preview', async (req, res) => {
+    try {
+      const u = new URL(req.url || '/', 'http://localhost')
+      const v = Number(u.searchParams.get('v'))
+      if (!Number.isFinite(v)) { sendJson(res, 400, { ok: false, error: 'bad v' }); return }
+      companionScalePreview = Math.max(0.7, Math.min(1.4, Math.round(v *100)/100))
+      applyOverlayConfig(true)
+      sendJson(res, 200, { ok: true, value: companionScalePreview })
+    } catch (e) { sendJson(res, 500, { ok: false, error: String(e?.message || e) }) }
   })
   mountScreenActRoute(ctx, '/screen-act/selfcheck', async (req, res) => {
     syncOwnerFromConfig()
@@ -3042,7 +3062,7 @@ const CHECK_TOOL = {
 const SETUP_TOOL = {
   name: 'screen_act_setup',
   description:
-    '一键部署 screen-act 的运行环境：自动接入当前会话、启动桌面圆团 overlay（必要时打开随 DSH 启动）、预热本地 OCR（第一次会自动下载约 30MB 模型），最后做一次自检并列出还需要手动处理的可选项（官方 CUA、模型看图能力等）。装好插件后调用一次即可，不用先去设置页点自检。',
+    '一键部署 screen-act 的运行环境：自动接入当前会话、启动桌面圆团 overlay（必要时打开随 DSH 启动）、预热本地 OCR（第一次会自动下载约 30MB 模型），最后做一次自检。若当前模型没有声明图片输入，会给出修法：DSH 设置 → 模型 → 展开该模型 → Input types 勾上 Image（保留 Text）→ Apply（DeepSeek 写 inputModalities，pi-ai 写 input: [text, image]）。装好插件后调用一次即可，不用先去设置页点自检。',
   parameters: { type: 'object', properties: {}, additionalProperties: false },
   output: { schema: {}, render: (_args, value) => [{ type: 'text', text: String(value?.text ?? value) }] },
   timeoutMs: 300_000,

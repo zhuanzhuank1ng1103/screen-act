@@ -52,6 +52,16 @@ AI 会自己选合适的工具做事，你不需要记任何命令。
 
 > 也可以让 AI 调 `plugin_manager({ action: 'install_bundle', target: '<这个目录的绝对路径>' })` 来安装。
 
+## 让模型支持图片（可选）
+
+本地 OCR 不依赖模型收图。若想让「原生看图」也能用（图表、图标、OCR 拿不准时补看）：
+
+1. DSH → **设置 → 模型** → 展开正在用的模型
+2. 在 **Input types** 里勾上 **Image**（Text 保留）→ **Apply**
+
+- DeepSeek 路由存 `inputModalities`；pi-ai 路由存 `input: [text, image]`
+- 也可以换一个声明支持图片输入的模型。改完说「检查一下 screen-act」，模型看图能力就会变 ✔
+
 ## 不只是「指给你看」：和官方电脑操控一起，把事做完
 
 screen-act 不只是用来提示的。**它负责看，官方 CUA 负责做**——你说「打开浏览器，然后关掉它」，AI 会真的去点：

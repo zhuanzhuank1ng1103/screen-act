@@ -71,6 +71,10 @@ screen-act 的「眼睛」是 `screen_look`，「手」是官方 CUA（`cua_run_
 - CUA 截图整张空白/透明 → 自动用本地 GDI 重新截图再读
 - OCR 置信度低或读空 → 先把这张截图附给模型的原生视觉补看；看屏光随之变为金色
 
+### 模型没声明图片输入时（可选）
+
+本地 OCR 不依赖模型收图；原生看图才需要。DSH → 设置 → 模型 → 展开该模型 → **Input types** 勾上 **Image**（保留 Text）→ Apply；DeepSeek 路由写 `inputModalities`，pi-ai 路由写 `input: [text, image]`。改完再说一次「检查一下 screen-act」即可。
+
 ### 2. 看屏光：用颜色说出「它怎么看」
 
 识屏时，屏幕四周会亮起一圈细而柔和的绕屏流光。颜色代表当前方式：
