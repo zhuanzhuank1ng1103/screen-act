@@ -1688,6 +1688,68 @@ async function runSelfCheck(exec) {
   return { ok: failed === 0, summary, checks, text, ownerSessionId: ownerSession, currentRoute: route?.provider && route?.model ? `${route.provider}/${route.model}` : '', visionHelp }
 }
 
+// ---------------------------------------------------------------------------
+// 一键部署（v0.51）：把第一次使用前能自动准备的东西一次准备好。
+// ---------------------------------------------------------------------------
+async function patchScreenConfigFields(patch) {
+  try {
+    const host = screenHostCtx
+    const entry = host?.fiber?.entry
+    const editor = host?.get?.('configEditor')
+    if (!entry || !editor || typeof editor.edit !== 'function') return false
+    await editor.edit(entry, (current) => ({ ...current, ...patch }))
+    return true
+  } catch { return false }
+}
+
+async function runSetup(exec) {
+  const steps = []
+  const add = (label, ok, detail) => { steps.push({ label, ok: !!ok, detail: detail || '' }) }
+
+  // 1) 接入当前会话
+  const callerId = exec?.agent?.id ? String(exec.agent.id) : ''
+  try { if (callerId && !ownerSession) await claimOwnerIfNeeded(callerId) } catch { }
+  add('接入当前会话', !!ownerSession,
+    ownerSession ? `小助手跟随会话 ${shortSessionId(ownerSession)}` : '尚未接入：新会话里第一次用 screen_look / screen_hud 会自动接入，也可以在设置里选')
+
+  // 2) 圆团 overlay：必要时先打开「随 DSH 启动」，再启动并等它就绪
+  let st = overlayStatus()
+  if (!st.running) {
+    try { if (screenConfig && screenConfig.autoStart === false) await patchScreenConfigFields({ autoStart: true }) } catch { }
+    try { await ensureAutoOverlay() } catch { }
+    for (let i = 0; i < 40 && !overlayStatus().running; i++) await new Promise((r) => setTimeout(r, 100))
+    st = overlayStatus()
+  }
+  add('桌面圆团 overlay', st.running,
+    st.running ? `运行中 · pid ${st.pid}` : '没有启动成功；首次需要编译 C# overlay（Windows 自带 .NET Framework 4.x）。稍后再点一次，或看最后的自检信息。')
+
+  // 3) 预热本地 OCR（第一次会自动下载约 30MB 模型，之后本地跑、0 token）
+  const ocr = await probeLocalOcr()
+  add('本地 OCR（含首次模型）', ocr.ok, ocr.detail)
+
+  // 4) 最终自检：列出还要手动处理的可选项
+  let check = null
+  try { check = await runSelfCheck(exec) } catch { check = null }
+  const manual = (check?.checks || []).filter((c) => c.status !== 'ok' && !['session', 'overlay', 'ocr', 'voice'].includes(c.id))
+  const lines = ['screen-act 一键部署：']
+  for (const s of steps) lines.push(`${s.ok ? '✔' : '✘'} ${s.label} — ${s.detail}`)
+  if (manual.length) {
+    lines.push('', '还需要你留意（不影响本地看屏）：')
+    for (const c of manual) lines.push(`· ${c.title}：${c.detail}`)
+  } else if (steps.every((s) => s.ok)) {
+    lines.push('', '环境就绪！可以直接对 AI 说：「看看屏幕上有什么」「把『保存』指给我看」。')
+  }
+  return {
+    ok: steps.every((s) => s.ok),
+    text: lines.join('\n'),
+    steps,
+    summary: check?.summary || '',
+    checks: check?.checks || [],
+    visionHelp: check?.visionHelp || null,
+  }
+}
+
+
 function sendJson(res, status, data) {
   res.statusCode = status
   res.setHeader('content-type', 'application/json; charset=utf-8')
@@ -2505,6 +2567,7 @@ export function apply(ctx, config) {
     const disposeLook = ctx.tools.register(TOOL)
     const disposeHud = ctx.tools.register(HUD)
     const disposeCheck = ctx.tools.register(CHECK_TOOL)
+    const disposeSetup = ctx.tools.register(SETUP_TOOL)
     const disposeVoice = ctx.tools.register(VOICE_TOOL)
     const disposeBackground = ctx.tools.register(BACKGROUND_TOOL)
     const disposeSessionEvents = ctx.on('session/event', (session, event) => {
@@ -2649,6 +2712,10 @@ export function apply(ctx, config) {
   mountScreenActRoute(ctx, '/screen-act/selfcheck', async (req, res) => {
     syncOwnerFromConfig()
     sendJson(res, 200, await runSelfCheck(null))
+  })
+  mountScreenActRoute(ctx, '/screen-act/setup', async (req, res) => {
+    syncOwnerFromConfig()
+    sendJson(res, 200, await runSetup(null))
   })
   mountScreenActRoute(ctx, '/screen-act/hotkeys', async (req, res) => {
     sendJson(res, 200, { ok: true, reports: hotkeyReports })
@@ -2817,6 +2884,19 @@ const CHECK_TOOL = {
   isConcurrencySafe: () => true,
   async execute(_args, exec) {
     return runSelfCheck(exec)
+  },
+}
+
+const SETUP_TOOL = {
+  name: 'screen_act_setup',
+  description:
+    '一键部署 screen-act 的运行环境：自动接入当前会话、启动桌面圆团 overlay（必要时打开随 DSH 启动）、预热本地 OCR（第一次会自动下载约 30MB 模型），最后做一次自检并列出还需要手动处理的可选项（官方 CUA、模型看图能力等）。装好插件后调用一次即可，不用先去设置页点自检。',
+  parameters: { type: 'object', properties: {}, additionalProperties: false },
+  output: { schema: {}, render: (_args, value) => [{ type: 'text', text: String(value?.text ?? value) }] },
+  timeoutMs: 300_000,
+  isConcurrencySafe: () => true,
+  async execute(_args, exec) {
+    return runSetup(exec)
   },
 }
 

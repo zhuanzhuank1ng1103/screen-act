@@ -22,11 +22,12 @@ screen-act 为 DeepSeek Harness 加上一层桌面感知与互动：本地 OCR �
 |---|---|
 | `screen_look` | 读屏找字和坐标，还能验证点了有没有生效 |
 | `screen_hud` | 猫爪提示、屏幕边光、状态条、圆团说话、抽屉 |
+| `screen_act_setup` | 一键部署：接入会话 + 启动圆团 + 预热 OCR + 自检 |
 | `screen_act_check` | 环境自检：OCR、CUA、覆盖层、语音、看图能力 |
 | `screen_act_background` | 把长任务放到独立会话 |
 | `screen_act_voice` | 语音输入与朗读（可选） |
 
-**安装**：见 [README](../README.md#30-秒上手)。需要 Windows x64 + DeepSeek Harness 桌面版。
+**安装**：见 [README](../README.md#30-秒上手)。需要 Windows x64 + DeepSeek Harness 桌面版。装好后在新会话说「一键部署 screen-act」（`screen_act_setup`）即可：自动接入会话、拉起圆团、预热本地 OCR（首次下载约 30 MB 模型）并报告还缺什么。
 
 想了解动机、设计取舍与更多细节，继续往下看。
 

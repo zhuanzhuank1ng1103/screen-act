@@ -1,5 +1,10 @@
 # 更新日志
 
+## 0.51.0 — 一键部署环境（screen_act_setup + 设置页「一键部署环境」）
+- 新工具 screen_act_setup（runSetup）：① 自动把当前会话接入（claimOwnerIfNeeded）② overlay 未运行时，必要时打开 autoStart 并 ensureAutoOverlay，最多等 4s ③ probeLocalOcr 预热本地 OCR（首次会自动下载约 30MB 模型）④ runSelfCheck 汇总，并列出还需手动处理的 CUA / 模型看图等；返回带步骤的文本。
+- 设置页「环境自检」卡片新增 **一键部署环境** 按钮 → GET /screen-act/setup → 显示步骤文本并刷新自检列表；副标题改为“第一次使用点一键部署环境……”。
+- README / DETAIL 安装步骤改为「一键部署 screen-act」，工具表加入 screen_act_setup。
+- 验证：node --check；reload 后 screen_act_check / screen_act_setup 实测。
 ## 0.50.1 — 修复开源包设置页不出现（client 模块 id 还是旧包名）
 
 - 朋友机：Host 正常（圆团出现），但 DSH 设置里没有「小助手设置」。根因：开源包包名改为 `dsh-screen-act` 时，`client.js` 里 `window.__ModuleLoader__.load({ id: '@local/screen-act' })` 和 `const PACKAGE` 没改；DSH 按包名找客户端模块，id 对不上 → 客户端注册（settings.section slot）没有生效。

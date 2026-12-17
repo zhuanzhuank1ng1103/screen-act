@@ -212,6 +212,7 @@ window.__ModuleLoader__.load({
       const [error, setError] = React.useState('')
       const [sessions, setSessions] = React.useState({ loading: false, loaded: false, items: [], error: '' })
       const [check, setCheck] = React.useState({ loading: false, report: null, error: '' })
+      const [setupUi, setSetupUi] = React.useState({ loading: false, text: '', error: '' })
       const [hotkeyInfo, setHotkeyInfo] = React.useState({ reports: {} })
       const value = { ...DEFAULTS, ...(snap.value || {}) }
       const writable = snap.status === 'ready' && snap.writable !== false
@@ -238,6 +239,17 @@ window.__ModuleLoader__.load({
           setCheck({ loading: false, report: data, error: '' })
         } catch (err) {
           setCheck({ loading: false, report: null, error: String((err && err.message) || err) })
+        }
+      }, [])
+
+      const runSetupUi = React.useCallback(async () => {
+        setSetupUi({ loading: true, text: '', error: '' })
+        try {
+          const data = await fetchJson('/screen-act/setup')
+          setSetupUi({ loading: false, text: String(data?.text || ''), error: '' })
+          if (data && Array.isArray(data.checks)) setCheck({ loading: false, report: data, error: '' })
+        } catch (err) {
+          setSetupUi({ loading: false, text: '', error: String((err && err.message) || err) })
         }
       }, [])
 
@@ -364,10 +376,13 @@ window.__ModuleLoader__.load({
       )
 
       const checkCard = h('section', { className: 'sa-card', id: 'sa-check' },
-        sectionHead('03', '环境自检', '第一次使用、换了模型或遇到问题时点一下。只读检查，不会改任何设置。'),
+        sectionHead('03', '环境自检', '第一次使用点「一键部署环境」：自动接入当前会话、拉起圆团、预热本地 OCR，并列出还缺什么。之后排查点「开始检查」——只读，不改任何设置。'),
         h('div', { className: 'sa-inline' },
-          h('button', { type: 'button', className: 'sa-btn sa-btn-primary', disabled: check.loading, onClick: runCheck }, check.loading ? '正在检查…' : check.report ? '再检查一次' : '开始检查'),
+          h('button', { type: 'button', className: 'sa-btn sa-btn-primary', disabled: setupUi.loading, onClick: runSetupUi }, setupUi.loading ? '正在部署…' : '一键部署环境'),
+          h('button', { type: 'button', className: 'sa-btn', disabled: check.loading, onClick: runCheck }, check.loading ? '正在检查…' : check.report ? '再检查一次' : '开始检查'),
         ),
+        setupUi.error ? h('p', { className: 'sa-error', role: 'alert' }, '部署失败：' + setupUi.error) : null,
+        setupUi.text ? h('pre', { className: 'sa-desc', style: { whiteSpace: 'pre-wrap', margin: '6px 0 2px' } }, setupUi.text) : null,
         check.error ? h('p', { className: 'sa-error', role: 'alert' }, '自检失败：' + check.error) : null,
         check.report ? h('div', { className: 'sa-check-list', 'aria-live': 'polite' },
           h('p', { className: 'sa-note' }, check.report.summary || ''),
@@ -824,7 +839,7 @@ window.__ModuleLoader__.load({
         h('div', null,
           h('p', { className: 'sa-footer' }, '单击圆团可以展开或收起对话抽屉；抽屉会显示当前会话的思考、工具调用、文字回答和后台任务。'),
           h('p', { className: 'sa-footer' }, '屏幕上的猫爪只是位置提示，不会代替你点击；真正的点击由电脑操控的蓝色指针完成。'),
-          h('p', { className: 'sa-footer sa-version' }, 'screen-act 0.50.1 · 设置立即保存并生效'),
+          h('p', { className: 'sa-footer sa-version' }, 'screen-act 0.51.0 · 设置立即保存并生效'),
         ),
       )
     }
