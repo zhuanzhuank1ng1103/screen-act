@@ -1,9 +1,9 @@
 window.__ModuleLoader__.load({
-  id: '@local/screen-act',
+  id: 'dsh-screen-act',
   factory(require) {
     const React = require('react')
     const h = React.createElement
-    const PACKAGE = '@local/screen-act'
+    const PACKAGE = 'dsh-screen-act'
     const NS = 'screen-act'
 
     const DEFAULTS = {
