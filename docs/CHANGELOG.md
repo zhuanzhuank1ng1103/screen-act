@@ -2,6 +2,8 @@
 
 ## 0.50.0 — 首个开源版本（安装说明 / MIT 许可 / 干净仓库）
 
+- **对外介绍重写（v0.50.0 同版）**：README 改成"大白话 → 30 秒上手 → 亮点与创意 → 工具表 → 技术一览 → 隐私/许可"；新增「不用学就会用」例句、三层看屏光、猫爪提示、六位伙伴、抽屉、懂分寸、可调前端；DETAIL 加「一分钟认识 screen-act」；locale/package description 重写；BENCHMARK 注明样本未分发。docs/media 新增 4 张安全配图。
+
 - 开源准备：新增 **MIT LICENSE**（Copyright (c) 2026 Sun Jiafu）、NOTICE.md、.gitignore；README 增加「安装」「许可」两节（Windows x64、DSH ^0.3.0-rc.2；DSH → 插件 → 添加插件 → 选本目录 → 用 screen_act_check 自检）。
 - 开源发行目录（开源/screen-act）为干净副本：不含 bench / internal / previews / 根 node_modules；保留 lib/voice/kws 内嵌运行库与模型（引擎顶层 require，不随仓库会加载失败）。
 - 包名 @local/screen-act → **dsh-screen-act**（cordis.patch.yml 的 name 同步）；package.json version 0.50.0 / license MIT / files 加 LICENSE；description five palettes 修正为 ten。

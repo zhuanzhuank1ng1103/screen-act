@@ -20,18 +20,4 @@ RapidOCR 样例：「应用」「编辑」「deepseek」「HARNESS」「插件�
 
 ## 怎么复现
 
-固定样本在 `bench/cases/`，样本清单与期望关键字在 `bench/cases.json`。
-
-```bash
-node bench/evaluate.mjs            # 7 个样本，量命中 / 行数 / 置信度 / 耗时 / token
-node bench/evaluate-vision.mjs     # 视觉模型「逐行读所有文字」对比（需自备 API 凭证）
-node bench/evaluate-grounding.mjs  # 视觉模型「给像素坐标」准确度（需自备 API 凭证）
-```
-
-`bench/results/` 下是历史输出（JSON）。
-
-## 已知取舍
-
-- 云端 OCR 的正确用法是**裁小区域**再调用（裁 420×700 约 2.9s / 592 token），而不是整屏送去。
-- 缩整屏不省事：1280 宽仍要 13.5s / 2808 token，且开始出错。
-- 因此本插件的定位是「每步都要跑的本地识屏层」，云端识别只在极少数读不清的场景才有意义。
+评测用的屏幕样本含真实屏幕内容，未随仓库分发；上表是本机一次实测的结果，供参考。
