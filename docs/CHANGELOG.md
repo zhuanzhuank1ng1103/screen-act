@@ -6,7 +6,8 @@
 - **工具描述（模型操作逻辑）**：screen_look 描述写清「什么时候自动亮什么光」：screen_look→本地 OCR 光；read_image/inspect→原生看图光；screen_hud hint/point→提示模式光；用户抢鼠标/抢操作→警示红；并补充 6 个和官方 CUA 搭配的场景（填表/登录、跨应用搬内容、文件管理、装软件改设置、处理弹窗、多步流程差分确认）。
 - screen_hud.glow 新增 takeover mode（演示/测试用）。
 - README/DETAIL：加「还能这样用」场景、「省 token 在哪」、看屏光自动触发表；README 增加角色分工、看→想→做→再看流程、适合/不适合与几条实在的不足和代价。
-- **滑块快速来回拉有延迟**：setField 返回 Promise；滑块改单飞（single-flight）发送——上一次写入回来前只记最新值，回来后立刻发最新值，不再把中间值排队。
+- **滑块快速来回拉有延迟**：setField 返回 Promise；滑块改单飞（single-flight）发送——上一次写入回来前只记最新值，回来后立刻发最新值，不再把中间值排队。- **环境自检按钮再设计**：两个小 sa-btn 改成两张操作卡：左 品牌色「一键部署」+ 副文案「第一次用点这个 · 自动接入会话、拉起圆团、预热 OCR」；右 奶白卡「重新检查」+「平时排查 · 只读体检，不改设置」。
+
 ## 0.55.1 — 修小伙伴大小滑块拖不动
 - 现象：设置页能看到「小伙伴大小」滑条，但拖不动、配置没写入（cordis.patch.yml 无 companionScale）。
 - 根因：range 的 value 直接绑定 snapshot 的 companionScale（受控），拖动 onChange→scope.set 异步；snapshot 返回前 value 还是旧值，thumbnail 每一帧被 React 拉回原位。

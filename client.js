@@ -105,8 +105,15 @@ window.__ModuleLoader__.load({
 .sa-btn:active:not(:disabled){transform:translateY(0) scale(.97)}
 .sa-btn:disabled{opacity:.5;cursor:default}
 .sa-btn-primary{background:var(--dsw-alias-brand-primary);border-color:var(--dsw-alias-brand-primary);color:#fff}
-.sa-check-actions .sa-btn{padding:4px 10px;font-size:11.5px;border-radius:9px}
-.sa-check-help{margin-top:-2px}
+.sa-check-actions{display:flex;gap:10px;align-items:stretch;flex-wrap:wrap}
+.sa-check-btn{flex:1 1 230px;display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:9px 14px 10px;border:1px solid #E6D8C3;border-radius:14px;background:linear-gradient(180deg,#FFFCF6,#F6EEDF);color:#4A3A2E;font:inherit;text-align:left;cursor:pointer;transition:transform .12s,border-color .12s,box-shadow .12s,filter .12s}
+.sa-check-btn:hover:not(:disabled){border-color:#D7C3A6;transform:translateY(-1px);box-shadow:0 3px 10px rgba(70,45,25,.18);filter:brightness(1.02)}
+.sa-check-btn:disabled{opacity:.55;cursor:default}
+.sa-check-btn-title{font-size:12.5px;font-weight:650;line-height:1.4;letter-spacing:.1px}
+.sa-check-btn-sub{font-size:10.5px;line-height:1.45;color:#7B6957}
+.sa-check-btn-primary{border-color:var(--dsw-alias-brand-primary);background:var(--dsw-alias-brand-primary);color:#fff}
+.sa-check-btn-primary:hover:not(:disabled){border-color:var(--dsw-alias-brand-primary);filter:brightness(1.06)}
+.sa-check-btn-primary .sa-check-btn-sub{color:rgba(255,255,255,.8)}
 .sa-btn-primary:hover:not(:disabled){background:var(--dsw-alias-brand-primary);filter:brightness(1.06)}
 .sa-note{color:var(--dsw-alias-label-secondary);font-size:12px;margin:0}
 .sa-hint{padding-top:8px;margin-top:1px;border-top:1px dashed var(--dsw-alias-border-l1)}
@@ -404,12 +411,17 @@ window.__ModuleLoader__.load({
       )
 
       const checkCard = h('section', { className: 'sa-card', id: 'sa-check' },
-        sectionHead('03', '环境自检', '第一次使用先点「一键部署」；平时排查点「重新检查」。'),
-        h('div', { className: 'sa-inline sa-check-actions' },
-          h('button', { type: 'button', className: 'sa-btn sa-btn-primary', disabled: setupUi.loading, onClick: runSetupUi, title: '自动接入当前会话、拉起圆团、预热本地 OCR（首次约下载 30MB 模型）' }, setupUi.loading ? '部署中…' : '一键部署'),
-          h('button', { type: 'button', className: 'sa-btn', disabled: check.loading, onClick: runCheck, title: '只读检查 OCR、CUA、圆团、语音与看图能力' }, check.loading ? '检查中…' : '重新检查'),
+        sectionHead('03', '环境自检', '第一次用，点左边「一键部署」；平时排查，点右边「重新检查」。'),
+        h('div', { className: 'sa-check-actions' },
+          h('button', { type: 'button', className: 'sa-check-btn sa-check-btn-primary', disabled: setupUi.loading, onClick: runSetupUi, title: '自动接入当前会话、拉起圆团、预热本地 OCR（首次约下载 30MB 模型）' },
+            h('span', { className: 'sa-check-btn-title' }, setupUi.loading ? '正在部署…' : '一键部署'),
+            h('span', { className: 'sa-check-btn-sub' }, '第一次用点这个 · 自动接入会话、拉起圆团、预热 OCR'),
+          ),
+          h('button', { type: 'button', className: 'sa-check-btn', disabled: check.loading, onClick: runCheck, title: '只读检查 OCR、CUA、圆团、语音与看图能力' },
+            h('span', { className: 'sa-check-btn-title' }, check.loading ? '正在检查…' : '重新检查'),
+            h('span', { className: 'sa-check-btn-sub' }, '平时排查 · 只读体检，不改设置'),
+          ),
         ),
-        h('p', { className: 'sa-desc sa-check-help' }, '一键部署：自动接入会话、拉起圆团、预热 OCR。重新检查：只读体检，看哪里没准备好。'),
         setupUi.error ? h('p', { className: 'sa-error', role: 'alert' }, '部署失败：' + setupUi.error) : null,
         setupUi.text ? h('pre', { className: 'sa-desc', style: { whiteSpace: 'pre-wrap', margin: '6px 0 2px' } }, setupUi.text) : null,
         check.error ? h('p', { className: 'sa-error', role: 'alert' }, '自检失败：' + check.error) : null,
