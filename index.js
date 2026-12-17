@@ -103,6 +103,9 @@ let permissionCurrent = ''
 let permissionCatalogAt = 0
 let questionGate = null
 let approvalGate = null
+let cuaAuthNotices = new Map()
+let drawerQueue = []
+let drawerQueueKey = ''
 const chatAttachmentCache = new Map()
 const sentChatAssets = new Set()
 let chatSharpPromise = null
@@ -1109,6 +1112,8 @@ function pushDrawerState() {
       .slice(-4).map((t) => ({ id: t.id, task: t.task, status: t.status })),
     question: questionGate ? { id: questionGate.id, questions: questionGate.questions, error: questionGate.error || '' } : null,
     approval: approvalGate ? approvalGate.view : null,
+    queue: drawerQueue,
+    authNotice: cuaAuthNotices.size ? [...cuaAuthNotices.values()][cuaAuthNotices.size - 1] : null,
     itemsRev: Number(transcript.rev) || 0,
     items: transcript.items.slice(-120).map(_publicDrawerItem),
   }
@@ -1180,13 +1185,62 @@ function _detachGate(gate) {
   }
 }
 
+function buildCuaAuthNotice(rawQ) {
+  const intent = rawQ?.intent && typeof rawQ.intent === 'object' ? rawQ.intent : {}
+  const disp = intent.display && typeof intent.display === 'object' ? intent.display : {}
+  const pickZh = (v) => {
+    if (typeof v === 'string') return v.trim()
+    if (v && typeof v === 'object') {
+      for (const k of ['zh-CN', 'zh_CN', 'zh']) if (typeof v[k] === 'string' && v[k].trim()) return v[k].trim()
+    }
+    return ''
+  }
+  const isApp = rawQ?.id === 'cua-app-access'
+  const isSystem = rawQ?.id === 'cua-system-input'
+  const appName = String(intent?.subject?.name || '').trim()
+  let title = ''
+  if (isApp) title = appName ? `允许智能体自动操作「${appName}」吗？` : (pickZh(disp.question) || '允许智能体自动操作此应用吗？')
+  else if (isSystem) title = pickZh(disp.question) || '允许智能体直接控制你的键盘和鼠标吗？'
+  else title = pickZh(disp.question) || String(rawQ?.question || '').trim().slice(0, 120) || '有一项授权请求等你确认'
+  const detail = pickZh(disp.detail) || ''
+  return { kind: isApp ? 'app' : isSystem ? 'system' : 'approval', title: title.slice(0, 200), detail: detail.slice(0, 600), appName: appName.slice(0, 80), at: Date.now() }
+}
+
+/** 放行 DSH 原生授权卡，同时给小助手抽屉挂一条只读的「等待授权」提醒（不参与回答）。 */
+function forwardCuaApproval(request, rawQ, next) {
+  let nid = ''
+  try {
+    nid = randomUUID()
+    cuaAuthNotices.set(nid, buildCuaAuthNotice(rawQ))
+    scheduleDrawerPush(0)
+    const n = cuaAuthNotices.get(nid)
+    if (n) {
+      const bub = n.kind === 'system' ? '需要授权：允许使用键盘鼠标吗？' : n.appName ? `需要授权：允许操作「${n.appName}」吗？` : '需要你授权一下'
+      sendOverlay('SAY thinking|think|' + bub)
+    }
+  } catch { }
+  const clear = () => { if (nid && cuaAuthNotices.delete(nid)) scheduleDrawerPush(0) }
+  let result
+  try { result = next() } catch (error) { clear(); throw error }
+  try {
+    if (result && typeof result.then === 'function') result.then(clear, clear)
+    else clear()
+    request?.signal?.addEventListener?.('abort', clear, { once: true })
+  } catch { /* 清理失败不影响授权流程 */ }
+  return result
+}
+
 function onQuestionRequest(request, next) {
   if (typeof next !== 'function') return undefined
   let questions = []
   try { questions = _sanitizeQuestionList(request?.questions) } catch { questions = [] }
-  // CUA 的应用授权（cua-app-access）与系统键鼠授权（cua-system-input）是 DSH 原生审批卡。
-  // 不能抽到小助手抽屉：抽屉没显示时 getApp 会永远等不到授权（朋友机实测卡在“请求授权”）。
-  if (questions.some((q) => q.id === 'cua-app-access' || q.id === 'cua-system-input' || q.intentKind === 'approval')) return next()
+  // CUA 的应用授权（cua-app-access）与系统键鼠授权（cua-system-input）是 DSH 原生审批卡：
+  // 不抽到小助手抽屉（那样抽屉没显示时 getApp 永远等不到授权），改为放行 + 只读提醒。
+  const rawApproval = Array.isArray(request?.questions)
+    ? request.questions.find((q) => q && (q.id === 'cua-app-access' || q.id === 'cua-system-input' || q.intent?.kind === 'approval'))
+    : null
+  if (rawApproval) return forwardCuaApproval(request, rawApproval, next)
+  if (questions.some((q) => q.intentKind === 'approval')) return next()
   const agentId = String(request?.agent?.id || '')
   const deferReason = !overlayStatus().running ? 'overlay-not-running' : !ownerSession ? 'no-owner' : agentId !== ownerSession ? 'agent-mismatch' : questionGate ? 'gate-busy' : !questions.length ? 'empty' : readUiConfig().showCompanion === false ? 'showCompanion-false' : ''
   if (deferReason) return next()
@@ -1318,6 +1372,21 @@ async function handleChatAction(action) {
     approvalGate = null
     scheduleDrawerPush(0)
     gate.resolve(outcome)
+    return
+  }
+  if (action.type === 'queue-remove' || action.type === 'queue-steer') {
+    const itemId = String(action.id || '')
+    if (!itemId) return
+    const sc = screenHostCtx?.get?.('sessionController')
+    if (!sc || typeof sc.updateQueue !== 'function' || !ownerSession) { sendOverlay('TOAST 排队操作失败：sessionController 不可用'); return }
+    try {
+      await sc.updateQueue({ sessionId: ownerSession, itemId, action: { kind: action.type === 'queue-remove' ? 'remove' : 'steer' } })
+      sendOverlay('TOAST ' + (action.type === 'queue-remove' ? '已删除排队的消息' : '已置顶排队消息'))
+    } catch (e) {
+      sendOverlay('TOAST ' + (action.type === 'queue-remove' ? '删除失败：' : '置顶失败：') + String(e?.message ?? e).replace(/\s+/g, ' ').slice(0, 40))
+    }
+    autoStateLastKey = ''
+    setTimeout(() => { void pollAutoStatus() }, 200)
     return
   }
   if (action.type === 'open-attachment') {
@@ -2388,22 +2457,47 @@ async function stopFromOverlay(exec) {
   }
 }
 
+function _queueView(st) {
+  const arr = Array.isArray(st?.queue) ? st.queue : []
+  const running = st?.running === true
+  const view = []
+  for (const it of arr) {
+    if (!it || !it.id) continue
+    const placement = String(it.placement || 'queued')
+    if (placement === 'context') continue
+    const text = _contentText({ content: it.content }) || '（非文本消息）'
+    view.push({ id: String(it.id), text: text.slice(0, 500), placement, canSteer: placement === 'queued' && running })
+  }
+  return view
+}
+
+function setDrawerQueue(nextView) {
+  const next = Array.isArray(nextView) ? nextView : []
+  const key = JSON.stringify(next)
+  if (key === drawerQueueKey) return
+  drawerQueueKey = key
+  drawerQueue = next
+  scheduleDrawerPush(0)
+}
+
 // 自动状态跟随：只读 sessionController.state（0 token），状态变化才通知 overlay。
 async function pollAutoStatus() {
   if (autoStateInFlight) return
   if (!overlayStatus().running) return
   const cfg = readUiConfig()
   applyOverlayConfig()
-  if (!cfg.autoStatus) {
-    if (autoStateLastKey !== 'disabled') { autoStateLastKey = 'disabled'; sendOverlay('BUSY 0|0') }
-    return
-  }
   const sc = screenHostCtx?.get?.('sessionController')
   const sessionId = ownerSession
-  if (!sc || typeof sc.state !== 'function' || !sessionId) return
+  const canRead = !!(sc && typeof sc.state === 'function' && sessionId)
+  if (!cfg.autoStatus) {
+    if (autoStateLastKey !== 'disabled') { autoStateLastKey = 'disabled'; sendOverlay('BUSY 0|0') }
+    if (!canRead) return
+  } else if (!canRead) return
   autoStateInFlight = true
   try {
     const st = await sc.state({ sessionId }, new AbortController().signal)
+    setDrawerQueue(_queueView(st))
+    if (!cfg.autoStatus) return
     const running = st?.running === true
     const q = Array.isArray(st?.queue) ? st.queue.length : 0
     const key = `${running ? 1 : 0}|${q}`
@@ -2665,6 +2759,21 @@ export function apply(ctx, config) {
         } catch { try { return await next() } catch { return { kind: 'allow' } } }
       })
     } catch { disposeInputGate = null }
+    let disposeCuaDrawerYield = null
+    try {
+      // CUA 要移动光标操作时，打开的抽屉可能盖住光标/目标：cua_run_code 执行期间先收起抽屉，结束恢复。
+      disposeCuaDrawerYield = ctx.on('tools/execute', async (exec, next) => {
+        let hid = false
+        try {
+          if (String(exec?.name || '') === 'cua_run_code' && drawerOpenState && overlayStatus().running) {
+            hid = !!sendOverlay('DRAWER 0')
+          }
+        } catch { }
+        try { return await next() } finally {
+          if (hid && !drawerOpenState) { try { sendOverlay('DRAWER 1') } catch { } }
+        }
+      })
+    } catch { disposeCuaDrawerYield = null }
     return () => {
       disposeLook()
       disposeHud()
@@ -2674,6 +2783,7 @@ export function apply(ctx, config) {
       disposeSessionEvents?.()
       disposeSettings?.()
       try { disposeInputGate?.() } catch { }
+      try { disposeCuaDrawerYield?.() } catch { }
       try { disposeQuestionGate?.() } catch { }
       try { disposeApprovalGate?.() } catch { }
       _disposeOpenGates()
@@ -2727,7 +2837,7 @@ export function apply(ctx, config) {
 }
 
 // 只给测试用：直接驱动 overlay 事件处理（真机由 Ctrl+Alt+Space 输入条发 SUBMIT）。
-export const __overlayTest = { handleOverlayEvent, submitOverlayText, stopFromOverlay, pollAutoStatus }
+export const __overlayTest = { handleOverlayEvent, submitOverlayText, stopFromOverlay, pollAutoStatus, onQuestionRequest, cuaAuthNotices, queueView: _queueView }
 
 const HUD = {
   name: 'screen_hud',

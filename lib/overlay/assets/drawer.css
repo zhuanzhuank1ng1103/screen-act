@@ -313,3 +313,11 @@ html[data-theme="dark"] { background-color: #17181c; color-scheme: dark; }
 .hljs-meta { color: var(--hl-comment); }
 .hljs-emphasis { font-style: italic; }
 .hljs-strong { font-weight: 700; }
+
+/* v0.53.0: 排队消息卡 */
+.queue-card { --gate: var(--accent); }
+.q-queue-row { display: flex; align-items: flex-start; gap: 8px; padding: 5px 0; border-top: 1px solid color-mix(in srgb, var(--line) 70%, transparent); }
+.gate-top + .q-queue-row { border-top: 0; padding-top: 2px; }
+.q-queue-text { flex: 1; min-width: 0; font-size: 12.5px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 64px; overflow: auto; color: var(--ink); }
+.q-queue-actions { flex: none; display: flex; gap: 4px; align-items: center; }
+.q-queue-actions button { font-size: 11px; padding: 3px 8px; border-radius: 8px; line-height: 1.3; }

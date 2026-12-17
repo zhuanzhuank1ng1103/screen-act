@@ -1,5 +1,18 @@
 # 更新日志
 
+## 0.53.0 — 只看抽屉也不漏事：授权提醒 + 消息排队可管 + CUA 时抽屉让路
+- 需求：用户只看圆团抽屉时，CUA 应用授权 / 系统键鼠授权请求全不知情。
+- 保持 0.52.3 的放行（授权仍走 DSH 原生卡，不拦截、不代替回答）；新增只读提醒：
+  - onQuestionRequest 收到 cua-app-access / cua-system-input / intent.kind=approval 时 forwardCuaApproval：把 {kind,title,detail,appName} 放进 cuaAuthNotices Map → 抽屉 state.authNotice（最新一条）+ 圆团 SAY 气泡「需要授权：…」。
+  - next() 的 promise settle 或 request.signal abort → 清除提醒并 scheduleDrawerPush。
+  - 抽屉 drawer.html 新增 <section id="authNotice">；drawer.js renderAuthNotice 复用 gate-card 样式：标题「需要你的授权 / 等待确认」+ 标题/说明 + "请到 DSH 授权卡选择允许/拒绝"。
+  - 不改 answer 逻辑：授权卡还是 DSH 的，抽屉只显示提示。
+- 测试：node 模拟 onQuestionRequest（cua-app-access 微信 / cua-system-input）→ next 调用 1 次、提醒入列、resolve 后清空；node --check 通过。
+- **排队消息可管**：pollAutoStatus 在拿到 state.queue 后生成 drawerQueue（_queueView：id/text/placement/canSteer；context 过滤；文本用 _contentText 提取）；抽屉 payload 增加 queue。
+  - 抽屉 drawer.html 增加 <section id="queueCard">；drawer.js renderQueueCard 渲染「消息排队中 · N 条」+ 每条的「置顶」（canSteer 时）/「删除」按钮 → postChatAction queue-steer / queue-remove → host handleChatAction 调 sessionController.updateQueue({action:{kind:'steer'|'remove'}})（成功后 TOAST）。
+  - 顺带：autoStatus 关闭时也读 state 以维护队列卡片。
+- **CUA 时抽屉让路**：tools/execute wrap cua_run_code → 若抽屉开着先 sendOverlay('DRAWER 0')，finally 里若仍关着再 DRAWER 1（用户自己开的就不关）；规避打开抽屉挡住光标/目标。
+- 版本 0.53.0。
 ## 0.52.3 — 修复：CUA 授权问题被 screen-act 抽屉截走 → 朋友机 getApp 一直卡在「请求授权」
 - 根因：screen-act 的 onQuestionRequest 会接管 user-questions/request 到抽屉。DSH CUA 的授权问题是 id 为 cua-app-access / cua-system-input、intent.kind=approval 的正式审批问题；抽屉没有显示时 getApp 永远等不到答案。
 - 修复：onQuestionRequest 里遇到 cua-app-access、cua-system-input 或 intentKind=approval 的问题直接 next()，交还 DSH 原生授权卡（完整风险提示、允许/拒绝选项）。
