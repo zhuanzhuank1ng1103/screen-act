@@ -1184,6 +1184,9 @@ function onQuestionRequest(request, next) {
   if (typeof next !== 'function') return undefined
   let questions = []
   try { questions = _sanitizeQuestionList(request?.questions) } catch { questions = [] }
+  // CUA 的应用授权（cua-app-access）与系统键鼠授权（cua-system-input）是 DSH 原生审批卡。
+  // 不能抽到小助手抽屉：抽屉没显示时 getApp 会永远等不到授权（朋友机实测卡在“请求授权”）。
+  if (questions.some((q) => q.id === 'cua-app-access' || q.id === 'cua-system-input' || q.intentKind === 'approval')) return next()
   const agentId = String(request?.agent?.id || '')
   const deferReason = !overlayStatus().running ? 'overlay-not-running' : !ownerSession ? 'no-owner' : agentId !== ownerSession ? 'agent-mismatch' : questionGate ? 'gate-busy' : !questions.length ? 'empty' : readUiConfig().showCompanion === false ? 'showCompanion-false' : ''
   if (deferReason) return next()

@@ -1,5 +1,9 @@
 # 更新日志
 
+## 0.52.3 — 修复：CUA 授权问题被 screen-act 抽屉截走 → 朋友机 getApp 一直卡在「请求授权」
+- 根因：screen-act 的 onQuestionRequest 会接管 user-questions/request 到抽屉。DSH CUA 的授权问题是 id 为 cua-app-access / cua-system-input、intent.kind=approval 的正式审批问题；抽屉没有显示时 getApp 永远等不到答案。
+- 修复：onQuestionRequest 里遇到 cua-app-access、cua-system-input 或 intentKind=approval 的问题直接 next()，交还 DSH 原生授权卡（完整风险提示、允许/拒绝选项）。
+- 版本 0.52.3；其余行为不变。
 ## 0.52.2 — 发布到 npm：现在可以按包名 `dsh-screen-act` 安装
 - 0.52.1 已发布到 npm（首次发布先出现 0.0.0-stage 占位，随后 0.52.1 上线，npm view 确认）。
 - README「30 秒上手」改为优先按包名装：DSH → 插件 → 添加插件 → 输入 **dsh-screen-act**（或 dsh plugin --profile desktop add dsh-screen-act）。走 npm registry（国内 npmmirror），快；以后插件页出现 Versions / Update available 可点更新。
