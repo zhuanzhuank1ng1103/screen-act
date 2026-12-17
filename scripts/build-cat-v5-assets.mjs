@@ -1,0 +1,11 @@
+import fs from 'node:fs'; import sharp from 'sharp';
+const dir='lib/overlay/assets';
+const body=`<g data-part="body"><path d="M50 24C42 24 35 21 30 16C26 12 21 15 21 22C13 31 9 46 10 61C11 80 28 94 50 94C72 94 89 80 90 61C91 46 87 31 79 22C79 15 74 12 70 16C65 21 58 24 50 24Z" fill="#FFF9EF" stroke="#6A5548" stroke-width="2.6" stroke-linejoin="round"/><path d="M24 24Q26 18 29 16Q28 22 30 27Z" fill="#FFD0DA"/><path d="M76 24Q74 18 71 16Q72 22 70 27Z" fill="#FFD0DA"/></g>`;
+const eyes=`<circle cx="38" cy="54" r="2.7" fill="#3F2B23"/><circle cx="62" cy="54" r="2.7" fill="#3F2B23"/>`;
+const eyesHappy=`<path d="M32 54Q38 47 44 54M56 54Q62 47 68 54" fill="none" stroke="#3F2B23" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>`;
+const mouthW=`<path d="M46 63Q48 66 50 63Q52 66 54 63" fill="none" stroke="#3F2B23" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`;
+const M={neutral:mouthW,happy:`<path d="M43 62Q50 71 57 62" fill="none" stroke="#3F2B23" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>`,joyful:`<path d="M43 62Q50 72 57 62Z" fill="#3F2B23"/>`,thinking:`<path d="M45 64Q50 64 55 63" fill="none" stroke="#3F2B23" stroke-width="2" stroke-linecap="round"/>`,surprised:`<ellipse cx="50" cy="64" rx="2.8" ry="3.5" fill="#3F2B23"/>`,grateful:mouthW};
+const E={neutral:eyes,happy:eyesHappy,joyful:eyesHappy,thinking:`<g transform="translate(3 -2)">${eyes}</g>`,surprised:`<circle cx="38" cy="54" r="3" fill="#3F2B23"/><circle cx="62" cy="54" r="3" fill="#3F2B23"/>`,grateful:`<path d="M32 52Q38 57 44 52M56 52Q62 57 68 52" fill="none" stroke="#3F2B23" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>`};
+for(const [mood] of Object.entries(E)){ const svg='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="256" height="256"><g transform="translate(50 50) scale(0.9) translate(-50 -50)">'+body+'<g data-part="face">'+E[mood]+M[mood]+'</g></g></svg>'; fs.writeFileSync(`${dir}/companion-cat-${mood}.svg`,svg); await sharp(Buffer.from(svg),{density:144}).resize(128,128).png().toFile(`${dir}/companion-cat-${mood}.png`); }
+for(const m of ['neutral','happy','joyful']) await sharp(`${dir}/companion-cat-${m}.png`).resize(384,384).png().toFile(`bench/_189_cat_v5_${m}.png`);
+console.log('cat v5 generated');

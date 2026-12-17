@@ -1,0 +1,6 @@
+import fs from 'node:fs'; import sharp from 'sharp';
+const svg=fs.readFileSync('lib/overlay/assets/companion-cat-neutral.svg','utf8');
+const pal={original:'#2FA35A',ocean:'#2D87DB',lavender:'#7968DC',peach:'#E1806C',amber:'#D8A333'};
+const out={};
+for(const [k,c] of Object.entries(pal)){ const s=svg.split('#2FA35A').join(c); const b=await sharp(Buffer.from(s),{density:144}).resize(128,128).png().toBuffer(); out[k]='data:image/png;base64,'+b.toString('base64'); console.log(k,b.length); }
+let cl=fs.readFileSync('client.js','utf8'); const marker='const COMPANION_PREVIEWS = '; const i=cl.indexOf(marker); if(i<0) throw new Error('marker not found'); const j=cl.indexOf('\n',i); let line=cl.slice(i+marker.length,j); let hadSemi=/;\s*$/.test(line); const json=line.replace(/;\s*$/,''); const obj=JSON.parse(json); obj.cat=out; const newLine=JSON.stringify(obj)+(hadSemi?';':''); cl=cl.slice(0,i+marker.length)+newLine+cl.slice(j); fs.writeFileSync('client.js',cl); console.log('client previews updated; length now',cl.length);

@@ -1,0 +1,54 @@
+screen-act overlay · 第三方素材与许可
+====================================
+
+1) 肉垫光标
+   - v0.33 起：paw-128.svg / paw-128.png / paw-shadow.png 为 screen-act 自行重绘的
+     胖圆爪印（椭圆趾豆 + 掌垫、粉桃渐变、奶白描边、深棕轮廓、高光、预烘柔影）。
+     造型灵感来自 @phosphor-icons/core 的 paw-print-fill（MIT，
+     https://github.com/phosphor-icons/core）与 auki-zy/dsh-cursor-theme 的 paw
+     主题（MIT）；未直接复用它们的新 SVG 路径。
+   - 旧 paw-48.png 保留作 fallback：@phosphor-icons/core 的 paw-print-fill（MIT）上色
+     #FFB8D4、加深色描边、缩到 48×48（运行时二值化 alpha）。
+   （v0.11.0 曾用 auki-zy/dsh-cursor-theme 的 paw 主题，因形状像被挖空已弃用）
+
+2) 圆团伙伴（blob-neutral/happy/thinking/joyful/surprised/grateful .svg / .png）
+   来源：dhri-yama/blobmates（MIT）
+   https://github.com/dhri-yama/blobmates
+   用项目源码现场生成：seed=piplup#1，mood 取 6 个值；尺寸 192×192 PNG。
+
+3) 气泡表情（emoji/*.png：happy think shy idea wave cheer 六个）
+   来源：Microsoft Fluent Emoji 3D（MIT）
+   https://github.com/microsoft/fluentui-emoji
+   六个原图：Smiling face with smiling eyes / Thinking face / Relieved face /
+             Light bulb / Waving hand (Default) / Raising hands (Default)。
+   （v0.11.0 曾用 Twemoji，已换掉；Twemoji 是 CC-BY 4.0。）
+
+4) 状态图标（icons/*.png：等待中 完成勾选 出错提醒 对话气泡 指引手指）
+   来源：@phosphor-icons/core（MIT）
+   https://github.com/phosphor-icons/core
+
+5) 气泡文字字体（fonts/MiSans-Medium.ttf）
+   名称：MiSans Medium
+   来源：Xiaomi MiSans（《MiSans 字体知识产权许可协议》，免费使用，可嵌入）
+   https://hyperos.mi.com/font
+   许可原文：assets/fonts/LICENSE-MiSans.pdf
+   （v0.18.0 起；此前依次用过 寒蝉全圆体 ChillRoundF、霞鹜文楷 Lite）
+
+许可原文见 assets/licenses/ 与 assets/fonts/LICENSE-MiSans.pdf。
+6) 代码语法高亮（assets/highlight.min.js，v0.32.0 起）
+   Highlight.js v11.11.1，BSD-3-Clause
+   https://github.com/highlightjs/highlight.js
+   许可原文：assets/LICENSE-highlight.txt
+
+7) 樱花肉垫猫爪、提示样式与陪伴形象（paw-sakura.*、paw-128/48.*、paw-shadow.*、hint-cat/ghost/cloud.*、
+   companion-cat-*/ghost-*/pig-*.svg/.png 与 client 内嵌 COMPANION_PREVIEWS）
+   - 肉垫猫爪（四趾豆+主肉垫+奶白绒毛边）为 screen-act 基于自身 v0.33 爪印几何与
+     渐变重绘的设计。造型灵感：Twemoji 🐾（1f43e，图形 CC-BY 4.0，
+     https://github.com/jdecked/twemoji ；仓库元数据 MIT）与 Microsoft Fluent Emoji
+     3D Paw prints（MIT，https://github.com/microsoft/fluentui-emoji）。
+   - 猫团 v8 / 小幽灵 v6 / 猪团为原创 SVG（奶白、暖棕描边、极简点眼与表情）。参考了
+     Twemoji 1f47b 的轮廓灵感与 Fluent Emoji 3D Cat face（MIT），以及
+     Laosing/cute-cat-avatars（MIT，Copyright (c) 2022 Drew Rattana，
+     https://github.com/Laosing/cute-cat-avatars）的手绘大眼/腮红风格；未直接复制其插画。
+   - hint-cat / hint-ghost / hint-cloud 提示图取自同仓库自研的猫团（云朵白）/ 小幽灵 / 云朵（雾紫）素材，无额外第三方来源。
+   - 九套配色由既有 HSV 本体调色器（v1）与 v2 奶白专属浅色映射生成；六个 mood 由设计脚本导出。

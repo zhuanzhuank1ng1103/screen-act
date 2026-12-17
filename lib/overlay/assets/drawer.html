@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="stylesheet" href="katex/katex.min.css?v=0.29.8">
+<link rel="stylesheet" href="drawer.css?v=0.33.7">
+</head>
+<body>
+  <main id="panel" aria-label="对话抽屉">
+    <header class="top">
+      <div class="top-left">
+        <button id="permission" type="button" data-tip="切换会话权限" aria-haspopup="menu" aria-expanded="false" aria-label="会话权限">
+          <svg class="shield" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5.6c0 4.2-2.8 7.7-7 9.4-4.2-1.7-7-5.2-7-9.4V6l7-3z"/><path d="M9 12l2 2 4-4"/></svg>
+          <span id="permissionName">权限</span>
+          <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>
+        </button>
+      </div>
+      <div class="top-center" aria-live="polite">
+        <span id="dot" class="status-dot"></span>
+        <span id="title">工作台</span>
+        <span id="spinner" class="spinner" hidden></span>
+        <span id="status" hidden></span>
+      </div>
+      <div class="top-right">
+        <button id="stop" type="button" data-tip="停止生成" aria-label="停止生成" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2.4"/></svg></button>
+        <button id="close" type="button" data-tip="收起抽屉" aria-label="收起抽屉"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg></button>
+      </div>
+    </header>
+    <div id="permissionmenu" hidden></div>
+    <div id="transcriptWrap">
+      <section id="transcript" role="log" aria-live="polite"></section>
+      <button id="jumpBottom" type="button" hidden><span aria-hidden="true">↓</span> 回到底部</button>
+    </div>
+    <section id="questionCard" class="gate-card question-card" aria-live="polite" hidden></section>
+    <section id="approvalCard" class="gate-card approval-card" aria-live="polite" hidden></section>
+    <div id="replyContext" hidden>
+      <span class="reply-kind">追问</span>
+      <span id="replySnippet"></span>
+      <button id="replyCancel" type="button" aria-label="取消追问">×</button>
+    </div>
+    <form id="composer">
+      <div id="voicewave" hidden aria-hidden="true"></div>
+      <button id="mic" type="button" data-tip="点一下开始语音输入" aria-label="语音输入">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M6 11a6 6 0 0 0 12 0M12 17v4M8 21h8"/></svg>
+      </button>
+        <textarea id="prompt" rows="1" placeholder="发送消息" aria-label="发送消息"></textarea>
+      <button id="voiceStop" type="button" data-tip="停止听写" aria-label="停止听写" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2.4"/></svg></button>
+      <button id="speakStop" type="button" data-tip="停止朗读" aria-label="停止朗读" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2.4"/></svg></button>
+      <button id="send" type="submit" aria-label="发送" data-tip="发送 · Enter"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
+    </form>
+    <div id="tooltip" role="tooltip" aria-hidden="true"></div>
+  </main>
+  <script src="katex/katex.min.js?v=0.29.8"></script>
+  <script src="highlight.min.js?v=0.32.0"></script>
+<script src="drawer.js?v=0.33.7"></script>
+</body>
+</html>

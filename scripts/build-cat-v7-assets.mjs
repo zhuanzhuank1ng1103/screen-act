@@ -1,0 +1,12 @@
+import fs from 'node:fs'; import sharp from 'sharp';
+const dir='lib/overlay/assets';
+const body=`<g data-part="body"><path d="M50 24C42 24 35 21 30 16C26 12 21 15 21 22C13 31 9 46 10 61C11 80 28 93 50 93C72 93 89 80 90 61C91 46 87 31 79 22C79 15 74 12 70 16C65 21 58 24 50 24Z" fill="#FFF9EF" stroke="#6A5548" stroke-width="2.6" stroke-linejoin="round"/><path d="M24 24Q26 18 29 16Q28 22 30 27Z" fill="#FFD0DA"/><path d="M76 24Q74 18 71 16Q72 22 70 27Z" fill="#FFD0DA"/><path d="M44 29Q44.5 32 46 34M50 27Q50 30 50 33M56 29Q55.5 32 54 34" fill="none" stroke="#6A5548" stroke-width="1.8" stroke-linecap="round" opacity=".7"/></g>`;
+const eyes=`<ellipse cx="37" cy="54" rx="3.8" ry="5" fill="#32231E"/><ellipse cx="63" cy="54" rx="3.8" ry="5" fill="#32231E"/>`;
+const eyesHappy=`<path d="M29 55Q37 46 45 55M55 55Q63 46 71 55" fill="none" stroke="#32231E" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>`;
+const eyesGrateful=`<path d="M29 53Q37 60 45 53M55 53Q63 60 71 53" fill="none" stroke="#32231E" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>`;
+const mouthW=`<path d="M45 65Q47.5 68.5 50 65Q52.5 68.5 55 65" fill="none" stroke="#32231E" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>`;
+const E={neutral:eyes,happy:eyesHappy,joyful:eyesHappy,thinking:`<g transform="translate(3.5 -2.5)">${eyes}</g>`,surprised:`<ellipse cx="37" cy="54" rx="4.8" ry="6" fill="#32231E"/><ellipse cx="63" cy="54" rx="4.8" ry="6" fill="#32231E"/>`,grateful:eyesGrateful};
+const M={neutral:mouthW,happy:`<path d="M42 64Q50 74 58 64" fill="none" stroke="#32231E" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>`,joyful:`<path d="M42 64Q50 75 58 64Z" fill="#32231E"/>`,thinking:`<path d="M45 67Q50 66 55 65" fill="none" stroke="#32231E" stroke-width="2.1" stroke-linecap="round"/>`,surprised:`<ellipse cx="50" cy="67" rx="3.3" ry="4.2" fill="#32231E"/>`,grateful:mouthW};
+for(const [mood] of Object.entries(E)){ const svg='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="256" height="256"><g transform="translate(50 50) scale(0.9) translate(-50 -50)">'+body+'<g data-part="face">'+E[mood]+M[mood]+'</g></g></svg>'; fs.writeFileSync(`${dir}/companion-cat-${mood}.svg`,svg); await sharp(Buffer.from(svg),{density:144}).resize(128,128).png().toFile(`${dir}/companion-cat-${mood}.png`); }
+for(const m of ['neutral','happy','joyful','thinking','surprised']) await sharp(`${dir}/companion-cat-${m}.png`).resize(384,384).png().toFile(`bench/_196_cat_v7_${m}.png`);
+console.log('cat v7 done');

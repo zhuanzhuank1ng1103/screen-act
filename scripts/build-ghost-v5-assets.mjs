@@ -1,0 +1,12 @@
+import fs from 'node:fs'; import sharp from 'sharp';
+const dir='lib/overlay/assets';
+const body=`<g data-part="body"><path d="M50 15C30 15 18 31 18 52L18 78C18 84 22 87 26 85C29 89 35 90 39 86C42 91 48 92 52 87C55 92 61 93 65 88C68 91 73 91 76 86C82 88 83 82 82 78L82 52C82 31 70 15 50 15Z" fill="#FFF9EF" stroke="#6A5548" stroke-width="2.6" stroke-linejoin="round"/></g>`;
+const star=`<path d="M82 25L84 30L89 32L84 34L82 39L80 34L75 32L80 30Z" fill="#FFD98A" stroke="#B5924C" stroke-width="1.1" stroke-linejoin="round"/><circle cx="17" cy="73" r="1.5" fill="#FFD98A"/><circle cx="20" cy="68" r="0.8" fill="#FFD98A"/>`;
+const eyes=`<circle cx="37" cy="51" r="2.7" fill="#3F2B23"/><circle cx="63" cy="51" r="2.7" fill="#3F2B23"/>`;
+const eyesHappy=`<path d="M30 52Q37 45 44 52M56 52Q63 45 70 52" fill="none" stroke="#3F2B23" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>`;
+const mouthW=`<path d="M46 64Q48 67 50 64Q52 67 54 64" fill="none" stroke="#3F2B23" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`;
+const M={neutral:mouthW,happy:`<path d="M43 63Q50 72 57 63" fill="none" stroke="#3F2B23" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>`,joyful:`<path d="M43 63Q50 72 57 63Z" fill="#3F2B23"/>`,thinking:`<path d="M45 65Q50 65 55 64" fill="none" stroke="#3F2B23" stroke-width="2" stroke-linecap="round"/>`,surprised:`<ellipse cx="50" cy="65" rx="2.8" ry="3.5" fill="#3F2B23"/>`,grateful:mouthW};
+const E={neutral:eyes,happy:eyesHappy,joyful:eyesHappy,thinking:`<g transform="translate(3 -2)">${eyes}</g>`,surprised:`<circle cx="37" cy="50" r="3" fill="#3F2B23"/><circle cx="63" cy="50" r="3" fill="#3F2B23"/>`,grateful:`<path d="M30 51Q37 57 44 51M56 51Q63 57 70 51" fill="none" stroke="#3F2B23" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>`};
+for(const [mood] of Object.entries(E)){ const svg='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="256" height="256"><g transform="rotate(-4 50 50) translate(50 50) scale(0.92) translate(-50 -50)">'+body+'<g data-part="face">'+E[mood]+M[mood]+'</g>'+star+'</g></svg>'; fs.writeFileSync(`${dir}/companion-ghost-${mood}.svg`,svg); await sharp(Buffer.from(svg),{density:144}).resize(128,128).png().toFile(`${dir}/companion-ghost-${mood}.png`); }
+for(const m of ['neutral','happy','joyful']) await sharp(`${dir}/companion-ghost-${m}.png`).resize(384,384).png().toFile(`bench/_190_ghost_v5_${m}.png`);
+console.log('ghost v5 generated');

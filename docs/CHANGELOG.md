@@ -1,0 +1,696 @@
+# 更新日志
+
+## 0.49.0 — 看屏光光效可调（厚度/速度/强度）+ 设置页三色流光边框
+
+- **设置项**：新增 `lookGlowWidth`（slim 24 / mid 44 / thick 64（默认）/ ultra 96 px）、`lookGlowSpeed`（slow 6.5s / calm 4.5s（默认）/ brisk 3.0s 一圈）、`lookGlowStrength`（soft .72 / standard 1.0（默认）/ bright 1.25）。index schema + readUiConfig 清洗 + key + CONFIG（lookwidth/lookspeed/lookpower）下发；Overlay 读 cfg 字段并 `LookGlowForm.SetAppearance(width, speed, strength)`；`GLOW_DEPTH`/`LAP_MS`/gain 变为实例字段 `glowDepth`/`lapMs`/`glowGain`（hint lap = lapMs*0.62）。
+- **设置页「看屏光配色」框四周流动三色灯带**：`.sa-glowframe` 包住配色行+三色图例+三个新下拉。`@property --sa-glow-angle` + `conic-gradient(from …)` 的三色环（mask content-box/exclude）旋转；`::after` 也用 mask 成环 + blur 外发光（不染内容区）。CSS 变量由当前主题三色（`--sa-glow-c1/2/3`）、速度（`--sa-glow-dur`）、厚度（`--sa-glow-ring`/`--sa-glow-blur`）、强度（`--sa-glow-op`）驱动；reduceMotion 时静止。
+- 验证：node --check；ensureBuilt `overlay-eaf6e4f51a2f`；重载 screen_act_check 全过（OCR 739ms）；headless Edge 渲染 CSS 测试页 `previews/glowframe-test2.png` 确认三色环+外发光正常；临时把 config 改成 ultra/slow/bright 重载后 OCR 光：彗头最亮 G 235（默认 196）、亮带约 50px（默认约 25px）→ 字段真的下发；随后还原配置并重载（最终配置 companionColor cloud / companionShape pig）。
+
+## 0.48.0 — 看屏光 3.0：更厚更绚丽（三层辉光 + 白热彗头 + 星尘 + 呼吸），速度放慢
+
+- 用户：看屏光太细，要更绚丽更帅；随后补充“速度慢一点 太快了晃眼”。
+- **厚度 16→64px**：`GLOW_DEPTH=64`；三层辉光曲线——紧核 `CORE_SIGMA=2.2/CORE_GAIN=.95` + 柔晕 `HALO_LEN=11/HALO_GAIN=.40` + 内层薄雾 `VEIL_LEN=28/VEIL_GAIN=.15`，`BASE_LEVEL=.20`；底线亮度随 4.4s 周期呼吸（±10%）。
+- **白热彗头**：`PackGlowHot(a, hot)` 按 `lobe^3 × 0.55` 把流光头部颜色向白混合，让彗头更亮有速度感。
+- **星尘**：`AddSparkle` 在每道流光尾巴 4 个位置写 5×5 高斯小点（`twinkle = sin(now*2.2 + …)`），随时间一明一暗。
+- **速度**：`LAP_MS 2200→4500`（一圈 4.5 秒）；提示模式 lap 1400→2800；呼吸 2.6s→4.4s；星尘闪烁 5.2→2.2 rad/s（不必再快，晃眼）。
+- 渲染改为每帧先算一次 64 个径向 `prof[r]` 再逐像素乘法（原来每个像素都 exp）；`RenderGlow` 全重写；`PackGlow`/`Lobe` 保留。
+- 验证：ensureBuilt `overlay-90879003ce24`；重载 screen_act_check 全过（OCR 680ms）；实测截图 `previews/lookglow-v3b-ocr.png`（薄荷绿）/`lookglow-v3b-native.png`（琥珀金）/`lookglow-v3b-hint.png`（紫罗兰），最高亮度像素实测 native (255,224,177)、hint (227,202,255)；彗头处亮度过渡约 20–25px。
+
+## 0.47.1 — 设置页提示样式选项漏更新（星宝/绵绵空图）
+
+- 用户截图：设置页「猫爪提示样式」预览卡片仍显示 星宝 / 绵绵 且空白。根因：v0.45 批量把 `lamb→pig` 后，client.js 设置块里针对 `'lamb'` 的替换没生效，选项值仍是 `['sakura','star','ghost','pig']`，而 `PAW_PREVIEWS` 的键已是 `sakura/cat/ghost/cloud` → 后两图 `undefined`。
+- 修复：选项值/当前值校验/预览数组改为 `sakura / cat / ghost / cloud`；选项标签改为「🐱 猫团（云朵白）」「☁️ 云朵（雾紫）」，预览名字改为「猫团·云朵白」「云朵·雾紫」；已确认 index 白名单、默认值 sakura、Overlay PawVariants 也都是新 id。
+- 验证：node --check；重载 screen_act_check 全过（OCR 685ms）。
+
+## 0.47.0 — 猪团 v3（小翅膀 + 小星星）；修复切可可棕不生效
+
+- **可可棕切换修复**：`Overlay.cs` 接收 `CONFIG ... color=` 的白名单仍停在 9 色（original/ocean/lavender/peach/amber/sakura/cloud/mint/butter），漏了 `cocoa` → host 发 cocoa 被 overlay 拒绝，所以从别的颜色切到可可棕没有变化。已补 `|| v == "cocoa"`；另确认 index/Overlay 三处调色函数都已含 cocoa。实测：临时把 companionColor 改 cocoa 并重载 → 圆团变成暖可可棕（`previews/cocoa-switch-test-crop.png`）→ 改回 original 并重载还原。
+- **猪团 v3**：按用户参考图重做——站立小胖猪（一体圆胖身、两只粉内耳小圆耳、圆鼻头+两鼻孔、豆豆眼、淡腮红、两只小短手、两只小短脚）、**浅蓝三片圆润羽瓣小翅膀**、右上方**三颗小黄星**；暖棕描边、奶白底（仍可随十套主题换色）。六种表情全部重画（happy 弯眼笑、surprised 大眼等）。`scripts/build-pig-v2-assets.mjs` 重跑；`COMPANION_PREVIEWS`（6×10）与文案更新（"奶白软乎的小胖猪，粉粉的鼻头、小短手和浅蓝小翅膀，还有几颗小星星"，tag 小翅膀猪）。
+- 验证：node --check/JSON；ensureBuilt `overlay-42c89771cc5e`（exe 内含 cocoa / hint-cloud 字符串）；重载 screen_act_check 全过（OCR 713ms）；预览 `bench/_212_pig_v3_neutral.png` / `previews/pig-neutral.png`。
+
+## 0.46.0 — 配色主题补到 10 套：新增 可可棕
+
+- 用户截图显示 9 个配色主题在 5 列网格里空了一格；选择补一个主题而不是改滚轮。新增 **可可棕 `cocoa`**：v1 body `#8C5E4A` / glow `#C89170`；v2 浅色 `#E7D2C2`。现在 10 套正好两行 5 个：初代绿、海盐蓝、雾紫、蜜桃、暖阳金、樱花粉、云朵白、薄荷青、奶油黄、可可棕。
+- 同步：`COMPANION_PALETTES`（client）、index 的 z.union/readUiConfig 白名单、Overlay `CompanionBodyColor`/`CompanionGlowColor`/`CompanionV2BodyColor` 三处 cocoa 分支；`COMPANION_PREVIEWS` 重算为 6 位 × 10 主题=60 张；README/DETAIL「十套配色」+ 名单、locale 的 nine→ten。
+- 验证：node --check/JSON；ensureBuilt `overlay-5a4641205fa1`；重载 screen_act_check 全过（OCR 707ms）；预览 `bench/_210_cat_cocoa.png` / `_210_blob_cocoa.png`（v2 浅可可奶色、v1 暖可可棕）。
+
+## 0.45.0 — 提示样式猫团/云朵、猪团、看屏光三色三场景、归档会话过滤
+
+- **提示样式**：星宝 → **猫团（云朵白）**，绵绵 → **云朵（雾紫）**；四款为 **樱花猫爪（默认）/ 猫团·云朵白 / 小幽灵 / 云朵·雾紫**。`hint-cat.*` 取自猫团 v8 中性原始奶白色；`hint-cloud.*` 由云朵源 SVG 换 `#7968DC`（雾紫）。删 hint-star/hint-lamb，`PAW_PREVIEWS`、下拉、缩略图、`PawVariants`（sakura/cat/ghost/cloud）与 index 白名单同步。
+- **绵绵废除 → 猪团**：删 companion-lamb 全部资源；新 `pig`「猪团」，奶白圆脸、粉鼻头（椭圆鼻+两个鼻孔）、折垂耳、卷尾、半睁睡眼、淡腮红，六种表情（happy 弯眼笑等）；白名单/pig 的 v2 浅色 tint/COMPANION_PREVIEWS（6×9）与文档全部更新。新增 `scripts/build-pig-assets.mjs`。
+- **看屏光三色三场景**：`lookGlowTheme` 的每个主题新增提示色：经典紫罗兰(194,138,255)，樱花薄荷青(126,224,200)，海雾柠檬金(255,225,150)，极光樱粉(255,152,195)。C# `LookGlowForm.SetGlowMode("hint")` 按当前主题取第三色；index 的 glowNames/modeLabel 同步；设置页「看屏光配色」下拉列出三色并增加三色图例（本地 OCR / 原生看图 / 提示），换主题三色一起变；manual `glow mode:'hint'` 可用。
+- **接入的会话过滤**：`getVisibleSessions()` 读 `workspaceRegistry.archivedSessionIds`，过滤掉 DSH 已归档的会话（sessionController.list 会返回它们）。当前 workspace.json 显示 archivedSessionIds=19 / workspace sessionIds=23；设置下拉不再列归档会话。
+- 验证：node --check/JSON；ensureBuilt `overlay-0aa8268c8464`；重载 screen_act_check 全过（最终 OCR 686ms）；临时调试 getVisibleSessions 过滤后 11 条，workspaceRegistry.archivedSessionIds=19；预览 `previews/hint-styles-preview.png`、`previews/pig-neutral.png`。文档 README/DETAIL/LICENSE/locale 已同步（无 lamb/绵绵残留）。
+
+## 0.44.0 — 提示样式不限于猫爪：樱花猫爪默认 + 星宝 / 小幽灵 / 绵绵
+
+- 用户新灵感：只留 **樱花猫爪** 并设为默认，删除奶糖/薄荷/黑巧；另外加三个不同元素的提示样式，不一定都是猫爪。
+- 素材：`paw-128/48.*` 换成樱花（`paw-sakura.*`）；仅留 `paw-sakura.*`；新增 `hint-star.png/.svg`（星宝）、`hint-ghost.png/.svg`（小幽灵）、`hint-lamb.png/.svg`（绵绵）三个提示图（取自已认可的自研 companion 中性素材，保证同画风）。
+- 代码：`cfgPawStyle`/`pawStyle` 默认 `sakura`；白名单 `sakura/star/ghost/lamb`，旧值（cream/peach 等）回退 sakura；Overlay 的 PawVariants 加载四个 style，`ApplyPawStyle` 切换时重算对应轮廓阴影；`Silhouette` alpha 改为 159（半透明暗影，匹配旧 paw-shadow 的均值，避免 192px 星宝成大黑块）。
+- 设置页：`PAW_PREVIEWS` 换四张 data URL（paw-sakura / hint-star / hint-ghost / hint-lamb）；下拉与缩略图改成 **🌸 樱花猫爪（默认）/ ⭐ 星宝 / 👻 小幽灵 / 🐑 绵绵**，四张缩略图仍可点选预览。文案改为介绍四款提示样子。
+- 验证：node --check/JSON；ensureBuilt `overlay-ceaea4fcbb1c`；重载 screen_act_check 全过（OCR 1478ms）；默认 hint 实拍 `previews/sakura-default-hint-check.png` 确认是樱花猫爪；四宫格预览 `previews/hint-styles-preview.png`（左→右：樱花猫爪、星宝、小幽灵、绵绵）。
+
+## 0.43.3 — 完成提示操作后立刻收爪/停边光
+
+- 用户反馈：holdMs 演示时点完目标后提示还赖着，应在“用户完成提示操作”时直接消失。
+- Overlay 主循环：hint 出现 150ms 后，若左键按下且鼠标落在提示目标 52px 内 → 立刻 `hasCursor=false / label="" / 清 animStart+rippleStart` 并 `lookGlow.StopHint()`；`CLEAR` 也停提示边光。
+- 兼容非物理点击（CUA 的 window.click 不置 GetAsyncKeyState）：提示发出时记下 `GetForegroundWindow()`，若前台窗口变了（目标窗口被关闭/切走）也立刻收爪并停边光。真正物理点击仍由 52px 命中逻辑立即消失。
+- 验证：v0.43.3 重载后 screen_act_check 全过（OCR 770ms），overlay-a71c6debe67b；Edge 演示页 `hint holdMs=60000` → CUA 点 (2525,30) 关窗 → 立刻全屏截图 `previews/paw-hint-after-click-gone.png`：猫爪/提示条/紫罗兰边光全部消失，此时 60 秒 hold 远未到点；之前亮起的状态截图仍是 `previews/paw-hint-rim-glow.png`。
+
+## 0.43.2 — 恢复上一版肉垫猫爪 + 提示模式紫罗兰边光 + 猫爪预览
+
+- 用户实测后说猫爪小手不好看 → 从 v0.42.0 备份精确恢复上一版资产：paw-128/48、paw-cream/sakura/mint/choco、paw-shadow；删除 paw-white/orange/tabby/cow。`pawStyle` 默认回 `cream`、选项回 **奶糖（默认）/ 樱花 / 薄荷 / 黑巧**（旧 `peach` 映射奶糖），保留上轮加的“hint/point 出现、只指路不点击”说明。
+- **提示模式边光**：新增 `LOOK HINT <ms>`；`screen_hud hint/point` 自动在同一停留时长内点亮一圈**紫罗兰 `(194,138,255)`** 环绕光，与 OCR（主题色第 1 色）和原生看图（第 2 色）区分。LOOK 处理接受 HINT，LookGlowForm.SetGlowMode 加 hint 固定色；`screen_hud glow mode:'hint'` 可手动演示；受看屏光开关控制。
+- **设置页猫爪预览**：嵌 `PAW_PREVIEWS` 4 张旧肉垫图（data URL），「猫爪提示样式」下面显示四张可点缩略图卡片，当前选中高亮，点图即切换；并保留出现时机说明。CSS 新增 `.sa-paw-control/.sa-paw-previews/.sa-paw-preview`。
+- 文档 README/DETAIL 看屏光表加「紫罗兰=猫爪提示模式」，猫爪描述改回渐变肉垫；LICENSE 恢复 paw-cream/sakura/mint/choco 与 Twemoji/Fluent Paw prints 来源。
+- 验证：node --check/JSON；`overlay-4070eb69a6f9`；重载后 `screen_act_check` 全过（OCR 728ms）；Edge 演示页 `screen_hud hint holdMs=60000` 的全屏截图 `previews/paw-hint-rim-glow.png`：右上角粉肉垫爪印 + 四周紫罗兰细光边 + 提示条。
+
+## 0.43.1 — hint 可延长停留（holdMs）
+
+- 发现用户一直没看到猫爪是因为提示仅 1.5 秒，刚好错过。`screen_hud hint/point` 加可选 `holdMs`（默认 1500，范围 500–60000）；overlay 新 `POINTHOLD` 指令设 `labelLife`，`POINT` 会重置回 1500。`0.43.0` 的既有行为不变。
+
+## 0.43.0 — 猫团定稿；新伙伴绵绵；九主题；v1/v2 均可改色+光效；猫爪小手
+
+- **猫团 v8 定稿**，不再改；**小幽灵 v6** 仍冻结。
+- **旧试验形象彻底废除**：其资源/白名单/预览/脚本/bench 与文档里的参考说明全部删掉。新伙伴 **`lamb` 绵绵**：奶白小绵羊，云朵状毛边轮廓、垂耳粉内耳、大椭圆豆眼+小 ω 嘴、淡腮红；沿用猫团/幽灵的奶白+暖棕线语言，六种表情齐全。
+- **配色主题 +4（5→9）**：樱花粉、云朵白（=小幽灵的 #FFF9EF）、薄荷青、奶油黄。`COMPANION_PALETTES` 加 4 项，并给每个主题增加 v2 浅色 `v2` 目标；index/Overlay 校验同步为 9 个。
+- **v1/v2 都能改颜色 + 光效**：v1（blob/star/cloud）继续用绿色 HSV 调色；v2（cat/ghost/lamb）新增 `CompanionV2BodyColor` + `GetCompanionBitmap` 奶油色像素专属浅色调色（避开棕线/眼睛/腮红/耳朵）。设置页的形象选择分成 **v1 形象·经典三款 / v2 形象·新三款** 两组；配色说明更新为“v1 与 v2 都能换本体色和光晕”。
+- **预览**：`COMPANION_PREVIEWS` 重算 6 位 × 9 主题 = 54 张（v1 用 body 替换 #2FA35A，v2 用 v2 替换 #FFF9EF）。
+- **猫爪提示**：旧肉垫爪印/樱花奶糖口味全部删除，改为真正的 **猫爪小手**（毛边手掌、短腕、四个小趾垫、粉肉垫、暖棕描边）。四款天然猫色：**白手套（默认）/ 橘猫 / 狸花猫 / 奶牛猫**；旧 pawStyle 自动回退 white；`paw-128/48` 更新为白手套（旧 paw-shadow 删除后由新图重算）。设置页写明：**调用 screen_hud 的 hint / point 时出现**——滑到目标、落涟漪、显示提示（如「点：保存」）、约 1.5 秒自动退场；只指路，不点击。README/DETAIL/LICENSE/locale 同步。
+- 验证：node --check/JSON/ensureBuilt `overlay-2bf2d75b0c33`；重载 screen_act_check 全过（OCR 746ms）；预览与示例：`_200_lamb_v1_neutral.png`、`_205_pawhand_white_v1.png`、`_206_pawhand_orange.png`、`_202_cat_preview_ocean.png`。
+
+## 0.39.0 — 猫团 v5 / 小幽灵 v5 / 水豚团（奶白极简风）
+
+- 用户再次反馈：面部关系不好、不够简约（手脚拖沓）、脸上透明光晕看不清；要求先打到此标准再往后做配色主题与猫爪提示。
+- 参考用户图的共同语言重做：**奶白/奶油底、暖棕细描边、极简纯黑豆豆眼（无高光）、小 ω 嘴、无腮红、无透明光晕**。
+- **猫团 v5**：奶油猫团子，小耳朵+粉内耳；去掉小脚、尾巴、渐变光晕、胡须、腮红、鼻子；纯豆豆眼+小 ω 嘴；六种表情精简重画。
+- **小幽灵 v5**：奶油白幽灵，只有豆豆眼+小 ω 嘴，无手/无腮红/无鼻/无胡须/无高光；保留波浪下摆+轻微倾斜，加一颗小星星和微光提示漂浮。
+- **企鹅团废除 → 水豚团**：删除全部 penguin 资源；新 `capybara` 奶油水豚：小圆耳、浅色口鼻、豆豆眼、头顶一颗小橘子（带叶），六表情；水豚团为原创设计。
+- code: 白名单/COMPANION_SHAPES/COMPANION_PREVIEWS 更新为 cat v5、ghost v5、capybara；README/DETAIL/locale 同步（水豚团、猫团 v5、幽灵 v5）。
+- 验证：node/JSON/ensureBuilt overlay-758e004dfaa5；重载 screen_act_check 全过（OCR 815ms）；最终预览 `_189_cat_v5_neutral.png`、`_190_ghost_v5_neutral.png`、`_192_capybara_v2_neutral.png`。
+- **暂未做（按用户要求等满意后再做）**：新增四个配色主题、猫爪提示（真正猫爪小手）及说明。注：为追求奶白极简，新三伙伴主体为固定奶油色，五套旧配色暂不改其主体；后续做“配色主题”时再统一。
+
+## 0.38.0 — 三伙伴 v4：换成奶绿柔光 + 暖棕描边 + 极简点眼
+
+- 用户反馈 0.37 仍不行：眼睛刻意打高光、没有简化思想、不够可爱、元素不多。按用户参考图的方向重做统一美术语言：**低饱和奶绿柔光、暖棕细描边、纯黑豆豆眼完全无高光、极简小嘴**；不再用大眼星芒/腮红堆可爱。
+- **猫团 v4**：保留猫猫团子（猫卷图方向）体态、短外撇耳、粉内耳、小卷尾、两只小短脚；去掉腮红、胡须、鼻子；小豆豆眼+小 ω 嘴；浅色柔光渐变 + 棕描边。六种表情改成同样简洁的弯眼/豆眼/嘴型。
+- **小幽灵 v4**：去掉手/腮红/鼻子/胡须；只留纯黑豆豆眼和嘴；小椭圆眼不再高光；倾斜身+波浪下摆，旁边加一颗小星和两点微光作漂浮点缀（无身体五官多余件）。
+- **企鹅团 v4**：统一棕色描边+柔光；去眼高光改豆豆眼；白肚、橘嘴、橘脚、小鳍保持；六种表情。月兔仍为废除状态。
+- `COMPANION_PREVIEWS` 全部按 v4 重生成（cat/ghost/penguin）；README/DETAIL/locale 已保持一致（猫团 v3 描述在 0.37 时就更新；v4 只是画风/眼睛高光改动）。
+- 验证：node --check；重载 screen_act_check 全过（OCR 776ms）；最终预览 `bench/_186_cat_v4_neutral.png`、`_187_ghost_v4_neutral.png`、`_188_penguin_v4_neutral.png` 逐张检查。
+
+## 0.37.0 — 猫团 v3 / 小幽灵 v3 / 月兔废除换企鹅团
+
+- **猫团 v3（用户反馈：腮红强行、耳朵像兔、鼻子和胡须难看）**：改成「猫猫团子」饱满 loaf 形，短小外撇的猫耳（不再竖长）；去掉腮红、胡须、鼻子；圆豆豆眼（小高光）+ 小 ω 嘴；加一条小卷尾和两只小短脚。六种表情全部重写（happy/joyful 弯弯笑眼、thinking 移眼、surprised 圆眼、grateful 软眼）。
+- **小幽灵 v3（用户要求保留创意，但不要手/鼻子/腮红/胡须，眼睛重做）**：只保留眼和嘴；小椭圆黑眼+一点小高光，六种 mood 重做；去掉手臂、腮红、胡须、鼻子；身体略倾斜、波浪下摆强调漂浮。
+- **月兔废除 → 新伙伴「企鹅团」**：删掉全部 companion-bunny-* 资源/白名单/bunny 预览；新 `penguin`：圆胖绿身 + 白肚皮/白脸、橘色嘴与小脚、小鳍；六种表情（闭嘴/张嘴/弯眼）。参考 Microsoft Fluent Emoji 3D Penguin（MIT），已写入 LICENSE-assets。
+- 白名单/Config 更新为 blob/star/cloud/cat/ghost/penguin；COMPANION_PREVIEWS.cat/ghost 用 v3 重生成，删除 bunny，新增 penguin；README/DETAIL/locale 六位伙伴同步（猫团 v3、小幽灵 v3、企鹅团）。历史 changelog 里的月兔是历史。
+- 验证：node --check/JSON/ensureBuilt overlay-248b2468da7c 通过；重载 screen_act_check 全过（OCR 833ms）；三张 384px 预览 `bench/_182_cat_v3_neutral.png`、`_183_ghost_v3_neutral.png`、`_185_penguin_v1_neutral.png` 逐张检查认为达到自然/可爱标准。
+
+## 0.36.1 — 通知应用名改为 screen-act + 气泡尾巴自然收尖
+
+- 系统通知应用名：Overlay.cs 加 `[assembly: AssemblyTitle("screen-act")]` / `AssemblyProduct` / `AssemblyCompany` / `AssemblyFileVersion("0.36.1.0")` → exe FileDescription=screen-act（不再显示 `overlay-<hash>.exe`）。用同 AssemblyTitle 的独立 WinForms 测试 app 触发 balloon，Windows 通知实显 **screen-act / 通知应用名测试**（`_181`）。Windows 设置页遗留的旧 overlay-*.exe 是历史 exe 的通知条目；新发通知的条目为 screen-act。
+- 气泡尾巴：删除「两颗悬空圆点」画法，新 `DrawBubbleTail` 从气泡本体底色/描边一体曲线收尖（上/下方向、带材质/透明度），应用于 DrawSayBubble / DrawCompanionBubble / DrawPill。`_180` 实拍自动状态气泡的尾巴自然指向小幽灵头顶。旧 `DrawBubbleDot` 保留未调用。
+- 验证：node --check/ensureBuilt overlay-f7352caeef30 通过（FileDescription/ProductName=screen-act, FileVersion 0.36.1.0）；重载后 `screen_act_check` 全过（OCR 727ms）；DND 临时 Off 做名字测试后已恢复 On、设置窗已关。
+
+## 0.36.0 — 重修猫团 + 新伙伴小幽灵/月兔 + 默认真正肉垫猫爪
+
+- **猫爪（用户反馈重做）**：0.35 的蜜桃/薄荷/奶油橘/黑巧只是旧渐变爪印换色，不够像“猫爪”。0.36 重新设计为 **肉垫猫爪（toe beans）**：四个粉嫩趾豆 + 主肉垫 + 奶白绒毛描边 + 高光/柔影。默认改为 `cream`（奶糖）；可选 cream/sakura/mint/choco（奶糖/樱花/薄荷/黑巧）。资产 paw-128/48、paw-*.png/svg 全部换新；旧 `peach` 设置自动迁移到 cream。
+- **猫团重修 v2**：原猫团脸太呆（小黑眼+灰腮红）。v2：更尖更饱满的耳朵、粉内耳、额头三道小虎斑、大圆眼+白色星高光、粉鼻、ω嘴、粉腮红、胡须；六种表情各自重新设计（弯眼笑/惊喜圆眼/思考歪头等）。
+- **新伙伴「小幽灵」**：软圆幽灵身 + 小手臂 + 波浪下摆，大眼星高光、粉腮红，去掉猫胡须；六种表情。**新伙伴「月兔」**：圆脸 + 两只长耳（粉内耳）、大眼/腮红/胡须；六种表情。两位均沿用硬边素材→HSV 五套配色调色器、六种 mood、`COMPANION_PREVIEWS` 预览。
+- 新 shape 白名单：blob / star / cloud / cat / ghost / bunny；locale/README/DETAIL/package description 更新为六位伙伴；设置页 04 形象卡显示六位 + 5 配色预览。
+- **GitHub 来源/许可**：Fluent Emoji 3D（MIT，Paw prints / Cat face 作参考）、jdecked/twemoji（MIT 元数据；Twemoji 图形 CC-BY 4.0；🐾 1f43e、👻 1f47b、🐰 1f430 作造型灵感）、Laosing/cute-cat-avatars（MIT，Drew Rattana；手绘大眼/腮红风格参考）、nyalang 的 toe-bean 几何作参考；未直接拷入需署名之外的成品。见 `lib/overlay/LICENSE-assets.txt` 第 7 节。
+- **验证**：node --check / JSON / ensureBuilt overlay-a6d5d6f9cc98 通过；重载 screen_act_check 全过（OCR 784ms）；默认提示 `_178` 确认新奶糖肉垫爪（四趾豆+主垫+高光）；preview `_174/175/176/177` 走查猫团 v2/幽灵/月兔。设置页 6 选项目前只看过列表/预览生成与代码，尚未再次截图整个 04 卡片。
+
+## 0.35.0 — 前端元素设置面板 + 第四位伙伴「猫团」
+
+- 设置 → 小助手设置新增 **08 前端元素** 卡片，4 个新配置：`pawStyle`、`bubbleMaterial`、`bubbleOpacity`、`lookGlowTheme`。
+- **猫爪提示样式**：蜜桃（默认，原来外观）/ 薄荷 / 奶油橘 / 黑巧。后三套由原 MIT paw SVG 只改渐变生成（保留同款形状/高光/柔影，新增 paw-*.svg/.png），`pawHard` 全链路换图（猫爪光标 + 提示胶囊小爪 + 状态气泡内小爪）。
+- **气泡材质**：云白（默认原样）/ 樱花 / 米纸 / 薄荷；`bubbleOpacity` 40–100% 控制气泡底与圆点尾巴的透明度，文字保持清晰。应用在 DrawSayBubble / DrawCompanionBubble / DrawBubbleDot / DrawPill；系统 toast 保持原高对比（不受影响）。
+- **看屏光更多配色**：`lookGlowTheme` classic（薄荷绿+琥珀金，默认）/ sakura（樱粉+奶油黄）/ ocean（海盐蓝+珊瑚橙）/ aurora（青绿+紫罗兰）；仍按 OCR / 原生看图分两种颜色、仍随看屏光开关。修 `screen_hud glow` 返回文案按主题显示两色名（不再写死薄荷绿/琥珀金）与相关工具说明。
+- **第四位伙伴「猫团」**：新 `companionShape: cat`。六种表情 SVG/PNG（软猫头 + 两只猫耳 + 蓝内耳 + 胡须 + 粉鼻头；沿用 star 的六种表情），5 套配色沿用原 HSV 调色器，`COMPANION_PREVIEWS.cat` 5 张预览，设置页形象卡新增「猫团 · 新伙伴 · 小猫」。locale/README/DETAIL/package description 都更新为「四位小伙伴」。
+- **实测（临时 profile 配置后重载，测完恢复）**：`screen_act_check` 全过（OCR 826ms）；`_152` 设置页形象卡显示猫团预览与第四选项、屏幕圆团变猫团；`_153` 樱花气泡 55% 在自动状态气泡上可见且文字清晰；`_156` 薄荷猫爪提示（900,500）可见；`_154` OCR 看屏光樱粉（亮边均值 90,60,70）、`_157` native 奶油黄（95,81,51），`screen_hud glow` 返回「原生看图（奶油黄）…」；恢复默认 config（SHA256 8AFF…）后 `_158` 初代圆团回来。
+- 流程：`node --check index.js/client.js`、locale/package JSON 校验、overlay 编译 `overlay-ab6ff4716ab2.exe` 通过；config 已还原、临时截图循环/脚本清理。新设置值是通过临时写 profile + reload 验证，未逐项在设置页控件上点选。
+
+## 0.34.1 — 模型不收图的一键帮助 + P0 真实场景实测（含 12-17 补测）
+
+- **模型不收图的一键帮助**：`runSelfCheck` 在“模型没有声明图片输入”时额外返回结构化 `visionHelp`（当前 route、三条修改步骤、copyText）；设置页自检结果里出现可展开的「模型不收图？看看怎么改」，附「复制修改提示」按钮（成功变「已复制」）。改完回来点「再检查一次」。不会自动改模型配置；模型已声明 image 时 `visionHelp` 为 null，不打扰。
+- **P0 真实场景（已做一项）**：用独立临时 Edge profile 启动 `--start-fullscreen` 测试页（不碰用户 Edge），SwitchToThisWindow 把测试窗带到前台；约 1.5s 后截图 `bench/_122_p0_edge_fullscreen_after_switch.png` 只剩绿色测试页，无圆团/气泡/看屏光/抽屉 → 全屏让路通过。F11 退出全屏（`--start-fullscreen` 下 Esc 不退）后截图 `bench/_124_p0_edge_after_f11.png` 圆团与「正在处理…」气泡回来 → 恢复通过。测试 Edge 进程 0 残留、临时 profile 已删，前台回 DSH。
+- **P0 追加（0.34.1 工作副本）**：① 建一个 333×267 的紫色 `TopMost` 测试窗盖住圆团区域，2.5 秒后截图 `bench/_125_p0_topmost_reassert.png`：圆团与「正在处理…」气泡在紫色窗之上 → 220ms 置顶重举通过；关窗后 `_126_p0_after_topmost_close.png` 正常。② QQ 最大化但保留任务栏时，截图 `_120_p0_edge_fullscreen.png` 可见圆团/气泡 → 留任务栏最大化不触发全屏让路（符合预期）。测试 PowerShell/紫色窗都已关。
+- **Schema 验证**：`cordis_inspect Config` 确认 live schema 已含 fullscreenYield/topmostReassert/takeoverGuard/trayStatus/lookGlow，默认值均 true。
+- **P0 补测 · 真实热键被占（12-17）**：另起 PowerShell 进程 `RegisterHotKey` 实际占住 `Ctrl+Alt+Space`；临时把 hotkeysEnabled 设 true（备份 yml、测后原样恢复 SHA256 8AFF…）→ `screen_act_check` 报「⚠ 全局热键：打开对话 Ctrl+Alt+Space 被其他程序占用 → 换一个组合键，或关闭占用它的程序」；toast `bench/_130_p0_hotkey_conflict_toast.png` 显示「热键 Ctrl+Alt+Space（对话输入）被其他程序占用；请换一个组合键，或关闭占用它的程序」。杀占键进程、恢复配置后自检回到「总开关关闭」。hotkeysEnabled 当前仍 false。
+- **P0 补测 · 长 CUA 中途抢输入（12-17）**：后台每 200ms 注入 F24（`keybd_event`）保持键盘活动 → `cua_run_code` 先 sleep 1.5s 再 `app.activate()`（window 没有 activate，app 才有）→ 总 5549ms，其中等约 4.04s 后抛 `USER_ACTIVE: Recent keyboard activity on this PC. activate was not performed.`。停 F24 后 43ms 返回（不再 USER_ACTIVE，走到 Windows 前台权限层的 `FOREGROUND_DENIED`）→ inputGap 是临时等待、不是永久卡死。范围：只测了 `activate()` 策略；`typeText/paste/scroll` 未测（systemInput=false），普通后台点击/读取按官方文档不等 input gap。
+- **P0 补测 · 托盘完成气球（12-17）**：临时 topmostReassert=false + 紫色 TopMost 窗持续盖住圆团 → covered 托盘；再临时 autoStatus true→false → overlay 记录 `TRAY_BALLOON lastTrayBusy=True busy=False`。初测画面没气球，Win+N 截图 `_137` 显示 **「请勿打扰已开启」** → 在系统通知设置页用 UIA 临时 Toggle DND Off 后再触发：右下角出现 Windows 原生通知 **screen-act / 回复完成（圆团暂时让路中）**（`bench/_143_p0_tray_balloon_dnd_off_success.png`）。DND 已 Toggle 回 On、设置窗已关。**重要：请勿打扰开启时 Windows 会静音此通知（系统行为）。**
+- **用户已实测确认**：真实会议 / 游戏全屏通过（用户反馈）。
+- **测试代码已全部移除**：临时 `screen_hud dev-config` action、C# `TRAY_SHOW/TRAY_BALLOON` 日志、临时 topmostReassert/autoStatus 配置、紫色窗/watcher/占键进程/截图循环都已清理；index.js hash 回到原值，配置 SHA256 8AFF…，0.34.1 已重载，`screen_act_check` 全过（OCR 816ms）。
+- 仍未做/未覆盖：5 个新开关的逐项点击实测；`typeText/paste/scroll` inputGap；每几十毫秒反复抢 topmost 的顽固窗口；真实会议窗口 GDI 重截；更大前端元素面板。
+
+## 0.34.0 — P1：新行为设置开关 + 热键占用提示
+
+### 新行为开关（默认全开，设置 → 小助手设置 → 界面与显示）
+- `Config` 新增 5 个 volatile 布尔：`fullscreenYield`（全屏让路）、`topmostReassert`（置顶重举）、`takeoverGuard`（抢输入保护）、`trayStatus`（托盘状态通知）、`lookGlow`（看屏光）。
+- host `readUiConfig()` / `applyOverlayConfig()` 的 config key 与 `CONFIG` 行带 fullscreen/topmost/tray/lookglow（takeoverGuard 仅 host 用）。
+- overlay：`cfgFullscreenYield && IsExternalFullscreenForeground` 才让路；`ReassertTopMost` 受 `cfgTopmostReassert`；`UpdateTrayFallback` 受 `cfgTrayStatus`；`LOOK` 命令受 `cfgLookGlow`（CONFIG 关闭时立即 StopOcr/继续重举后生效）。host：`withLookGlow` 与 `screen_hud glow` 尊重 lookGlow；`tools/pre-execute` 的 CUA 抢输入门控在 `takeoverGuard=false` 时直接放行。
+- 设置页「界面与显示」新增 5 行复选框（看屏光 / 全屏让路 / 置顶重举 / 抢输入保护 / 托盘状态通知），默认勾选，说明写清关掉会失去什么。
+
+### 热键占用检测
+- C# `RegisterHotKey` 改为 SetLastError；失败取 `Marshal.GetLastWin32Error()`，`HOTKEY_FAIL label spec code`（1409 = 被其他程序占用）。toast 更具体：「…被其他程序占用；请换一个组合键，或关闭占用它的程序」/ 其它错误带 Win32 code。
+- host 收 `HOTKEY_OK/FAIL/BAD`（`hotkeyReports`），新增 `/screen-act/hotkeys` 路由；设置页热键卡在改动后 ~500ms 拉取，当前 spec 匹配且 fail/bad 时在这个卡片下用醒目文案显示「哪一个键、为什么、怎么办」。`screen_act_check` 新增「全局热键」项：ok 显示已注册；被占用/格式错/无回传给 warn 与建议。
+- 注：当前 profile 的 `hotkeysEnabled=false`，所以默认自检显示「全局热键：总开关关闭」——这是对的。热键冲突的 UI 端到端（真的用另一个程序占键）本次未演练；字段/路径已接、编译与重载通过。
+
+### 验证
+- `node --check index.js/client.js` 通过；overlay 编译 `overlay-f3bc1fda6d92.exe` 成功；插件重载 `screen_act_check` 全过（OCR 1971ms）；新增热键自检项正常输出；默认开关未改变既有行为。
+- 未做：逐项在设置页点击切换并观察 overlay 的 5 个开关（默认全开路径不受影响）。下一次实机验收接着做。
+
+## 0.33.8 — 对外介绍补上圆团设计
+
+- 用户指出插件介绍没有讲圆团的设计。locale/package 的短简介现在直接写：三位小伙伴（初代圆团 / 星宝 / 云朵）、五套配色（初代绿 / 海盐蓝 / 雾紫 / 蜜桃 / 暖阳金）、六种状态表情，以及它是 screen-act 的“性格”。
+- README 的「圆团」段从 5 条参数表扩成设计介绍：初代圆团的小泪滴、星宝、云朵各自的性格，五套配色与六种情绪，逐像素柔边 + 随色光晕 + 安静模式；设置里可实时预览。
+- docs/DETAIL.md 第 4 节同步扩成圆团设计说明；英文 locale 简介同步（Original Blob / Star / Cloud · five palettes · six moods）。
+- 仍是产品口吻，不写内部迭代和参数表以外的开发过程。
+
+## 0.33.7 — 默认短名改为「主会话」；输入框真正垂直居中
+
+- 用户选定接入的会话叫 **「主会话」**：`drawerLabel` 的默认值（Config schema、`readUiConfig` fallback、`normalizeDrawerLabel` fallback、drawer.js fallback、设置页默认/提示）全部从「对话」改为「主会话」；用户已自定义的值不受影响。完整会话名悬停/aria-label 不变。
+- 输入框垂直居中：原 `#prompt` 高 24px、按钮 34px，`align-items:flex-end` 让文字比中心低 5px。改为 `height:34px; padding:5px 0; line-height:24px`（box-sizing:border-box → 内容 24px，与 34px 按钮同轴）；drawer.js 的自动高度从 `24/24` 改成 `34/34`（上限仍 104，多行仍增高）。
+- 实测：OCR「发送消息」文字中心 y=723，UIA 输入框矩形中心 y=722.5；点击输入框→foreground=overlay 进程（pid 20848）→SendKeys `123`→UIA value=123；Shift+Enter→value 两行、输入框高 51→87（34→58 CSS）；UIA 清空后 value 空、高度回 51；聚焦/防挤压/默认「主会话」均正常。`screen_act_check` 全过。
+- 插曲：自动化测试点输入框时，PowerShell 是 DPI-unaware 的 SetCursorPos 会把物理坐标缩放（需用 ÷1.5 的逻辑坐标）；`SendKeys('hi')` 会触发中文拼音候选让 TextInputHost 暂时成为 foreground，不是焦点修复坏了；切回数字/拉丁并清空后正常。**这些只是测试环境现象，没有留在产品里**（无 debug/临时状态）。
+
+## 0.33.6 — 抽屉输入框真正能打字（焦点修复）
+
+- **现象**：点抽屉底部输入框后打不了字。
+- **根因（已实测）**：overlay 是 `WS_EX_NOACTIVATE` 浮窗。鼠标点进 WebView2 子窗口时，Windows 不会把 overlay 进程带到前台；`GetForegroundWindow` 仍是 DSH 主窗，键盘事件就送不进去。用正确的物理/逻辑坐标把光标停在输入框上并点击：foreground 仍是 DSH（pid 9720）；手动 `SetForegroundWindow(overlay)` 后再点，`SendKeys('test')` 成功让 UIA value 变成 `test`。
+- **修复**：drawer.js 在 document 上捕获 `pointerdown`：目标落在 `input / textarea / select / [contenteditable="true"]` 时发 `chrome.webview.postMessage('focus')`；C# WebMessageReceived 收到后 `Native.SetForegroundWindow(Handle)` + `drawerWeb.Focus()`（不改 NOACTIVATE、不抢空闲焦点）。`OpenInputBar()` 的抽屉分支（Ctrl+Alt+Space）也补 `SetForegroundWindow` 再 focusInput。主输入框、追问、问题卡自定义答案等所有输入框统一适用。
+- **验证**：重载后，正确点到输入框→foreground 变为 overlay 进程（pid 31196）→ SendKeys `test` → UIA value=**test**；已用 UIA ValuePattern 清空。`screen_act_check` 全过。
+- **停止生成按钮**：不是做没了。`stopBtn.hidden = !state.busy` 是原设计：正在处理/思考时显示在顶栏右侧（红色■），空闲隐藏；v0.33.5 截图的忙碌预览也可见。无需代码改动；若希望常显或加文字，可以再说。
+- 说明：上一轮验证时我的 PowerShell 是 DPI-unaware，SetCursorPos 把光标放在屏幕右边缘（1706,730 逻辑）没点到输入框；本轮用 UIA 物理矩形 ÷1.5 得到逻辑 (1441,487) 才真正点中。
+
+## 0.33.5 — 抽屉短名可自定义 + 顶栏防挤压
+
+- 新增 `drawerLabel` 设置（「界面与显示 → 抽屉显示名」）：默认「对话」，2–6 个字；留空 / 不足 2 字回默认，超过 6 字截到 6 个字符。失焦保存，Enter 也触发失焦。
+- 抽屉顶部空闲时显示 `drawerLabel`，不再直接用会话真实标题。真实完整名挂在 `title` 属性（悬停显示「当前会话：…」）与 `aria-label`。所以会话名再长也不会改变顶栏布局。
+- **同时修了顶栏两个真实的挤压源**（实测 drawer CSS 视口 280px、DPR 1.5）：①中栏原本固定 96px、标题 15px，放不下 6 个汉字；现 `#title` 14px、中栏 96px → 6 字宽 84 + dot 7 + gap 4 = 95；②权限药丸原来 `max-width:128px`，而左右列只有 74–80px，会向中栏溢出；现 `.top-left{width:100%}` + `#permission{max-width:100%;min-width:0;overflow:hidden}`，并收紧 padding（0 8px）、gap（4px）、字号（11px）、图标（12/8px），让「完全权限」在 80px 列里完整显示。
+- 实测（临时 idle/6字/几何回报，测完已还原清理）：`innerWidth=280`，`title width=84 = scrollWidth 84`，`dot 7`，中栏 `96`；`permissionName width=44 = scrollWidth 44`；截图为 `bench/_103_header_six_after_fix.png`。drawer.js 临时强制 idle/6字/debug-geom 已移除（grep=0），host 的 debug 分支已删。
+- `drawer.css`/`drawer.js` 缓存串升到 `0.33.5d`（迭代中 0.33.5/5b/5c 已加载过，必须用新 URL）。
+
+## 0.33.4 — 「发送消息」空态占位居中
+
+- 抽屉输入框的「发送消息」在**空态**（`:placeholder-shown`）居中：话筒与发送两端平衡，不与左端话筒挤在一起。
+- 一旦有文字，`text-align` 立即回左对齐——聊天输入仍然按正常阅读对齐；语音「正在识别… / 正在朗读…」与追问提示沿用同一空态居中规则。
+- 只改一行 CSS，无额外元素、无动画；node 语法检查与重载后抽屉截图验证见 `bench/_097_drawer_placeholder_centered.png`。
+
+## 0.33.3 — 抽屉输入框称呼中性化
+
+- 抽屉输入框 placeholder / aria-label 从「给助理发消息…」改为「发送消息」。理由：设置页统一叫「小助手」，而实时唤醒词（如改成「老弟」）可变，输入框不应绑定任何称呼。
+- 普通态、清空「追问这条回复」后的恢复态、语音状态恢复普通态三处同步；追问态「追问这条回复…」不变。
+- 两处无消息空状态改为「还没有消息。在下方发送消息，开始对话。」，不再写「给助理说点什么」。
+
+## 0.33.2 — 对外文案重写（产品介绍，不是开发记录）
+
+- 用户可见名统一为 **screen-act**：`locale/zh.json` / `locale/en.json` 的 `meta.title`、README 标题、DETAIL 标题、Host 注释；package description 也改为 screen-act。
+- 重写两套 locale 简介：从「本地 OCR 的精准眼睛」的说明升级为产品介绍——「让 AI 在桌面上看得准、指得清、叫得应。本地 OCR 读字并给出精确坐标（0 API token）；看屏光、会回应的圆团与对话抽屉、猫爪提示，把它的注意、步骤和回应变成看得见的桌面体验。」英文同步。
+- 重写 `README.md` 与 `docs/DETAIL.md`：只讲最终形态的功能、设计、创意与用法（看屏/看屏光/猫爪/圆团/抽屉/让路与抢输入/语音、设置、设计原则、边界）；去掉「审美打磨」「v0.xx 修复」等版本流水账与内部实现细节。CHANGELOG 继续保留完整历史；旧 README/DETAIL 归档到 `internal/README-legacy-0.33.1.md` / `internal/DETAIL-legacy-0.33.1.md`。
+- 新增 `internal/COPY-GUIDE.md`：以后每次更新都要同步维护用户向的标题/简介/详情/README，保持「产品口吻、最终形态、功能+设计+创意+用法」，不要暴露迭代过程。
+
+## 0.33.1 — 看屏光分色：薄荷绿 = 本地 OCR，琥珀金 = 原生看图
+
+- **三色语义**：薄荷绿 `(52,211,153)` = 本地 RapidOCR 识屏；琥珀金 `(255,188,84)` = 原生视觉看图；官方 CUA 读写窗口的钴蓝窗框不变、也不属于看屏光。
+- **LookGlowForm**：`GLOW_R/G/B` 改为 `OCR_*` / `NATIVE_*` 两套调色板；新增 `ShowLook(mode, ttlMs)`：已在亮且不在淡出时只续时+换 target 色（不重置亮度和相位，避免闪断），Tick 里对 RGB 做 0.2/30ms 的缓动（约 0.3s 90%）再乘原 alpha 几何；`LOOK OCR <ms>` / `LOOK NATIVE <ms>` 命令，`0` 仍淡出。
+- **host `withLookGlow`**：`screen_look` 期间先发 `LOOK OCR 15000`；结果 `nativeVision.used === true`（OCR 不可靠自动回退原生看图）时发 `LOOK NATIVE 5000` 并不再立刻清灯。普通 OCR 结束仍立刻清。若之后紧接着有本地 OCR，会从金平滑切回绿。
+- **直接原生看图**：`tools/pre-execute` 对 owner 的 `read_image`（及 `inspect` 工具名，如未来有）发 `LOOK NATIVE 2400`；`cua_run_code` 的 arguments 文本里检测到 `inspect(` 也会发 2.4s 金（启发式，可能按参数注释误触发）。
+- **HUD**：`screen_hud({action:'glow', ms, mode:'ocr'|'native'})`，默认 ocr；返回文案明确写「本地 OCR（薄荷绿）」/「原生看图（琥珀金）」。`screen_look` 的 tool description 与旧“琥珀金 OCR”注释已更正。
+- **实测**（屏幕 2560×1600，同一位置边角采样）：
+  - 手工 OCR 光：`(0,800)=[38,110,84]`，`(1000,0)=[32,64,52]`（绿调）；截图 `bench/_090_glow_ocr_mint.png`。
+  - 切 native 光：`(0,800)=[70,57,38]`，`(1000,0)=[82,65,41]`（金调）；截图 `bench/_091_glow_native_gold.png`。
+  - `read_image`（paw-128.png 原生小图）hook → 边角 `[117,90,50]` 金。
+  - `screen_look` 对 paw-128.png 只读到 1 行低置信 → 自动回退原生看图 → 边角 `[190,142,67]` 金。三条自动/手工路径颜色都对。
+- **限制**：颜色仅区分「怎么看屏」，还不是可调设置项（开关/配色方案留在 P1）；`inspect(` 检测是字符串启发式，未单独真机验证；直接 `read_image` 任何图片都会亮原生金（不限于屏）。
+
+## 0.33.0 — 置顶让路、抢输入、新猫爪、OCR 尾项
+
+### 1) 全屏/置顶遮挡让路
+- 每 220ms 看一次前台与 z-order：外部前台窗**真的盖满它所在显示器**（或系统报 D3D/演示全屏，QUNS=3/4）→ 主动让路：圆团、气泡、抽屉、输入条、看屏光、猫爪都收起，退全屏后自动恢复。外壳类（Progman/WorkerW/任务栏）不算全屏；普通最大化（留任务栏）不算，**窗口化 topmost（如腾讯会议）也不让路**。
+- 窗口化 other-app topmost 压住圆团时：立刻 `SetWindowPos(HWND_TOPMOST)` 重举（不等 700ms 定时器）；z-order 枚举发现仍被外部窗遮挡也立刻重举。保留原 700ms topmostTimer。
+- 状态兜底：被遮挡/正在让路时显示托盘图标，tooltip 显示 `screen-act · 处理中… / 已完成 / 空闲`；忙→闲弹托盘气球「回复完成（圆团暂时让路中）」。正常可见时托盘隐藏。
+- 实测（合成窗口，不是 mock）：① 蓝屏全屏窗覆盖 2560×1600 → 截图中圆团/气泡完全消失；约 1.5s 后窗口退出、前台回 DSH → 圆团恢复。② 850×520 橙色 topmost 窗（SetWindowPos 成功 ex=0x10028）覆盖圆团 → 截图里圆团和「正在处理…」仍在橙窗上方（重举成功）。③ 普通最大化 QQ（留任务栏）→ 圆团正常盖在 QQ 上。④ 全屏窗口关闭后前台/遮罩状态都恢复。
+- 备注：Windows 的 `Form.TopMost` 在本机 PowerShell/WinForms 测试里不可靠（属性 True 但 WS_EX_TOPMOST=0），测试夹具用 Win32 SetWindowPos；产品自己的 overlay 一直用 SetWindowPos。
+
+### 2) 抢鼠标/键盘：cua_run_code 前让路
+- overlay 安装 WH_MOUSE_LL / WH_KEYBOARD_LL（低级钩子），只把**非注入**的输入算作真实用户输入（过滤 LLMHF_INJECTED / LLMHF_LOWER_IL_INJECTED / LLKHF_INJECTED）；每 200ms 写 `INPUT_IDLE <ms>` 给 host。钩子失败时 fallback GetLastInputInfo（这时不能排除注入）。实测：注入 mouse_event 抖动 1.8s，idle 从 10859 连续涨到 13984（不重置）；hooks=1 mouse=True kbd=True。
+- host 注册 `tools/pre-execute`：owner 的 `cua_run_code` 发起前若真实用户输入 <600ms，先等最多 1.2s；仍不静 → `kind:'deny'` 并 SAY 气泡「你接管鼠标啦，我先停手，等你～」+ STATUS「先等你忙完」；reason 要求模型不要再重试、等用户停手/发话并 screen_look 重看屏后再继续。其它工具和其它会话不受影响。
+- 实测：临时让 overlay 报 INPUT_IDLE 0 → `cua_run_code` 被 pre-execute 拦下（Error 文本如预期），随后截图出现「✋ 先等你忙完」气泡；删掉临时开关恢复空闲后 → cua_run_code 正常返回 `{platform:'windows', sessionLocked:false, methods:25}`。官方 CUA 自带的 inputGap 检查仍保留（show off，activate 1s keyboard wait 4s，useSystemInput 500ms/1s all）。
+
+### 3) 猫爪 & 气泡视觉重做
+- 新 `paw-128.svg/.png`：原创胖圆掌垫 + 四趾豆、奶白外沿、深棕 4.6px 轮廓、粉桃渐变、高光；`paw-shadow.png` 预烘柔影（sharp blur）。旧的 paw-48.png 留作 fallback。
+- `DrawCursor`：CURSOR_H 48→58，改 HighQualityBicubic + AntiAlias（旧的是 NearestNeighbor 放大 48px 二值 alpha 像素图），出现时 190ms 0.84→1 弹跳；涟漪改粉白双环（抗锯齿）。
+- 提示气泡 `DrawPill`：柔影、暖白底、淡粉细边、左侧 22px 迷你猫爪图标；尾巴从硬三角改成两颗白圆点。圆团说话气泡 `DrawCompanionBubble` 也用柔影/淡粉边/白圆点尾巴。旧未调用 `DrawSayBubble` 同款样式保留。
+- 实测截图：`bench/_071_new_paw_hint_zoom.png`（新爪子+带爪图标的提示气泡）、`bench/_074_say_bubble_zoom2.png`（说话气泡+双圆点尾巴）。临时把 labelLife 设 120s 抓图后已恢复 1500ms。
+- 参考/灵感：Phosphor paw-print-fill（MIT）、dsh-cursor-theme（MIT）、cursor-highlighter-public 的点击环、highlight-pointer 的指针高亮；新 paw 为自行绘制的形状，没有复用新素材。
+
+### 4) OCR 尾项
+- query 未命中：在返回中增加 `nearQuery`（top3 行，带 text/x/y/score/confidence），并在 text 中追加「🔎 没命中「…」；最接近的几行（相似度，可直接拿坐标试）」。复用 canonSimilarity；包含关系给 0.98/0.85。`look`（formatLines）和差分/全屏的 `withOcrReliability` 两条路径都接上。
+- CUA 截图整张透明/均匀色时：`analyzeShotForBlank` 判 blank → `gdi-capture.ps1/mjs` 本地重截：按 `screen_look.window`（没给用前台窗）EnumWindows 找标题，PrintWindow(PW_RENDERFULLCONTENT=2) 优先，空白再屏幕 BitBlt；两次仍空白则报错。JS 用新图继续走 `look`/`lookDelta`/`targets`/`marks`，返回 `gdiFallback {used,method,title,windowRect}` 和提示文字（坐标属于 GDI 图）。不动 elements/grid/crop 的早退路径；nativeVision 回退也用 GDI 图。
+- screen_look 描述与 window 参数说明已更新；只在空白时触发，正常截图无额外 OCR。
+- 实测：纯白 900×600 假截图 + window "DeepSeek Harness" + query "工作台" → `RapidOCR 2582×1550 · 6 行`，命中 (507,110) 工作台 等，并返回「↪ ... GDI ... printwindow ...」；直接 `look` query "点这里，看看旧猫爪" → 0 行，nearQuery 给 (591,385)「点这里，看看新猫爪」88%。
+
+### 已知限制
+- 全屏让路只在**前台窗口**覆盖所在显示器时触发（不是全系统 any fullscreen 自动）；多显示器按目标窗口所在显示器判断。UWP/shell 特殊类可能不精确。
+- 让路/被遮挡时的状态兜底是托盘 tooltip + 完成气球；Windows 隐藏图标设置可能把新托盘图标收进溢出区。
+- 读屏光等其它全屏窗口检查本次未单独验证；本次已测 QQ、合成全屏、合成 topmost。
+- 抢输入钩子在 Windows 安全桌面/UAC 下不工作；若安装钩子失败则退回 GetLastInputInfo（不能滤注入）。工具层阻挡只在 cua_run_code 发起前，进行中的官方 CUA 仍依赖其自带 inputGap（它会按 500ms/1s 拒绝系统输入）。
+
+## 0.32.2 — 重启后的标题与顶栏小修
+
+- **英文标题**：DSH 重启后 `ownerTitle` 初始为空，`pushDrawerState` 的 fallback 用了 `shortSessionId(ownerSession)`（一串 `session-…`），要等 `verifyOwnerStillExists()` 首次成功（watch 为 15s 周期）才变回中文会话标题；所以会出现“先英文、自己又好了”。改为 `title: ownerTitle || '工作台'`，标题未加载时不再闪英文会话 ID。
+- **权限药丸被截断**：重启后 DSH 的会话权限可能是「工作区内修改」等较长名称，`#permission` 的 `max-width:104px` 把文字切成了「工作区内…」。放宽到 128px（左列仍有 146px），顶栏保持对齐；完整名也仍可从 title/tooltip 读到。
+- 小检查：重启后 `screen_act_check` 全过（OCR 706ms）、voice 空闲、`drawerOpen` 正常展开、权限菜单显示正常；DSH 窗口现在是窗口化而非最大化，圆团仍按保存的屏幕坐标在右侧（所以看起来相对窗口偏右）。
+
+## 0.32.1 — 修掉抽屉“一会黑一会白”
+
+- **根因（已实证）**：插件热重载（plugin_manager 禁用/启用）时，`ensureStreamFollow()` 启动的 `sessionController.follow` 异步循环没有被 abort。旧 host 实例留在内存里继续 `scheduleDrawerPush()`；它清理时 `screenConfig=null`，`readUiConfig().drawerTheme` 回退 `auto` → `readDshTheme()` 读到 DSH 的 `ui-theme preference: dark` → 旧实例持续发出 `theme:dark` 的旧 state。新实例同时发 `theme:light` 的 state，两帧交替 → 抽屉的 `data-theme` 在 light/dark 间闪。暗帧截图里的 `capture exited`、旧 token 与旧消息正是旧实例的冻结状态；“DSH 跑命令/快速出字”会触发旧 streamFollow 的帧。
+- **修复**：`ctx.effect` cleanup 中 `streamFollow.abort.abort()`、`gen++`、`running=false`、`text=''`，并 clear `drawerPushTimer` / `chatPushTimer`；`streamFollow` 不再泄漏。state 加 `viewProtocol: 2`，drawer 的 `apply` 丢弃没有 `viewProtocol:2` 的旧 state（既挡住现有泄漏实例，防线也更硬）。父 overlay 的 60fps 未被改成节流（A/B 的暂停/15fps 已全部还原）；额外保留：`apply` 不再 stringify 整份 state、layoutSig 只比较小字段 + `itemsRev`（每 push 少两次几百 KB JSON 分配）；`data-theme` 同时写 html 且给 html 显式同色背景作防御。
+- **A/B 与验收**：亮度采样器（120ms，500×680 区域）修前在真实流式 30s 内多次掉到 46–66（白约 190）；修后同一路径 32s 182 个样本 **min 184 / max 189.8，0 次暗帧**。`WindowFromPoint` 暗帧时仍是我们的 msedgewebview2（不是 DSH 覆盖），暗帧截图显示的是 dark 主题的当前文字 → 证明是主题翻转而非黑屏/遮挡。theme-report 的 dark state 缺 `itemsRev`/`question`，light state 有，坐实旧 host 实例。
+- **遗留**：当前 DSH 进程里可能还残留之前泄漏的旧 host 循环（已被 viewProtocol 过滤，不再可见地闪）。**建议下次重启 DSH** 把它们彻底清掉；从现在起的插件重载不会再泄漏（cleanup 已 abort）。临时调试探针/日志已删除。
+
+## 0.32.0 — 抽屉四件套
+
+### 问题卡 / 审批卡
+- host 在 apply 时以 `{prepend:true}` 挂 `user-questions/request`、`approval/request` waterfall，仅认领 `agent.id === ownerSession` 且 overlay 在跑、showCompanion 未关的请求；其它请求一律 `next()` 交还原生 UI。
+- 问题卡：多题分页、header/detail、单选（role=radio）、多选（role=checkbox）、自定义回答、取消、上一题/下一题/提交回答、校验拦截、host 错误回显；题目文本全部 `textContent`。答案按 `{answers:[{id,selected,custom?}]}` 回传；取消/abort 构造 `UserQuestionError`（`ASK_CANCELLED` / `ASK_ABORTED`）；owner 切换时把 pending 交还 next()，插件卸载时清理。
+- 审批卡：显示 toolName 与 displayReason（优先 zh-CN/zh/... 或 reason），按钮「拒绝」→`rejected`、「允许本次」→`allowed-once`；signal abort →`cancelled`。gate 走真实 `onApprovalRequest` 路径。
+- 请求到来自动 `DRAWER 1`；状态放进 CHATJSON 的 `question`/`approval` 字段；drawer 的 `action|base64(json)` 经 C# WebMessageReceived → stdout `CHAT_ACTION` → host 处理。
+- 截图发现并修：题卡把 transcript 压矮时「回到底部」浮钮会盖住关闭 X → `updateJumpButton` 在 `transcript.clientHeight < 140` 时隐藏。
+
+### 附件与图片预览
+- `applyTranscriptEvent` 现在解析 user/assistant 消息及 tool/result 里的 `image` / `file` 块（剪贴板图片同样落成 image attachment）；`_collectMedia` 保留 attachmentId/mediaType/宽高/bytes/name（每项上限 8）。
+- 附件缩略图走真实 `ctx.get('attachments').readImage(ref)` → sharp rotate/resize(512, inside) → PNG；cache 按 attachmentId，异步完成后 schedule push。缩略图数据用 `CHATASSET base64(id) base64(dataUri)` 只发一次，overlay 内存缓存并在 WebView 导航完成时重放（避免每次流式 push 重发 base64）。
+- drawer：user/assistant/tool 内显示图片网格（1 张单列、多张两列），未就绪有 loading 占位；点开灯箱（整窗遮罩、完整图、名称/尺寸、关闭、点背景/Esc 关闭）。文件块显示扩展名图标+文件名+大小，点击经 CHAT_ACTION `open-attachment` 用 `attachments.fileHostPath()` + explorer 打开。
+
+### 更丰富的工具卡 + 代码高亮
+- 离线打包 Highlight.js v11.11.1（BSD-3，127KB，36 种语言）；浅/深两套 token 配色。md 围栏代码块带语言标签、复制按钮；```json 等能高亮。
+- 工具专用卡：pwsh/bash→终端（命令 + 输出，等宽高亮，可复制），read→路径+内容，write/edit→路径+写入内容/替换前/替换后，apply_patch→diff/结果，grep/glob→模式+范围+结果，web_search/web_fetch→查询/链接+结果，screen/hud→说明；其它工具显示参数 + 自动识别 JSON 的结果（全部 codeBlockNode 可复制），底部有折叠的完整参数 JSON。
+- `read_image` / `modlens_read_image` 映射为「读取图片」；工具结果里的 image 块也显示网格/灯箱。
+
+### 消息级操作 + 滚动
+- 每条有文字的 user/assistant 消息下面加「复制」；assistant 再加「追问」→ 输入区上方出现上下文条（引用摘要 + 取消），发送时自动前置「追问你刚才这条：\n「摘要」\n\n…」。
+- 复制用 `navigator.clipboard.writeText`（失败回退 execCommand textarea），成功后按钮文字临时变「已复制」并出现 toast；所有代码块有各自复制按钮。
+- 「回到底部」浮钮：用 followBottom 跟踪；用户上滚后不再抢滚动位置（render 保存 prevScrollTop），流式/新消息期间按需滚动；点浮钮平滑回底。旧 `stick` 局部变量移除。
+
+### 验收（v0.32.0 实测）
+- 真 `ask_user_question` 工具（不用 mock）：host 日志 claim 成功，抽屉出现 1/1 题卡（截图 `_043_question_early.png`），人工与自动脚本点「测试通过」→ host 收到 `question-answer` → 工具返回 `{"answers":[{"id":"...","selected":["测试通过"]}]}`。选项按钮加 `aria-label="选项：…"`（无障碍，也避免 UIA 误命中思考折叠行）。
+- 审批：通过临时 test hook 调真实 `onApprovalRequest` gate 显示审批卡（截图 `_047_approval_full.png`），UIA 点「允许本次」→ `allowed-once`。
+- 图片/文件：`attachments.saveImage/saveFile` 生成真实资产并按 user/message 形状注入（临时 hook，已删）；截图确认缩略图 460×680 + TXT chip 渲染，UIA Invoke 打开灯箱、关闭成功。
+- 消息操作：UIA 点「复制」剪贴板从占位变 15 字自检消息；点「追问」出现取消追问条并可关闭；ScrollPattern 调整后确认回到底部可用。
+- **长回复流式验收**：后台 UIA 文本监控（每 ~150ms 采样，42s）启动后，本模型输出一段约 2500 字的长正文：8.266s 监视器已读到中间句「让增长的层次更明显，我接下来会把这一轮已经完成的内容按条理铺开。」，11.628s 读到更后面的「围栏代码块会带语言名和复制按钮；行内工具代码块也能单独复制。」，最终 UIA 树读到结束标记「——流式验收·完——」；监控 `END samples=184 changes=41 finalSum=6815 durationMs=42049`。确认 `streamFollow` 分段推送 + `renderStreamingOnly` 生效、结尾完整落地。UIA 在 DOM 重绘瞬间偶有 `sum=0` 的树空洞，是无障碍快照竞态，不影响画面。
+- 最终 `screen_act_check` 全过（OCR 865ms，overlay pid 30504）；当前配置保持用户选择：`companionColor: original`、`companionShape: blob`、`glow: soft`；`voiceEnabled: true`（用户重新开启语音测试）、`voiceMode: button`；`hotkeysEnabled: false`。临时自检入口/诊断日志已全部删除；测试用 maxMessages 220 已还原 80。
+
+## 0.31.1
+
+- 让桌面光晕与设置预览一致：预览里的光由 **radial 底色光 + `drop-shadow(0 4px 8px <本体色> 30%)` 贴形柔影** 两层叠加；之前 overlay 只有很弱的径向高斯，所以显得没光。现在 `GetCompanionShadow` 按 (款式/表情/配色/光晕档) 生成并缓存 96px alpha 的高斯模糊剪影（sigma8/9，下移4，柔光30%/亮一点46%），绘制时随缩放/回弹/悬停同步；径向底色光降到 22%/32% 与预览的 24% 对齐。截图对比：雾紫云朵桌面已出现与预览一致的紫色柔光。
+- 保留用户当前选择（`companionColor: lavender`、`companionShape: cloud`）不做重置。
+
+## 0.31.0
+
+- **桌面圆团不再像素化**：主 overlay 从 `TransparencyKey` 色键透明升级为 **UpdateLayeredWindow 逐像素 alpha**（每帧画到 `Format32bppPArgb` 离屏位图 → 拷贝到 DIB → 提交）。`LoadBlob` 不再 HardAlpha 二值化，绘制从 NearestNeighbor 改为 HighQualityBicubic；所有素材的半透明边缘现在是真抗锯齿。主计时器直接调用 `RenderFrame()`（WS_EX_LAYERED 下不依赖 WM_PAINT），OnPaint 保留兼容调用。
+- **光晕重做**：从 4×4 Bayer 抖动点阵改为真正的 8bit alpha 高斯渐变（柔光 maxAlpha .30/sigma18、亮一点 .46/sigma20，颜色跟 palette）；修复原 r=46 处 alpha 跳变形成的硬圆盘边界。此前 0.29.8 的命中底只在静止时绘制逻辑保留。
+- **换色修正**：.NET `Color.GetSaturation/GetBrightness` 实际是 HSL，不是 HSV，导致海盐蓝被压成暗蓝；改用自写 RgbToHsv（V=max），tint 结果与目标色逐值一致（验证 ocean 采样 (45,135,219)＝target）；alpha 原样保留。
+- **新形象**：自绘原创 SVG/PNG 素材 `星宝`（软圆五角星）与 `云朵`（软云），各 6 个状态表情（neutral/happy/joyful/grateful/thinking/surprised）共 24 个 asset 文件（svg+png）；沿用初代的脸与表情逻辑。新增 `companionShape: blob|star|cloud`（默认 blob），通过 CONFIG shape=… 热发；所有款式共用配色、光晕、动效。设置页「小助手的形象」加 3 张随配色变色的款式卡 + `款式 · 配色` 大预览 + 一键回到初代圆团。旧 `blob-*` 原始素材未改动。
+- 实测：逐像素 alpha 下绿圆/海盐蓝/蓝星宝/蓝云朵均在桌面正确渲染（截图放大核对）；颜色采样对目标；圆团真实点击能打开抽屉（drawerOpen:true）；设置页款式切换、配色切换、回到初代圆团后均保存 `companionShape: blob, companionColor: original`；`screen_act_check` 全过。
+
+## 0.30.0
+
+- **小助手设置页重排**：顶部加 `SCREEN-ACT · 桌面小助手` 标题、当前会话/语音方式/形象速览 chips 与 7 段可点击目录（语音 → 接入会话 → 环境自检 → 小助手的形象 → 界面与显示 → 全局热键 → 启动与位置）。每段有 01–07 编号、标题、清楚的说明；`sa-card`、输入行 hover、主按钮、check 列表等样式一并重做。
+- **文案清理**：去掉「开录」「添加模型（测试占位）」「抽屉只显示最近的文字消息」「上面三个全局热键可在全局热键里修改」等旧/含糊描述；语音、会话、自检、热键、启动各段改成面向使用的说明。移除全部「添加模型/测试占位」入口与代码。
+- **新增「小助手的形象」**（`companionColor` 配置）：`original`（初代绿，保留）/ `ocean` 海盐蓝 / `lavender` 雾紫 / `peach` 蜜桃 / `amber` 暖阳金。设置页有真实圆团预览、五格色板、回到初代绿、环绕光晕、安静一点（减少动效）。配色/glow 通过 CONFIG 实时传给 overlay。
+- **C# 圆团换色**：对 `blob-*.png` 绿色像素按 HSV 色相/饱和/明度换算到目标色（保留黑眼睛、蓝泪滴与抗锯齿边缘），六种状态表情一起换；光晕颜色也跟随 palette（缓存按 strength+color）。原始素材与初代绿完全保留。
+- 实测：DSH 设置页真实渲染检查 01–07 区块；点海盐蓝后设置预览、状态 chip 与桌面圆团/光晕都变蓝；切回初代绿后配置为 `companionColor: original`、桌面恢复原版绿色。`screen_act_check` 全过（OCR 914ms）。
+
+## 0.29.8
+
+- 修「停止听写后顶栏显示英文 capture exited 且一直遮挡」：用户在听写中再点话筒/停止听写（`VOICE_TOGGLE`）时给 `voiceCancelRequested` 打标，`startVoiceListen` 捕捉到被杀的 capture 子进程时静默回到 idle，不再把内部英文错误当状态；tool 返回中文「已停止听写」，`lastTiming.error='cancelled'`。真实错误统一映射为短中文状态（没听到说话 / 说话太长 / 没听清 / 麦克风断开 / 识别不可用 / 语音失败），并 2.4 秒后自动回 idle，不再长篇停留遮挡顶栏。
+- 修「拖动抽屉在灰色 DSH 上留白色划痕」：白色命中底只在 `drawerAnim==1 && !dragging && !settling && !pressedOnCompanion && glideVel≈0` 的完全静止状态画；拖动、按压、回弹、开合动画期间不画（有鼠标捕获/不需要命中，静止后恢复命中），WebView2 不再被滞后一帧的白底拖尾。原先 0.28.3 的色键穿透修复保持不变。
+
+## 0.29.7
+
+- 听写声波进一步收进底部输入条：`#voicewave` 从 composer 上方浮层移到 **话筒与红色停止键之间的文字区**（28 根蓝条居中，gap3），听写时临时 `prompt.style.visibility='hidden'` 隐藏 placeholder，彻底不盖正文；配合已放大的输入条蓝描边，形成「蓝话筒 / 蓝声波 / 红停止」集中在底部的单一视觉区。
+
+## 0.29.6
+
+- 听写声波加白色圆角胶囊底座 + 淡阴影（`#voicewave` 居中在 composer 上方），不再直接叠在正文文字上，作为独立的语音状态指示器出现；蓝条和形状不变。
+
+## 0.29.5
+
+- 响应“白色抽屉 + 黑灰内容太累、语音按钮也是黑色”的审美反馈，做一轮降噪：空闲话筒从深黑圆改成**浅蓝底 + 蓝色话筒线稿**（`color-mix(accent 10%, bg)`，hover 16%），听写时仍是实心 accent；send 未输入时从实心灰盘改为**透明 + 细描边**，减少两个圆按钮的黑灰重量。
+- 动效主次：只在处理中（busy）和识别中（thinking）显示顶部旋转 spinner；听写/朗读时顶部改成**静态蓝点 + 文案**（不再转圈），把动态焦点留给声波和变蓝的话筒。
+- light 正文 `--ink` 从近黑 `#15161a` 调成偏蓝深灰 `#1d2433`，muted `#646b7a`、faint `#989daa`，保持对比同时柔和一档。
+
+## 0.29.4
+
+- 顶栏留白再加：状态文案改短且去省略号（处理中 / 在听 / 识别中 / 朗读中），中组约 52px，权限药丸右缘到 spinner 约 28px CSS，转圈与「工作权限」之间明显透气。
+- transcript 滚动条仍出现上下三角，是因为 `scrollbar-width: thin` 让 Chrome 改用标准滚动条、`::-webkit-scrollbar-*` 被忽略。去掉 `scrollbar-width` 后 webkit 6px 圆头细滚动条 + `::-webkit-scrollbar-button{display:none}` 生效，两个「角形」才真正消失。
+
+## 0.29.3
+
+- 修顶部转圈贴住权限药丸：336px CSS 视口下中列只有 96px，原「13px spinner + 6px gap + 正在处理…」实测内容宽约 99px，居中时向左溢出碰到药丸（像素实测间隙仅约 4px）。状态文案缩短为「处理中… / 在听… / 识别中… / 朗读中…」，spinner 12px、gap 4px、状态字 12px → 状态组约 60px，权限药丸右缘到 spinner 间隙约 23px CSS，仍严格居中。
+- 隐藏 transcript 右侧滚动条的上下三角按钮（`#transcript::-webkit-scrollbar-button { display:none }`）——之前只藏了输入框的，这两个「角形」还在。
+- 权限菜单加 160ms 的轻微弹出过渡（translateY + scale + opacity）。
+
+## 0.29.2
+
+- 实测发现 DSH 重启后的显示器缩放为 125%，WebView2 的 CSS 视口宽 336（不是 C# 的 420 px）。顶栏按 336 重算：左右 padding10、gap6、中列固定 96px（左右各 104px）→ 中轴严格居中；权限药丸 max-width 104、字号 11.5、盾牌 13、chev 9，可容纳「工作区内修改」；不再压住 spinner/「正在处理…」。
+- tooltip 焦点修正：只在 `:focus-visible`（键盘）时显示；鼠标点击权限会立刻 `hideTip()`，新菜单不再被旧 tooltip 盖住（实测重开权限菜单三项全可见）。
+- **OCR HMR 稳定化**：把 RapidOCR 引擎的 Promise 挂到 `globalThis.__screenActOcrEngine_v1`，插件 `close()` 只清 JS 状态/缓存不再销毁原生引擎（原实现每次重载都会重新创建 onnxruntime，几次后 Windows 报 “The operating system cannot run %1”）。独立 Node 模拟 close→重新 import→OCR 验证同一引擎可复用；DSH 重启后 `screen_act_check` 全过（1436ms），再重载插件一次后仍全过（OCR 744ms），确认 HMR 不再破坏 OCR。
+- 停止朗读后调用 `syncVoiceWake()`，保证实时唤醒模式下打断/停止朗读后能自动回到待命。
+- 资源版本 bump 到 0.29.2 绕开 WebView2 旧 CSS 缓存。
+
+## 0.29.0
+
+- **顶栏重做（三栏对称）**：`grid: 1fr auto 1fr`，左侧权限药丸显示当前权限名（完全权限/工作区内修改/仅可查看，带盾牌与 chevron，展开时箭头翻转），中间状态真正居中（空闲 点+标题，忙碌/语音 转圈+状态），右侧仅保留停止生成与收起；**移除 + 新会话按钮**。
+- **输入区重做**：占位改回「给助理发消息…」并移除 textarea 的上下小箭头（隐藏 WebKit/Gecko scrollbar 按钮）；发送按钮改成线描上箭头 SVG；focused / listening / hover / active 均有过渡（scale、shadow）。
+- **听写/朗读可停止**：listening 时发送位切为红色「停止听写」按钮，点击仍走 `voice`→`VOICE_TOGGLE` 杀 capture；speaking 时显示「停止朗读」，点击发 `speechstop`→C# `STOP_SPEECH`→Host `stopVoiceSpeech()`。mic 悬停态和 aria-label 也随状态更新。
+- **按钮 hover 动效**：permission、close、stop、mic、send、voiceStop、speakStop 和权限菜单项都有 transition / 轻位移 / 阴影 / active 压缩反馈；键盘 focus-visible 蓝色 outline。
+- **自绘 tooltip**：废弃原生 `title`（在 overlaid 桌面上会被 topmost 轮转压到底层/消失），改 `data-tip` + panel 内 `#tooltip` 绝对定位；160ms 延迟、边界 clamp、自动上/下翻转、pointerleave/focusout/scroll/click 隐藏；Escape 同时关权限菜单，点空白也关菜单。
+- 权限菜单项的说明补充了本地别名 fallback（只读查看 / 工作区内修改等）。
+
+## 0.28.3
+
+- 修「重启后抽屉按钮按不了、点抽屉会穿透到 DSH」：`DrawChatDrawer` 在 WebView2 就绪时虽然不再画旧 C# 抽屉，但窗体是 `TransparencyKey` 色键分层窗，空出来的像素是透明的→Windows 逐像素命中测试仍把鼠标交给下面的 DSH（即使 `WS_EX_TRANSPARENT` 已清）。现在在 WebView 下面画一层 **同色圆角不透明底**（浅色 #ffffff / 深色 #17181c，半径与 WebView Region 一致 30px），只用于命中，不画文字按钮，因此不产生旧 UI 闪烁。Host 通过 `DRAWERBG light|dark` 传当前主题，READY 时重发。
+- 修权限显示重启后变回「工作区内修改」：DSH 的权限是 `sessionProjections` 的 `permissions` 投影，真实读法是 `sessionProjections.getProjections(session, ['permissions']).values.permissions.currentValue`；之前误读 `state().permissions` 不存在，退回了旧 event。改为从 sessions/agents 找 Session 后读投影；权限相关事件后也重新同步。
+- 实测：重启 DSH 后自检（含 OCR）全过；重载插件后 OCR 仍全过。真实鼠标点击「权限 ▾」→ 菜单显示 仅可查看/工作区内修改/完全权限；按钮显示「会话权限：完全权限」；`WindowFromPoint` 在抽屉内落在本 overlay 的 WebView，不再落到 DSH。
+
+## 0.28.2
+
+- 修 Silero `vad.front()` 的外部 buffer 在 `finish()` 里 `vad.clear()` 后可能失效的问题：改为 `vad.front(false)` 并复制 samples；声波 level 也可按 800 样本小块算（采集管道一次给大块时仍然工作）。
+- 验证（新 Node 进程）：纯语音 WAV → Silero 0.48s 检出、1.79s 给出完整段；1s 本机环境噪声 + 语音 + 1s 噪声 → 噪声段 0 次误触发、1.47s 检出、2.78s 切句，使用与 DSH-Orb 相同参数。
+
+## 0.28.1
+
+- 权限控件修正：`permissionPresets.catalog()` 的 option 里 `name` 仍是 key（如 `workspace-write`），改为优先用中文映射（仅可查看/工作区内修改/完全权限/自动审查/自定义）；顶栏按钮收成「权限 ▾」以免挤掉「正在处理…」。
+- 当前权限改用 `sessionController.state().permissions.currentValue` 同步（事件只是实时刷新）；修掉先前只按历史 permission/preset 事件推断导致显示旧值的问题。原生权限菜单已确认选项齐全，选择回「完全权限」后状态恢复 `danger-full-access`（期间误切了一次 workspace-write，已撤销）。
+- 验证：闭合抽屉的实时模式显示圆团右上角蓝色「听」徽章（悬停提示「在听 · 说『老弟』」）；button 模式恢复；Silero VAD 的 `listen-test` 5 秒无语音会按 no-speech 结束（`captureInfo=silero-vad`）；抽屉听写时底部 28 根蓝条声波出现；停止气泡回到浅灰圆底+红方块图标。
+
+## 0.28.0
+
+- **Silero VAD**：语音录音换成 `sherpa-onnx-node` 的 `Vad`（Silero VAD model 从 DSH 的 speech-to-text 模型复制到 `lib/voice/kws/model/silero_vad.onnx`），沿用 DSH-Orb 参数：threshold 0.5、minSilence 0.5s、minSpeech 0.25s、512 window、30s 上限；共用一次加载的实例并 `clear()`，不再依赖固定音量阈值。`vad-record.mjs` 从同一 `dsh-orb-voice-capture.exe` 流收 16k float32，VAD 切出句子后返回 samples 并由 host 转 WAV → DeepSeek ASR；无语音 5s 超时。
+- **底部蓝色声波**：`drawer.html` 的 composer 上方新增 `#voicewave`（28 根蓝条），`voiceState=listening` 时用 requestAnimationFrame 根据麦克风实时 RMS 的 level 动起来，识别中/朗读中隐藏；composer 在听写时加蓝色描边。
+- **实时唤醒可见性**：Host 发 `KWS 1 <关键词>`；overlay 在圆团右上角画蓝色「听」徽章，抽屉关闭时也能知道它在等唤醒词；悬停气泡显示「在听 · 说『老弟』」。抽屉打开时由声波/状态显示。
+- **权限入口**：去掉历史会话按钮（和历史菜单/会话切换 JS），顶栏改成真实权限下拉，数据来自 `permissionPresets.catalog()`；选一项 → `perm|<value>` → C# `PERMISSION` → Host `permissionPresets.setPreset({sessionId,preset})`；监听 `permission/preset` 事件刷新当前权限。新增 `state.permission`。
+- **抽屉闪烁/拖尾修复（1）**：`DrawChatDrawer` 在 WebView2 就绪时只计算抽屉矩形并提前 return，不再在下面画旧 C# 面板——快速点击/拖动时不会透出旧灰色层、也不会拖出旧动画残影。（2）流式文本更新只修改 `.streaming` 节点，不重建整个 transcript；只有 items/状态等 layout 变化才全量渲染。（3）气泡里的「停」按用户要求改回与原生 DSH 一致的圆形红方块按钮（黑边? 浅灰圆底+红方块）。
+
+## 0.27.3
+
+- 真正修语音慢的根因：`lastTiming` 显示 `captureMs=15017`（跑满 15 秒上限）、`recordSetupMs=445`、`asrMs=933`、`sendMs=15`。实测本机底噪 RMS 600–1400，原固定阈值 350 让 VAD 永远认为在说话，静音 600ms 永不触发。`VoiceCapture` 改为前 200ms 底噪校准（`speechThreshold=max(350,噪声均值×1.6)`）+ 语音峰值相对静音阈值（`max(speechThreshold, peak×0.5)`），仍 600ms 静音收；`OK` 行附带 thr/peak。`lastTiming` 加 captureInfo 记录这些值。
+
+## 0.27.2
+
+- 修「改成老弟后喊它不生效」：`syncVoiceWake` 之前只要 `voiceKws` 在就 return，改关键词后 KWS 引擎没有重建，仍在听旧词「小助手」。现在记录 `voiceKwsKeyword`，设置里改了关键词（或模式/语音开关变化导致重启）就 stop→start，按新词重新建 KeywordSpotter。`screen_act_voice status` 增加 `wakeKeyword` 方便确认当前引擎真正在听的词。已用系统 TTS 合成「老弟」直喂 KeywordSpotter 验证命中（tokens l ǎo d ì），分词没问题。
+
+## 0.27.1
+
+- 语音提速第一步：`VoiceCapture` 说完后静音判定 900ms→600ms，停录后的固定等待 60ms→30ms（约省 330ms）；默认仍用 DeepSeek ASR（自检实测 DeepSeek 690ms vs 本地 SenseVoice 1888ms）。`screen_act_voice status` 新增 `lastTiming`：`wakeToStartMs`、`recordSetupMs`、`captureMs`、`asrMs`、`sendMs`、`totalMs`；`selftest` 也会显示识别耗时与 provider。
+
+## 0.27.0
+
+- 设置页「小助手设置」新增 **全局热键** 卡片：`hotkeysEnabled` 总开关 + `hotkeyInput` / `hotkeyVoice` / `hotkeyStop` 三个文本框（如 `Ctrl+Alt+S`、`Ctrl+Shift+F`；留空=关闭该键）。三个热键改成配置驱动：`applyOverlayConfig` 把规范化后的字符串随 `CONFIG hinput=... hvoice=... hstop=...` 发到 overlay，C# 用 `ApplyHotkeysFromConfig` 动态 unregister/register，不用重启；冲突时气泡提示「热键 ... 注册失败，可能被占用」。
+- 默认停止热键改为当前空闲的 **Ctrl+Alt+S**（避免 Ctrl+Alt+X 再冲突）；默认输入 Ctrl+Alt+Space、语音 Ctrl+Alt+V。支持字母/数字/F1–F12/Space/Tab/Enter/Esc/Backspace/Delete/Insert/Home/End/PageUp/PageDown/方向键 + Ctrl/Alt/Shift/Win 组合。
+
+## 0.26.12
+
+- 修「气泡提示 Ctrl+Alt+X 热键被占用」：Ctrl+Alt+X 被另一个程序占用（1409）。停止热键改成候选链 Ctrl+Alt+X → Ctrl+Alt+S → Ctrl+Alt+Q → Ctrl+Shift+X，逐个 `RegisterHotKey`，第一个成功的生效；启动气泡直接提示「Ctrl+Alt+X 被占用，停止热键改用 Ctrl+Alt+S」。设置页 footer、screen_hud/start 文本和 README 同步说明。
+
+## 0.26.11
+
+- 圆团气泡里的「停」改回带文字的红字圆角按钮（中性浅灰底、灰边、`#d24b5f` 的「停」），不再是小红色方块——方块放在抽屉顶栏可以，放在气泡里像录制键、不明确；抽屉顶栏的 ■ 保留不变。气泡其余白底/圆角/旋转环设计保持。
+
+## 0.26.10
+
+- `screen_hud` 新增 `glow` action（`ms` 毫秒，默认 15000，上限 60000）→ 发 `LOOK OCR <ms>`，用于演示/测试绿色 OCR 看屏光；`glow ms:0` 关闭。
+
+## 0.26.9
+
+- 圆团气泡/状态重做视觉：`DrawCompanionBubble` 改为抽屉同款白底圆角卡片（#fff、#e4e3e6 细边、#15161a 正文、22px 圆角、去掉彩色渐变/光晕和尖角尾），状态圈换成和抽屉一致的蓝色旋转环（16px，浅灰轨道+90°/110° 蓝弧，800ms 一圈），「停」从粉色文字胶囊改成 26px 圆形按钮+红色方块；悬停「说句话」仍是轻蓝底蓝字。`BUBBLE_*` 全局换成抽屉配色。
+- OCR 看屏光从琥珀金 (255,186,82) 改为薄荷绿 (52,211,153)，与圆团绿晕同一色系；`LookGlowForm.GLOW_R/G/B`。
+
+## 0.26.8
+
+- 修「思考时抽屉一闪一闪」：此前每个 `session/event` 都会触发 `CHATJSON`（且 `scheduleChatPush` 还会无条件再推一次），HTML 抽屉每次都 `replaceChildren` 重建全部 transcript，思考期间高频事件导致整窗重绘。现在 `applyTranscriptEvent` 返回是否真的新增/更新了可显示块，只有变动的 user/assistant/thinking/tool/result 才 `scheduleDrawerPush`；`scheduleChatPush` 不再无条件推 state；`refreshDrawerSessions` 只在会话列表变了才推；Host 用 `lastDrawerJson` 去重，HTML `apply` 再按 state JSON 去重一次；overlay READY 时清空 lastDrawerJson（重连后可重发）。
+
+## 0.26.7
+
+- 抽屉顶栏改为状态优先：空闲时显示蓝色小点 + 完整「工作台」；忙碌/语音时把标题换成 **CSS 旋转小圈 +「正在处理…」 / 「正在听…」 /「识别中…」 /「朗读中…」**。`#status` 从右侧挪到左侧活动区，不再挤压/截断标题，也更接近原来的转圈动画表达。
+
+## 0.26.6
+
+- 解决 150% DPI 下抽屉标题仍被截成「工…」：把 busy 状态文案从「正在处理…」缩为「处理中」，语音状态改「在听…/识别中/朗读中」，`#status` 限宽 88px + ellipsis；释放出的宽度给 `#title`。
+
+## 0.26.5
+
+- `#title` 加 `flex:1 1 auto` 并允许收缩，顶栏剩余宽度分给标题，不再出现「工…」省略号；资源版本查询串同步升到 0.26.5 防旧样式缓存。
+
+## 0.26.4
+
+- 抽屉顶部「停」「收起」改为 26px 圆形图标按钮（■ 停止生成 / × 收起）并配 aria-label，释放状态区宽度，让「工作台」标题完整显示；drawer 本地资源加 `?v=0.26.4` 防缓存。
+
+## 0.26.3
+
+- 新增 `drawerTheme` 设置（`auto` / `light` / `dark`，默认 `auto`）与设置页「小助手设置 → 抽屉主体颜色」下拉：可选「跟随 DSH」「白色」「深色」。`auto` 沿用 DSH `ui-theme`；白色是原来白底 #ffffff，深色是 #17181c。HTML 抽屉的 `state.theme` 按该设置计算；settings/document-updated 时立即 `scheduleDrawerPush` 刷新。当前为确认效果先把 profile 设为 `light`。
+
+## 0.26.2
+
+- 新增 `showInCapture` 设置（默认 `false`）与「小助手设置 → 在远程控制/屏幕共享时显示圆团」开关：关闭时维持原来的 `SetWindowDisplayAffinity(0x11)`（WDA_EXCLUDEFROMCAPTURE），截图/部分远控画面看不到圆团；打开时主 overlay、看屏光、旧 InputBar 都切回 `WDA=0`，远程控制能看到圆团/抽屉。CONFIG 指令加 `showincap=0|1`，修改即生效。
+
+## 0.26.1
+
+- 设置页分区名从「默认形象」改为「小助手设置」（`client.js` 的 `settings.section` label、页面 `<h3>`、aria-label，以及 host 自检/提示文字、README、DETAIL 中的当前称呼）。插件显示名、内部包名 `@local/screen-act`、路由和工具名均不变；`screen-act-default-look` 内部 id 也不动，避免已有配置失效。
+
+## 0.26.0（语音段进行中）
+
+- 设置新增 `voiceMode`：`button`（默认，点抽屉话筒键）/ `realtime`（本地流式 KWS 唤醒词，默认「小助手」）。设置页的旧「免手唤醒」勾选换成「语音方式」下拉；唤醒/插话关键词说明改成不再拼「你好」。
+- 抽屉输入区加了圆形话筒键（SVG），点击发 `voice` → C# `VOICE_TOGGLE` → Host 调用现有 `startVoiceListen()`；再点一次 kill 当前录音。按钮模式下 UIA 实测：点击后 `captureBusy=true`，再点/等待后恢复 false。
+- 本地 KWS：vendored `sherpa-onnx-node@2.0.4` + `sherpa-onnx-win-x64@2.0.4`、`dsh-orb-kws@2026.10.0` 模型、`pinyin-pro@3.29.5`、DSH-Orb 的 `dsh-orb-voice-capture.exe` + 4 个 DLL 到 `lib/voice/kws/`（独立 node_modules，不动工作区 junction）。`engine.mjs` 用 16k mono float32 → KeywordSpotter，`keywords.mjs` 从 DSH-Orb 移植（MIT）；默认词「小助手」→ `x iǎo zh ù sh ǒu`。
+- `voiceMode=realtime` 实测：状态 `wakeListening=true / wakeReady=true / wakeKws=true / wakeKwsAec=true`（AEC 就绪）；播一条 Windows 中文 TTS 到扬声器未命中；把同一句话写 WAV 直接喂 KeywordSpotter 命中 `wake`（0.24–0.76s）。物理麦克风唤醒还没实测；测完已恢复 `voiceMode=button`，当前不会常驻占麦。
+- 抽屉标题状态现在跟随 `voiceState` 显示 正在听… / 识别中… / 朗读中… / 错误；话筒键在 listening/thinking/speaking 时高亮。
+
+## 0.25.0
+
+- **对话抽屉改用 HTML/WebView2 渲染**（第一段）：新增 `lib/overlay/assets/drawer.html` / `drawer.css` / `drawer.js`；旧的 C# 手绘抽屉保留作 WebView2 初始化失败的 fallback。Overlay 从 assets 加载 HTML 并嵌入 WebView2，按抽屉矩形圆角裁剪；窗口隐藏/显示、拖动、点击外套逻辑沿用。
+- **事件级 transcript**：改用 `sessionController.events({maxMessages:80})` 拉历史 + `session/event` 增量，整理成 `user / assistant / reasoning(thinking) / tool` 块：用户淡蓝气泡，助手正文 + token 用量（读取 `assistant/message` 的 usage.totalTokens），思考/工具调用是单行可折叠行，同段思考+工具归入「已调用工具，用时 X 秒」的可折叠过程组；工具行点开看参数/结果。
+- HTML 抽屉有独立 composer：textarea + 发送按钮 → `WebMessage` → 原 `SUBMIT` 管线；「停」→ `STOP`；「收起」→ host `drawerOpen=false`。Ctrl+Alt+Space 在抽屉打开时聚焦 HTML 输入框，不再叫出旧 InputBar。
+- 已验证：重载后 `screen_act_check` 全通过；临时关闭 WDA 抓屏看到实际 HTML 抽屉（标题/忙碌状态/收起/停/一行一条工具与思考/底部输入区）；恢复 WDA 并强制重载。WebView2 运行时用本机 EdgeWebView2 159，SDK（Core/WinForms/WebView2Loader）从本机 OfficePLUS 复制到 `lib/overlay/webview2` 并随 exe 缓存目录一起部署。
+- 第一段还剩：权限/历史/新会话入口、Markdown/代码块/公式、主题跟随、正文逐字流式；语音重做尚未开始。
+- 第一段继续：HTML 抽屉现在按 `ui-theme` 的 preference 切 light/dark（默认 fallback 系统）；助手正文支持轻量 Markdown（代码块、行内 code、粗体、标题、列表）；在底部显示后台任务状态行（◈ 后台 · 任务 · 运行中/已完成/取消/失败），当 `screen_act_background` 状态变化时刷新。
+- 第一段继续：`sessionController.follow({assistantStream:true})` 订阅流式正文，`text-delta` 拼接成 `streaming` 字段推给 HTML 抽屉，底部显示正在生成的正文和闪烁光标；`end`/`turn/end` 清空，完成后的 `assistant/message` 接上最终正文。重载自检通过（真实流式效果还需在下一轮回合中确认）。
+- 第一段继续：HTML 抽屉顶部加「◷ 历史」「+ 新会话」；历史菜单列出 `sessionController.list()` 的会话（标题/运行中/短 id），点击 `switch|sessionId` → Host `saveOwnerSession` 切换 owner 并重载 transcript；`+` → `sessionController.create({cwd})` 后切到新会话。它们都走真实 DSH 会话，不是装饰按钮。
+- 深色主题截图检查：左上标题被状态区挤到只剩一个字（flex 收缩）→ `.top-left{flex:1}`；WebView2 默认白底在圆角外露白弧 → `html,body` 使用主题背景色；历史/新会话按钮截图确认可见，其余条目层级正常。
+- 公式与网页加载：把 KaTeX 0.19.1 的 `dist`（CSS/JS/woff2 字体，62 个文件 1.37MB）复制到 `lib/overlay/assets/katex/`；抽屉改为 WebView2 虚拟域名 `https://screenact.local/drawer.html` 加载（`SetVirtualHostNameToFolderMapping`），外部 `drawer.css`/`drawer.js`/KaTeX 资源可正常加载。`mdToHtml` 在非代码段把 `$...$` / `$$...$$` 转成占位 token，`typesetMath` 用本地 `katex.render` 填入。UIA 已确认虚拟域名页面加载成功并查到「历史会话」「新会话」「给助理发消息」等控件；UIA 点历史出现真实会话列表（当前工作台/交流与学习/后台通道连通性测试/电脑助手…），激活当前会话条目后菜单关闭。
+
+## 0.24.0
+
+- **抽屉交互修补**：抽屉打开时圆团旁不再画任何气泡（悬停气泡、busy、toast 都不画）；点圆团或「收起」关闭，点抽屉外也会收起。修复顶部标题栏 / 收起 / 停 / 暂无消息因为 `DrawString(rect)` 给的矩形太矮而完全不显示的问题（改为点坐标绘制）。只把 `source.kind === 'user'` 的 user/message 送进抽屉，过滤掉 `<system-reminder>`、时间、工作目录、技能目录、工具通知等隐藏上下文。
+- 语音输入现在会自动打开抽屉，标题区显示「正在听…/正在识别…/正在朗读…」和失败原因（不再依赖会被抽屉盖住的气泡）；overlay 会把 DRAWER_OPEN 状态回报 host。实测：点抽屉内消息不会关闭/漏点，点抽屉外会关闭。
+- **再堵住「点抽屉里的气泡又冒出来」**：抽屉内按下鼠标起 2 秒内不再允许任何悬停气泡；抽屉收起动画没结束（drawerAnim≥0.05）时也不画气泡。
+- **抽屉输入框不再叫出圆团旁的气泡**：点击抽屉底部的「说点什么…」时，原来的 InputBar 会切到 drawerMode（宽 388、高 38、不可见时恢复 620×50），停在抽屉底部、对齐它的输入区；不再定位在圆团上方或被抽屉遮住。关闭抽屉时同时收起 InputBar；InputBar 可见时抽屉不再重复画占位字。
+- drawerMode 的 InputBar 使用与抽屉一致的深色渐变、边框和按钮配色；文本框背景/字色也跟着切，关抽屉后恢复原来的浅色圆团输入条。
+- **修抽屉输入框闪烁/打不了字**：主 overlay 每 700ms 的 topmost 重举会把独立的 InputBar（同样 TopMost）压到下面，点击又落到主 overlay 上，只触发 Activate → 再被压回，于是闪、焦点也丢。现在 `ReassertTopMost()` 重举主窗后，若 InputBar 可见就再把它举回最上面。实测抽屉里 Ctrl+Alt+Space 后 200ms / 1.5s / 3s，InputBar（388×38，DPI 感知前 259×25）都在 overlay 之前、foreground 是 InputBar、键盘焦点是它的 EDIT 控件；WM_CHAR 往该控件写入 `abc` 后 WM_GETTEXT 读回 `abc`。
+- **可展开工具卡**：工具行现在带 `▸/▾`，点击后原地展开完整参数（JSON 格式化，最多 1200 字）和对应 tool/result 输出（最多 1200 字）；再点收起。展开状态按 tool callId 记住，后续消息刷新/滚动不丢；鼠标点击命中用当帧图块矩形。布局为文本预留右侧箭头位置，避免压字。
+- **双轨后台**：新增 `screen_act_background`（`start / list / result / cancel`）。`start` 用 `sessionController.create({cwd: owner cwd})` 建一个普通 DSH 会话，把任务作为 `queue` prompt 发过去后立刻返回；owner 会话继续正常聊天，不阻塞。后台会话出现在主窗口侧栏；`list` 看状态，`result` 用 backgroundId/sessionId 取回最后一段 assistant 正文，`cancel` 取消。已实测：创建后台会话、模型只回复「后台通道就绪。」、`list` 显示 done、`result` 取回正文。
+- **对话抽屉**：单击圆团（不拖动）展开/收起贴在一侧的深色小窗；也可以 `screen_hud({action:'drawer', text:'open'|'close'|'toggle'})`。窗内显示当前 owner 会话最近 30 条内容块：你的话、助手正文、工具行（「工具 · 名字 描述」）。支持滚轮/上下按钮翻看、`停` 按钮、点底部输入区打开原来的输入条。160–220ms 从圆团侧面滑入；空会话、无会话也能打开。标题跟随「接入的会话」，不会串台；跟随 DSH 深色主题配色。
+- **截图里看不到自己**：主 overlay、看屏光、输入条加了 `SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)`。`screen_look` / CUA 截图/录屏不再把圆团、气泡、抽屉、琥珀看屏光当成屏幕内容；用户肉眼和 UIA 不受影响。实测抓屏 OCR 从 89 行变成 66 行、「收起」等抽屉文字消失。
+- **语音输入（Ctrl+Alt+V）**：按下开始录 16 kHz 单声道 PCM16 WAV，按音量 VAD 判断一句说完（约 0.9 秒静音自动停）；没有检测到人声时不调用识别器。录音走一行 `lib/voice.mjs` + `VoiceCapture.cs`（winmm + SoundPlayer，csc 按需编译），识别走 DSH 官方 `speechToText`（默认已就绪的 DeepSeek ASR，也可本地 SenseVoice），识别文字以 `sessionController.prompt({mode:'queue'})` 发到 owner 会话——和打字同一条路。`screen_act_voice` 工具可 `listen` / `listen-test` / `status` / `stop`。
+- **语音朗读**：语音发起的这一轮在 `turn/end` 时，把最后一段 assistant 正文交给 DSH 官方 `textToSpeech`，播放的是临时 WAV，可被 `screen_act_voice stop` 立即停掉。打字发起的轮不自动读。`Config.voiceEnabled`、`voiceAutoSpeak` 可在「设置 → 默认形象 → 语音」开关。**默认不常驻占麦。**
+- **免手唤醒（默认关，`voiceWake`）**：开启后在本机用 VAD 循环听；只有 `speech=1` 的句子才交给 DSH 语音输入（优先本地 SenseVoice（zh）；未就绪才用 DeepSeek ASR）检查关键词。默认关键词「小助手」→ 唤醒短语「你好小助手」；执行中听到「小助手」会 cancel 当前轮、等它停下再听新任务；「退下吧」会 stop。**防自听（第一版）**：TTS 播放和录音时停止监听、让出麦克风，不做完整 AEC，所以播报期间不能直接靠喊话打断（用 Ctrl+Alt+V / Ctrl+Alt+X）。默认关闭，开启会持续使用麦克风。
+- **设置页**新增「语音」卡片（语音输入、自动朗读、免手唤醒、关键词）和快捷键提示；并修正语音服务自检：现在显示各识别/朗读 provider 的 phase 与下载百分比。为了语音能工作，当前 profile 启用了 DSH 官方 `voice-input-bundle` 和 `read-aloud-bundle`，并已下载准备本地 SenseVoice（约 239 MB）。`screen_act_check` 的语音项变为 ✅。**免手唤醒的关键词触发在本机用 TTS 播报回环未稳定命中（识别成别的句子），需要真麦再验；逻辑和 VAD→转写链路已跑通。**
+
+## 0.21.0
+
+- **接入会话（唯一 owner）**：圆团、气泡、输入条、热键和自动状态只跟随一个「接入的会话」。不再用会被任意会话覆盖的 `overlaySessionId`。留空时由第一次调用 `screen_look` / `screen_hud` 的会话自动接入，并把 id 写进 `Config.ownerSessionId`（有 configEditor 时持久化）；设置页多了「接入的会话」下拉，可以更换或解除。
+- **阻止串台**：非 owner 调用 `screen_hud` 会被拒绝并说明当前接入的是谁、去哪里换；`screen_look` 仍是无状态本地 OCR，任何会话都能用、不会抢 owner（返回里会提示当前不是接入会话）。输入条/停 只发给 owner。owner 会话从会话列表消失时，15 秒内自动解除并提示。
+- **环境自检**：新增 `screen_act_check` 工具、`设置 → 默认形象 → 环境自检` 按钮和 `/screen-act/selfcheck` 路由。检查平台、DSH 版本、Host 接口、接入会话、overlay、RapidOCR 自检图、当前 agent 的 `cua_run_code` 工具范围、以及当前模型的 `inputModalities` 是否含 image。模型没声明图片输入时提示“本地 OCR 仍可用、原生看图/自动补看不可用”，并给出处理方向，不自动改用户配置。
+- `/screen-act/sessions` 路由给设置页提供可见会话（带标题/运行中），只允许同源请求。
+- 自检在本机实际发现：当前模型 `zz2/deepseek-v4.1-flash-1214` 只声明 `text`（没声明 image）——说明这项检查确实能拦住会让用户困惑的环境问题。
+
+## 0.20.3
+
+- **看屏光再加厚一点点**：按反馈在 0.20.2 基础上再放大 10% 衰减尺度（`CORE_SIGMA` 1.38→1.52、`HALO_LEN` 4.32→4.75、覆盖 14→16px）。峰值亮度、颜色、流光速度和 140/240ms 淡入淡出不变。
+
+## 0.20.2
+
+- **看屏光加厚 20%**：按反馈把亮芯/柔光的衰减尺度都乘以 1.2（`CORE_SIGMA` 1.15→1.38、`HALO_LEN` 3.6→4.32、`GLOW_DEPTH` 12→14 覆盖范围），峰值亮度、颜色、2.2 秒一圈的流光速度都不变。仍在「细而不挡内容」的范围里。
+
+## 0.20.1
+
+- **看屏光重做（真·平滑流光）**：0.20.0 在颜色键主 overlay 上用 Bayer 抖动画的 30px 像素边被反馈「像圆团像素风、太厚、没动态」。改为独立的 per-pixel alpha 分层窗：32bpp 预乘 DIB + `UpdateLayeredWindow` 提交，真正平滑半透明。视觉改为细琥珀金芯线（约 1–2px 亮芯、12px 内快速衰减）、两道相隔半圈的光带沿屏幕四边绕行（2.2 秒一圈、带尾迹）、140ms 淡入 / 240ms 淡出。不再抖动、不再占 30px。
+- 之前先用 GDI+ `Graphics.GetHdc()` 提交过一版分层位图：API 返回成功但屏幕上看不到，所以验证时看到的是测试手段 Win+PrintScreen 的白闪（那下不是光效）。改走 DIB 后，GDI 截图已实测能抓到暖色边光；同一轮里多次抓帧亮度位置在移动。调试用日志已移除。
+- 主圆团仍是原颜色键 overlay；看屏光是独立窗口，点击穿透、不抢焦点，并跟随主窗口的 700ms 置顶重举。
+
+## 0.20.0
+
+- **看屏光**：`screen_look` 执行本地识屏时，屏幕四周亮起琥珀橙色的内发光（30px、Bayer 抖动渐隐 + 2px 外缘线；颜色键窗口不支持半透明，沿用绿晕的抖动做法）。结束时立刻熄灭；15 秒 TTL 兜底，插件异常退出也不会一直亮。不调用额外进程，不改官方 CUA 的钴蓝窗口框。
+- **圆团置顶重举**：主 overlay 窗口虽然 TopMost，但腾讯会议等同样在 topmost 层的窗口后来获得前台时仍会盖住它。现在每 700ms 用 `SetWindowPos(HWND_TOPMOST, SWP_NOACTIVATE)` 把自己重新举到 topmost 层最上面；不抢焦点，也不激活圆团。
+- 修复说明：已查证官方钴蓝边框来自 `@deepseek-ai/dsh-cua-animations` 的 `cua/operation-submit → settle`（CUA 读取/操作选定窗口后亮约 60 秒，轮次结束提前清）；普通 `read_image` 和 screen-act 的 `screen_look` 本来都不会点亮它。本版只给 screen-act 的 OCR 加了不同颜色的看屏光。
+
+## 0.19.3
+
+- **修猫爪提示残留**：`screen_hud hint/point` 的猫爪、涟漪和小字过去只有 `clear`/`stop` 才会消失，不清理就一直留在目标位置。现在三者共用 1.5 秒寿命，到点自动收起（仍可随时 `clear`）。`screen_hud` 的工具说明同步写明。
+
+## 0.19.2
+
+- **光标分工写进插件**：新增 `screen_hud({action:'hint', x, y, label})` —— 猫爪提示（只演示/指路，**不点击**）；`point` 保留为兼容别名。
+- `screen_hud` 的说明写清：真正要点击完成时不要用猫爪，直接用 `cua_run_code` 的 `window.click` 等原生电脑操控，DSH 会自动显示蓝色窗口边框 + 虚拟指针（自动电脑操作动画）；同一个点击不要两个光标一起用。
+- 「默认形象」设置页底部加一行提示：提示用猫爪（`screen_hud hint`）· 真正点击用 DSH 原生电脑操控的蓝色指针（自动显示）。
+
+## 0.19.1
+
+- **把「默认形象」挪到设置主界面**：改为注册 DSH 原生的 `settings.section` slot（id `screen-act-default-look`，label `默认形象`），设置侧栏里就能直接点进去。移除了 v0.19.0 放在「插件 → 识屏+自动化操作」详情页里的 `plugins.bundle.config` 入口，设置项不重复出现。配置读写仍走原生 `configForms`。
+
+## 0.19.0
+
+- **DSH 原生的「默认形象」设置页**：用 `dsh.client` + `client.js`，通过 `configForms.get('screen-act')` 和 `configForms.whileServed` / `plugins.bundle.config`（key = `@local/screen-act`）把卡片放进插件详情页；不是自建网页。参考了 `bowenliang123/dsh-context` 的原生设置页实现。
+- Host 新增 `Config`（`@deepseek-ai/schemastery`，全 volatile）并成为 DSH 的 plugin Config：`autoStart`、`showCompanion`、`autoStatus`、`glow`、`reduceMotion`、`fontSize`、`resetPositionToken`。默认值完全等于 v0.18.3。
+- 设置保存走 DSH 的 Config 表单（`configForms` 的 scope.set）→ 写入 profile patch；不用自建 settings.json。
+- **随 DSH 启动**：默认开。插件 apply 时自动启动 overlay；`settings/document-updated` 让设置改动即时下发 `CONFIG` 到 overlay；`autoStatus` 关掉后不再发自动忙碌状态。
+- **默认形象页**收拢所有圆团相关项：形象模型（「添加模型…」测试占位入口）、随 DSH 启动、显示圆团、自动状态跟随、绿晕（关/淡/明显）、减少动效、字号（标准/大）、重置位置；底部提示固定热键。
+- **添加模型**：按要求只加浅的测试入口（按钮展开占位说明，不真的选模型/换圆团）。
+- overlay 新增 `CONFIG` / `RESET_POSITION` 指令；支持 show / glow / reduceMotion / fontScale；减少动效会关掉入场缩放、回弹、悬停放大、转圈与浮动。
+- 字体依赖 `@deepseek-ai/schemastery@3.19.0`；`client.js` 纳入 exports/files。
+
+## 0.18.3
+
+- 绿晕内圈（光圈与圆团之间）补一层半透明淡绿：4×4 Bayer 抖动、约 12% 像素着绿；外侧 46→53px 仍是 32%→0。圆团→淡绿底→光晕→透明的连续感。
+
+## 0.18.2
+
+- 圆团绿晕改成 **4×4 Bayer 有序抖动**：半径 46→53px，最高约 32% 像素着亮绿（55,186,112），用透明底色模拟最多约 32% 的「透明度」，远看像薄薄一层光。去掉会显粗的实色同心描边。
+
+## 0.18.1
+
+- 圆团绿晕收小：半径 56→48px、16 层，只留贴边一圈淡绿（不再是一大团）。
+- 输入条去掉旧的 `Enter 发送 · Esc 关闭` 文案，换成可点击的 **发送**（蓝）/ **关闭**（灰蓝）两个 chip；沿用气泡 chip 的悬停动效（放大、上浮、颜色加深）。点发送=提交，点关闭=关闭；指针变小手；Enter/Esc 仍然生效。
+
+## 0.18.0
+
+- 字体换成 **MiSans Medium**（小米 MiSans，免费使用可嵌入）替换霞鹜文楷；更接近手机系统 UI：无衬线、中等厚度、清晰不尖锐。许可原文 `assets/fonts/LICENSE-MiSans.pdf`。
+- 气泡玻璃感：浅色纵向渐变 + 顶部白色高光 + 冷灰边；气泡外围用两圈低对比实色外描边模拟淡淡白晕（颜色键窗不能半透明）。
+- 圆团周围加淡绿光晕（12 层同心实色椭圆，深色主题下 64→48px）。
+- 气泡里的 chip（说句话 / 停）悬停动效：整体放大 1.055 倍、上浮 1px、文字再放大、底色/边框/字色加深。
+- 输入条也换成同套字体 + 渐变玻璃底 + 高光边。
+
+## 0.17.0
+
+- 去掉「双击圆团回右下角」（误触风险）；仍可拖动并记住位置。
+- 修输入条关不掉：InputBar `KeyPreview=true` + 窗体级 KeyDown（Esc/Enter 在任何焦点下都生效）；失焦 `OnDeactivate` 自动收起并清空，结束和 DSH 输入框抢焦点的问题；Esc 关闭才把焦点还给之前窗口。
+- 输入条改为贴圆团上方（没空间翻下方）并跟随拖动；打开时暂时隐藏其他气泡，不叠在一起。
+- 字体换 **霞鹜文楷 Lite Medium**（LXGW WenKai Lite，OFL 1.1，lxgw/LxgwWenKai-Lite）替换寒蝉全圆体；许可文件随之更新。
+- 悬停圆团时微放大 1.03（平滑），和气泡入场一起出现。
+
+## 0.16.0
+
+- **一只气泡**：圆团上方那只气泡统一吃掉 状态 / hover / say / toast；同一时刻只显示一只。删掉左侧双按钮条和屏幕右下角深色状态胶囊。悬停 180ms 才出。
+- 气泡内嵌小 chip：空闲 hover → `说句话 ›`（整只气泡可点，打开输入条）；忙碌 → `停`（点击 = Ctrl+Alt+X 同一条全停）；点击「停」以外的气泡正文仍可打开输入条。
+- 圆团所有气泡字体统一为 ChillRoundF；状态图标用着色后的深色 Phosphor；输入条 hint 也换同一字体。
+- **圆团可拖动**：按住拖（5px 阈值）/ 60ms 临界阻尼弹簧跟随 / 松手收敛 + 1.03 落定回弹 / clamp 工作区 / 位置记忆 / 双击回右下角。
+- 鼠标在圆团/气泡上时临时关闭 WS_EX_TRANSPARENT，让那一小块可点可拖；移开后恢复点击穿透。
+- 入场动画：160ms，scale 0.92→1（origin 在尾巴尖）+ 滑 6px ease-out；状态/ toast 同套。
+
+## 0.15.0
+
+- **状态自动跟随**：`screen_hud start` 后每 600ms 读 `sessionController.state`（0 token）；running 自动显示「正在处理… · 队列 N 条」，空闲自动隐去；手动 `screen_hud status` 优先 30 秒。
+- **全停**：新增全局热键 **Ctrl+Alt+X** → `sessionController.cancel` → 再按 `state.queue` 逐条 `updateQueue` remove（DSH 的 cancel 本身不丢 pending inbox，所以两步才叫全停）。toast「已停止 · 清掉 N 条排队」，圆团惊讶脸说「好，停下来了。」。
+- **悬停圆团出现动作条**：左侧小按钮「说句话」（打开输入条）和（忙碌时）「停」；单独的小窗体、只有自己那块可点，其余仍点击穿透。鼠标移开收起。
+- overlay 新增协议：`BUSY <1|0>|<queue>`；overlay 回传 `STOP`。
+
+## 0.14.0
+
+- 新增操作中的沟通入口：overlay 里注册全局热键 **Ctrl+Alt+Space**，在鼠标旁弹出一行输入条（浅色圆角、ChillRoundF 字体），Enter 发送、Esc 关闭。
+- 发送走 DSH 的 `sessionController.prompt`（当前会话，`mode: 'steer'`，30 秒内超过 2 条自动降级为 `queue`）；消息会出现在会话历史里。
+- 发送后 overlay 底部显示回执气泡（已发送 / 已排队 / 发送失败原因）；关闭输入条时把焦点还给原窗口。
+- overlay 通过 stdout 回传 `SUBMIT <base64>`；`screen_hud start` 会带上事件回调。
+
+## 0.13.1
+
+- 同步肉垫旁的提示气泡样式：改用与圆团气泡同一套浅色圆角（14px）、描边、`ChillRoundF` 字体，并加指向肉垫的小尖角；之前它还是旧的深色微软雅黑小条，和圆团气泡不搭。
+
+## 0.13.0
+
+- 气泡文字换成 **寒蝉全圆体 ChillRoundF**（SIL OFL 1.1，Warren2060/ChillRound）：更圆润、有手写温度，适合圆团；状态条仍用微软雅黑。
+- 气泡表情换成 **Microsoft Fluent Emoji 3D**（MIT）6 个：happy / think / shy / idea / wave / cheer（更有光泽、更精致的 3D 小表情）。
+- 许可与署名更新在 `lib/overlay/LICENSE-assets.txt` 与 `assets/fonts/LICENSE-ChillRound-OFL.txt`。
+
+## 0.12.0
+
+- OCR 结果新增 `reliability`（`ok` / `code` / `reasons` / `autoFallback` / `stats`）：读空、全被过滤、置信度偏低、疑似乱码会自动判为不可靠；`query` 没命中只算 `query-miss`，不自动回退。
+- OCR 不可靠时自动回退到 **DSH 原生识图**：`screen_look` 的返回里附上原始截图的图像块（`engine: 'rapid+native-vision'`，`nativeVision.used: true`），模型直接看图补结果；当前路由不收图 / 存图失败时会如实写明原因。
+- 结果 header 加引擎名：`RapidOCR · …`。
+- 介绍文档「OCR 读不出东西时怎么办」保留原有内容，新增「再加一层：DSH 原生识图（备用）」。
+
+## 0.11.1
+
+- 光标换成 **完整的肉垫爪印**（Phosphor Icons `paw-print-fill`，MIT；粉色肉垫 + 深色描边，48px）。上一版 auki 的「猫爪 paw」像一个被挖空成箭头的半只爪，已弃用并从 assets 里删掉。
+
+## 0.11.0
+
+- 圆团伙伴：右下角常驻一只 `blobmates`（MIT）圆团，6 种表情（neutral / happy / thinking / joyful / surprised / grateful）；真鼠标凑近会冒气泡。
+- `screen_hud` 新增 `say`（说话 + 换表情 + Twemoji 表情）、`mood`、`hide` / `show`。
+- `status` 支持 `icon`：spin（会转）/ ok / warn / chat / hand（Phosphor Icons，MIT）。
+- 光标换成 `auki-zy/dsh-cursor-theme` 的猫爪 paw（MIT），48px 预渲染。
+- 素材与许可：`lib/overlay/assets/`、`LICENSE-assets.txt`、`assets/licenses/`。
+
+## 0.10.1
+
+- 光标改用 Phosphor Icons「cursor-fill」（MIT）的素材，白色化 + 二值化 alpha，彻底消除透明键方案的紫色毛边。
+- 光标尺寸 46px（适中），补了腮红小点与深色描边，往 Q 版靠。
+- 新增**悬停对话气泡**：真鼠标停在虚拟光标附近（44px 内）会冒出圆角气泡，轮换「我在呢～ / 要我做点什么吗？ / 有事就叫我」；执行任务时显示当前状态。
+- 修掉两个自绘坑：`FillPolygon` 不会自动平移坐标；半透明像素在透明键下会混成紫边。
+## 0.10.0
+
+- 新增 `screen_hud` 工具：屏幕上的操作可视化（透明叠加层，点击穿透、不抢焦点）。
+  - `start` 启动常驻进程（首次按源码 hash 用 csc 编译，约 110ms；之后复用）
+  - `point` 光标滑行到目标点 + 落点涟漪 + 一行小字（如「点：保存」）
+  - `status` 右下角状态胶囊（如「正在操作 Edge · 第 2/4 步」，自动避开任务栏）
+  - `clear` / `stop`
+- 坐标：接受屏幕物理像素；也支持 `shot + shotX/shotY + window`，由 UIA 窗口矩形换算。
+## 0.9.0
+
+- 差分增加**变化判定**：`none` / `minor` / `partial` / `scene-cut`，按像素变化比例、12 个小格的变化分布、颜色分布差异三个信号综合判断。
+- 判为 `scene-cut`（整屏换场景）时跳过逐行文字对比，直接返回新画面全文并说明原因——这才是「换了一整屏」时该有的行为。
+- 头部信息里加上变化百分比与判定，例如「变化 19%（scene-cut）」。
+
+## 0.8.0
+
+- 新增 `elements` 控件模式：走 Windows UI Automation 枚举窗口里的可交互控件（按钮/输入框/标签页/勾选框…），返回**名字 + 矩形**，坐标已换算到截图像素空间。图标按钮（关闭、刷新、侧栏）OCR 读不到，但 UIA 有名字。
+- 实测：DSH 窗口 112 个控件、UIA 249ms、0 token；可配 `targets` 只回关心的名字。
+- 局限：全自绘界面（游戏、DirectUI、未开无障碍的 Electron）UIA 可能为空，退回 OCR / `crop`。
+
+## 0.7.0
+
+- 新增 `grid` 取景网格：把截图切成编号格子（A1、B2…）画在图上，模型看图选格子，再用 `crop` 放大那一块——绕开「不知道图标在哪」的问题，不依赖任何自动检测猜测。
+
+## 0.6.0
+
+- 新增 `crop` 看图模式：把截图的一块切成 PNG（可放大）并返回路径，用来「定睛看」图标、海报、图表这类 OCR 读不出的内容——比把整屏交给模型省得多。
+- `region` 识别支持 `zoom`：放大后识别，坐标自动换算回原截图空间。
+- 已知：放大只能救「源截图里本来就有细节」的小字；截图本身分辨率就低时（窗口很小抓的），放大救不回来，要重新截图。
+
+## 0.5.0
+
+- OCR 提速：ONNX Runtime 线程数默认 `min(8, CPU 核数)`（实测比默认快 35%；线程过多反而更慢）。可用 `SCREEN_ACT_OCR_THREADS` 覆盖。
+- 7 个固定样本的整屏识别耗时降到 1.2–2.9s，命中率不变。
+
+## 0.4.0
+
+- 新增操作后确认：`expect` / `expectGone`。逐条返回 ✔/✘ 与「出现了 / 已消失 / 还在」；画面逐像素未变时直接用上次结果判断（约 30ms，不跑 OCR）。
+
+## 0.3.0
+
+- 新增 `targets` 定位模式：只回目标坐标，不输出整屏文字（实测省 85–88% 上下文）；未命中时给出最接近的候选。
+- 新增 `marks` 标注模式（Set-of-Mark）：把候选文字框编号画到截图上，模型只需选择编号，不必估算像素。
+
+## 0.2.0
+
+- 收敛为纯本地识别：移除远端 OCR 兜底与 `engine` 参数，`screen_look` 只跑本地 RapidOCR（0 token）。
+
+## 0.1.0
+
+- 首个版本：CUA 窗口截图 → 本地 RapidOCR → 每行文字与中心点像素坐标。
+- 支持 `query` 过滤、`region` 局部识别、同图内存缓存。
+- 支持 `key` 差分：画面逐像素相同即一句话；有变化时做文本级差分，只返回新增 / 改动 / 消失的行。
