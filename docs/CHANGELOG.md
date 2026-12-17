@@ -1,5 +1,9 @@
 # 更新日志
 
+## 0.52.1 — 猪团去掉嘴巴（更可爱）
+- 按用户要求：猪团六种表情的嘴巴全去掉（脚本不再输出 M[mood]），其它元素不变：眼睛、粉鼻头、腮红、耳朵、浅蓝翅膀、小星星、短手短脚。
+- 重新生成 lib/overlay/assets/companion-pig-*.svg/.png、COMPANION_PREVIEWS（6×10）与 previews/pig-neutral.png / pig-happy.png / docs/media/pig.png。
+- 版本 0.52.1（client 页脚同步）；其它未动。
 ## 0.52.0 — 说清楚：screen-act 和官方 CUA 一起把任务做完（不只是提示）
 - 用户问：别人装了插件后，模型知不知道要配合 cua_run_code 完成用户任务（例如打开浏览器再关闭），而不是只做提示。
 - TOOL_DESCRIPTION（screen_look）末尾加「完成任务用 screen_look，不是只提示」：cua_run_code 中 getScreenshot → screen_look targets 拿坐标 → win.click 真点 → 重新截图 + expect/expectGone 验证循环；hint 仅演示用。
