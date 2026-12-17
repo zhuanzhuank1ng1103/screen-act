@@ -1,5 +1,10 @@
 # 更新日志
 
+## 0.50.1 — 修复开源包设置页不出现（client 模块 id 还是旧包名）
+
+- 朋友机：Host 正常（圆团出现），但 DSH 设置里没有「小助手设置」。根因：开源包包名改为 `dsh-screen-act` 时，`client.js` 里 `window.__ModuleLoader__.load({ id: '@local/screen-act' })` 和 `const PACKAGE` 没改；DSH 按包名找客户端模块，id 对不上 → 客户端注册（settings.section slot）没有生效。
+- 修复：开源发行版的 client.js 的模块 id / PACKAGE 改为 `dsh-screen-act`（开发源仍 @local/screen-act）；`sync-screen-act.mjs` 增加对 client.js 的这项包名替换，以后同步自动处理。版本 0.50.1。
+- 验证：本地开发版（@local）仍正常；开源仓库推送后 raw client.js id = dsh-screen-act。朋友需重新下载最新仓库/重新安装插件（ZIP 安装的要重新下 ZIP）。
 ## 0.50.0 — 首个开源版本（安装说明 / MIT 许可 / 干净仓库）
 
 - **对外介绍重写（v0.50.0 同版）**：README 改成"大白话 → 30 秒上手 → 亮点与创意 → 工具表 → 技术一览 → 隐私/许可"；新增「不用学就会用」例句、三层看屏光、猫爪提示、六位伙伴、抽屉、懂分寸、可调前端；DETAIL 加「一分钟认识 screen-act」；locale/package description 重写；BENCHMARK 注明样本未分发。docs/media 新增 4 张安全配图。

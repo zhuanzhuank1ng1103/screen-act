@@ -1,9 +1,9 @@
 window.__ModuleLoader__.load({
-  id: '@local/screen-act',
+  id: 'dsh-screen-act',
   factory(require) {
     const React = require('react')
     const h = React.createElement
-    const PACKAGE = '@local/screen-act'
+    const PACKAGE = 'dsh-screen-act'
     const NS = 'screen-act'
 
     const DEFAULTS = {
@@ -824,7 +824,7 @@ window.__ModuleLoader__.load({
         h('div', null,
           h('p', { className: 'sa-footer' }, '单击圆团可以展开或收起对话抽屉；抽屉会显示当前会话的思考、工具调用、文字回答和后台任务。'),
           h('p', { className: 'sa-footer' }, '屏幕上的猫爪只是位置提示，不会代替你点击；真正的点击由电脑操控的蓝色指针完成。'),
-          h('p', { className: 'sa-footer sa-version' }, 'screen-act 0.50.0 · 设置立即保存并生效'),
+          h('p', { className: 'sa-footer sa-version' }, 'screen-act 0.50.1 · 设置立即保存并生效'),
         ),
       )
     }
