@@ -1,5 +1,14 @@
 # 更新日志
 
+## 0.54.2 — 实时唤醒提速（没戴耳机也不被 TTS 的重启拖慢）
+- 实测 startKeywordEngine 启动到 ready ≈988ms（同步模型加载 689ms + capture ready）。旧逻辑：speakVoiceNow 开头 stopVoiceWake()、syncVoiceWake 的 want 排除 speaking → 每次语音回答都重新加载 KWS（约1s 听不到）。
+- 改：朗读时不再 stopVoiceWake（syncVoiceWake want 去掉 !voiceSpeakChild/!voiceSpeakAbort）；朗读中的命中由既有 echo guard (voiceSpeakChild) 忽略；加 voiceSpeakEndedAt：外放结束 450ms 内的命中忽略（尾音保护）。
+- 改：onWakeRecognized 先同步 stopVoiceWake() 马上开录；state 查询最多等 120ms（超时用 autoStateLastKey 的 busy 位）；sc.cancel 改为 fire-and-forget，不再 await 后才 startVoiceListen。
+- 版本 0.54.2，仅本地（未同步/未发布）。
+## 0.54.1 — 修复：停止后「惊讶」表情一直挂着（SAY 临时表情不恢复）
+- 现象：朋友机上的圆团一开始就是惊讶脸。根因：mood 只在 SAY/MOOD 时改变；stopFromOverlay 发 MOOD surprised + SAY surprised，气泡过期后 mood 仍停在 surprised（SAY thinking 等同类）。
+- 修 Overlay.cs：加 moodFromSay 标记；SAY 设的表情在气泡过期（或 sayText 被清空）后自动回 neutral；MOOD 命令设的长期表情不受影响。
+- 本地已编译（overlay-55107bd7eb91.exe）并重载验证进程；版本 0.54.1 仅本地，未同步/未发布（按老大新规）。
 ## 0.54.0 — 语音识别取消修复：识别中再点语音不会再「取消无效 + 两条合成一条」
 - 朋友复现：抽屉语音 → 说完快速点语音按钮（识别中）→ 抽屉顶端没看到正在识别 → 等一会再说一次 → 两次语音被合成一条发给 DSH。
 - 根因：thinking 阶段点语音只置 voiceCancelRequested + kill 已经结束的录音子进程；正在跑的 speechToText.transcribe() 没有取消信号、代码也不检查取消标记 → 识别完照样 sendVoiceTranscript → 第一条也进队列，和第二条合并。

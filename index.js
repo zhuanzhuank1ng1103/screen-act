@@ -1899,6 +1899,7 @@ let voiceCancelRequested = false
 let voiceUiNoticeToken = 0
 let voiceSpeakChild = null
 let voiceSpeakAbort = null
+let voiceSpeakEndedAt = 0
 let voiceInitiatedTurn = false
 let voiceReplyText = ''
 let voiceLastText = ''
@@ -1987,7 +1988,8 @@ async function speakVoiceNow(text) {
   const tts = screenHostCtx?.get?.('textToSpeech')
   if (!tts) return { ok: false, error: '语音朗读服务未启用（请在 DSH 插件里启用「语音朗读」）' }
   stopVoiceSpeech()
-  stopVoiceWake()
+  // 不再 stopVoiceWake()：没戴耳机外放时，念完就重建 KWS 要花约 1s（模型加载 + capture ready）。
+  // 朗读期间 KWS 一直开着；命中的 onWakeRecognized 会因 voiceSpeakChild 直接忽略（echo guard）。
   const ac = new AbortController()
   voiceSpeakAbort = ac
   try {
@@ -2006,6 +2008,7 @@ async function speakVoiceNow(text) {
     child.on('exit', () => {
       const current = voiceSpeakChild === child
       if (current) voiceSpeakChild = null
+      if (current) voiceSpeakEndedAt = Date.now()
       if (voiceSpeakAbort === ac) voiceSpeakAbort = null
       unlink(path).catch(() => { })
       if (current) sendVoiceUi('idle')
@@ -2192,7 +2195,7 @@ function stopVoiceWake() {
 
 function syncVoiceWake() {
   const cfg = readUiConfig()
-  const want = cfg.voiceMode === 'realtime' && cfg.voiceEnabled && !voiceCaptureBusy && !voiceSpeakChild && !voiceSpeakAbort && !voiceWakeProcessing
+  const want = cfg.voiceMode === 'realtime' && cfg.voiceEnabled && !voiceCaptureBusy && !voiceWakeProcessing
   if (!want) {
     if (voiceKws || voiceWakeLoopActive) stopVoiceWake()
     else voiceWakeReady = false
@@ -2325,6 +2328,7 @@ async function onWakeRecognized(text) {
   const cfg = readUiConfig()
   if (cfg.voiceMode !== 'realtime' || !cfg.voiceEnabled || voiceWakeProcessing || voiceCaptureBusy) return
   if (voiceSpeakChild || voiceSpeakAbort) return // 播报期间不唤醒，防自听（echo guard）
+  if (Date.now() - voiceSpeakEndedAt < 450) return // 外放尾音保护（KWS 朗读期间不再重启，尾音可能残留）
   const kw = cfg.voiceInterruptKeyword || '小助手'
   const heard = String(text || '')
   if (!heard) return
@@ -2340,14 +2344,23 @@ async function onWakeRecognized(text) {
   voiceWakeProcessing = true
   try {
     const sc = screenHostCtx?.get?.('sessionController')
-    let running = false
-    try { const st = await sc?.state?.({ sessionId: ownerSession }, new AbortController().signal); running = st?.running === true } catch { }
+    // 立刻停 KWS（释放麦克风），不要先 await RPC —— 唤醒后每多等一会儿，用户开头几个字就少录一会儿。
     stopVoiceWake()
+    let running = /^1\|/.test(autoStateLastKey || '')
+    if (sc && typeof sc.state === 'function' && ownerSession) {
+      try {
+        const st = await Promise.race([
+          Promise.resolve(sc.state({ sessionId: ownerSession }, new AbortController().signal)).then((x) => x?.running === true, () => false),
+          new Promise((r) => setTimeout(() => r(null), 120)),
+        ])
+        if (st !== null) running = st === true
+      } catch { }
+    }
     if (running) {
       stopVoiceSpeech()
       voiceInitiatedTurn = false
       voiceReplyText = ''
-      try { await sc?.cancel?.({ sessionId: ownerSession }) } catch { }
+      try { void Promise.resolve(sc?.cancel?.({ sessionId: ownerSession })).catch(() => { }) } catch { }
     }
     sendOverlay('DRAWER 1')
     if (running) sendOverlay('TOAST 已打断 · 请说新任务')

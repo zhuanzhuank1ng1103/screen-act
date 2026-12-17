@@ -206,6 +206,7 @@ class Overlay : Form
     bool companionVisible = true;
     float compCx = 0, compCy = 0;      // 0 表示还没算过 → 用右下角默认位置
     string mood = "neutral";
+    bool moodFromSay = false; // SAY 临时表情：气泡过期后回 neutral；MOOD 命令长期表情不受影响
     string sayText = "";
     string sayEmoji = "";
     DateTime sayUntil = DateTime.MinValue;
@@ -1029,6 +1030,7 @@ class Overlay : Form
     void MaybeUpdateOcclusionGuard()
     {
         var now = DateTime.Now;
+        if (moodFromSay && (sayText.Length == 0 || now >= sayUntil)) { mood = "neutral"; moodFromSay = false; }
         if (now < nextOcclusionCheck) return;
         nextOcclusionCheck = now.AddMilliseconds(220);
         IntPtr fg = IntPtr.Zero;
@@ -1692,7 +1694,7 @@ class Overlay : Form
                     if (seg.Length == 3)
                     {
                         var m = seg[0].Trim().ToLowerInvariant();
-                        if (BlobMoods.ContainsKey(m)) mood = m;
+                        if (BlobMoods.ContainsKey(m)) { mood = m; moodFromSay = true; }
                         sayEmoji = seg[1].Trim().ToLowerInvariant();
                         sayText = seg[2].Trim();
                     }
@@ -1703,7 +1705,7 @@ class Overlay : Form
             case "MOOD":
                 {
                     var m = arg.Trim().ToLowerInvariant();
-                    if (BlobMoods.ContainsKey(m)) mood = m;
+                    if (BlobMoods.ContainsKey(m)) { mood = m; moodFromSay = false; }
                     return;
                 }
             case "COMPANION":
