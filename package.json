@@ -2,7 +2,7 @@
   "name": "dsh-screen-act",
   "version": "0.55.4",
   "type": "module",
-  "description": "screen-act — desktop perception and presence for DeepSeek Harness: local OCR coordinates, a four-colour look light, paw-guided hints that never click (real actions go through the official CUA), a six-form companion with ten palettes, and a floating conversation panel.",
+  "description": "screen-act — desktop perception and presence for DeepSeek Harness: local OCR coordinates, a four-colour look light, paw-guided hints that never click (real actions go through the official CUA), a companion in many forms and colours, and a floating conversation panel.",
   "engines": {
     "dsh": "^0.3.0-rc.2"
   },

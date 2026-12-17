@@ -1,7 +1,7 @@
 # 更新日志
 
 ## 0.55.4 — 插件简介改为四色看屏光（并润色）
-- locale/zh.json、locale/en.json、package.json 的短简介还写着「看屏光用三种颜色 / a three-colour look light」→ 改成**四色看屏光**（读屏 / 看图 / 指路 / 停下来等你），中英文与 package description 同步；并补上一句：猫爪只指路不点击，真正的点击与输入要配合 DSH 官方 CUA。措辞更顺，仍保持短。
+- locale/zh.json、locale/en.json、package.json 的短简介还写着「看屏光用三种颜色 / a three-colour look light」→ 改成**四色看屏光**（读屏 / 看图 / 指路 / 停下来等你），中英文与 package description 同步；并补上一句：猫爪只指路不点击，真正的点击与输入要配合 DSH 官方 CUA。措辞更顺，仍保持短。圆团不再写死「六种造型、十套配色、六种表情」，改成「有许多造型和配色、还有各种表情」，以后增减不用改简介。
 - internal/COPY-GUIDE.md 里的旧简介同步更新。
 ## 0.55.3 — 大小改手动输入（撤销预览路由）+ 两个自检按钮统一奶白
 - **按用户要求撤销 0.55.2 的预览路由**：删掉 /screen-act/scale-preview 端点、companionScalePreview、client 的 rAF 预览请求；不注册新的路由。

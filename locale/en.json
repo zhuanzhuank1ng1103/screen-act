@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "screen-act",
-    "description": "Desktop perception with a little personality for DeepSeek Harness. Local OCR turns on-screen text into precise coordinates at zero token cost; a four-colour look light says whether it is reading, viewing, pointing — or has stepped back for you. A paw points without clicking; real clicks and typing go through DeepSeek Harness's official CUA; and a companion in six forms and ten palettes keeps you company. Quiet, local, and respectful of your screen.",
+    "description": "Desktop perception with a little personality for DeepSeek Harness. Local OCR turns on-screen text into precise coordinates at zero token cost; a four-colour look light says whether it is reading, viewing, pointing — or has stepped back for you. A paw points without clicking; real clicks and typing go through DeepSeek Harness's official CUA; and a companion in many forms and colours, with plenty of expressions, keeps you company. Quiet, local, and respectful of your screen.",
     "detail": "docs/DETAIL.md"
   }
 }
