@@ -2091,7 +2091,7 @@ async function startVoiceListen(dryRun = false, interrupt = false, forceProvider
     sendOverlay('VOICELEVEL 0')
     const tRecStart = Date.now()
     const rec = await recordWithSilero({
-      maxSeconds: 20, noSpeechMs: 5000,
+      maxSeconds: 30, noSpeechMs: 5000,
       onChild: (c) => { voiceListenChild = c },
       onLevel: (v) => { voiceLevel = v; sendOverlay('VOICELEVEL ' + Math.round(v * 100)) },
     })

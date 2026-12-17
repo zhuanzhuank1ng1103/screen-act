@@ -1,5 +1,9 @@
 # 更新日志
 
+## 0.54.3 — 慢速说话不再被「半秒静音」拦腰切断
+- 现象：说话慢/中间换气时，它中途就开始识别；前面说快后面放慢也会被截断。
+- 根因：lib/voice/kws/vad-record.mjs 里 Silero VAD 的 minSilenceDuration=0.5 → 停顿 0.5 秒就判一句结束（vad.front()）。
+- 修：minSilenceDuration 0.5 → 1.5 秒；maxSeconds 20 → 30（慢速长句）；noSpeechMs 仍 5000。版本 0.54.3。
 ## 0.54.2 — 实时唤醒提速（没戴耳机也不被 TTS 的重启拖慢）
 - 实测 startKeywordEngine 启动到 ready ≈988ms（同步模型加载 689ms + capture ready）。旧逻辑：speakVoiceNow 开头 stopVoiceWake()、syncVoiceWake 的 want 排除 speaking → 每次语音回答都重新加载 KWS（约1s 听不到）。
 - 改：朗读时不再 stopVoiceWake（syncVoiceWake want 去掉 !voiceSpeakChild/!voiceSpeakAbort）；朗读中的命中由既有 echo guard (voiceSpeakChild) 忽略；加 voiceSpeakEndedAt：外放结束 450ms 内的命中忽略（尾音保护）。
