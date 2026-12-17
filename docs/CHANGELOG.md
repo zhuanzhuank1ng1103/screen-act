@@ -11,7 +11,7 @@
 - **包内小清理（建议 5）**：`files` 的 `scripts` 只留 build-client / check-syntax / warm-ocr，20 个 build-* 素材脚本不再进 npm；README 故障表补「语音一直下不下来」+ COMPAT 链接；修 `lib/voice/kws` 旧链接。
 - **文档（建议 3/6）**：新增 `docs/COMPAT.md`（本机 Win11 26200 / 单屏 2560×1600 @150% 实测；Win10、双屏、混合缩放明确未测）；CONTRIBUTING 加发版节奏（1–2 周一版、小修累积）。
 - 测试：新增 `tests/test_voice_manifest.mjs`（manifest + 校验函数）→ npm test 17/17。
-- 状态：本地 0.61.0（未发布）。
+- 已发布：npm latest 0.61.0（212 files）· GitHub tag v0.61.0 · Release notes。
 
 ## 0.60.0 — 下一阶段规划 1-9：发布门禁 / CI / 协议与 schema 测试 / 语音按需 / 瘦身
 - **0.59.0 收尾**：打 tag v0.59.0 + GitHub Release（0.56–0.59 用户视角 notes）；CHANGELOG 的「仅本地未发布」已改。
