@@ -42,5 +42,10 @@
     "@deepseek-ai/schemastery": "3.19.0",
     "rapidocr-node": "0.3.4"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yzy4m2vsmj-lang/screen-act.git"
+  },
+  "homepage": "https://github.com/yzy4m2vsmj-lang/screen-act#readme"
 }
