@@ -1,5 +1,12 @@
 # 更新日志
 
+## 0.50.0 — 首个开源版本（安装说明 / MIT 许可 / 干净仓库）
+
+- 开源准备：新增 **MIT LICENSE**（Copyright (c) 2026 Sun Jiafu）、NOTICE.md、.gitignore；README 增加「安装」「许可」两节（Windows x64、DSH ^0.3.0-rc.2；DSH → 插件 → 添加插件 → 选本目录 → 用 screen_act_check 自检）。
+- 开源发行目录（开源/screen-act）为干净副本：不含 bench / internal / previews / 根 node_modules；保留 lib/voice/kws 内嵌运行库与模型（引擎顶层 require，不随仓库会加载失败）。
+- 包名 @local/screen-act → **dsh-screen-act**（cordis.patch.yml 的 name 同步）；package.json version 0.50.0 / license MIT / files 加 LICENSE；description five palettes 修正为 ten。
+- 语音按用户决定放到后续版本；本轮不动语音。
+- git init 首个 commit 6fa976d（345 files）。
 ## 0.49.0 — 看屏光光效可调（厚度/速度/强度）+ 设置页三色流光边框
 
 - **设置项**：新增 `lookGlowWidth`（slim 24 / mid 44 / thick 64（默认）/ ultra 96 px）、`lookGlowSpeed`（slow 6.5s / calm 4.5s（默认）/ brisk 3.0s 一圈）、`lookGlowStrength`（soft .72 / standard 1.0（默认）/ bright 1.25）。index schema + readUiConfig 清洗 + key + CONFIG（lookwidth/lookspeed/lookpower）下发；Overlay 读 cfg 字段并 `LookGlowForm.SetAppearance(width, speed, strength)`；`GLOW_DEPTH`/`LAP_MS`/gain 变为实例字段 `glowDepth`/`lapMs`/`glowGain`（hint lap = lapMs*0.62）。
