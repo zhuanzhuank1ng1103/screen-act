@@ -1,5 +1,28 @@
 # 更新日志
 
+## 0.59.0 — 最后一批：README 分两版 + 源文件按职责拆分
+- **11 README 分两版**：README.md → 给朋友的一页版（三步安装、怎么说、四种常见故障：热键冲突/截图空白/圆团不显示/模型下载失败、诊断包、开发者版链接）；原详细 README → README.dev.md 开发者版（架构、原理、全功能、边界）。package.json files 加 README.dev.md 与 tests。
+- **10 按职责拆大文件**：
+  - C#：Overlay.cs 162KB → 主 Overlay.cs + Native.cs / LookGlowForm.cs / InputBar.cs / ActionStrip.cs（5 个顶层类各一个文件）；overlay.mjs ensureBuilt 改为编译目录下所有 .cs，hash 覆盖全部源码。
+  - client.js → client.src/ 五个部件（00-head / 10-previews / 20-state / 30-styles / 40-settings）+ scripts/build-client.mjs（npm run build:client）拼回；验证重建结果与拆分前逐字节一致。
+  - index.js → lib/diag-zip.mjs（ZIP 写入器）+ lib/descriptions.mjs（screen_look 工具说明），index.js 改 import。
+- 过程事故与恢复：重构 index.js 时切片写错丢尾部、无备份 → 用截断前半（含 0.56–0.58 改动）+ 0.55.5 开源副本尾部重建并重放尾部修改；重建后 import/自检/诊断导出/测试均通过。
+- 验证：npm test 8/8；ensureBuilt 编译通过（overlay-c514d8386e62.exe）；重载 screen_act_check 全过；版本 0.59.0 仅本地未发布。
+## 0.58.0 — 第三批：overlay 崩溃自愈 + 行协议版本握手
+- **06 overlay 子进程异常退出自愈**：startOverlay 新增 onExit 回调（只有真正意外退出才触发，主动 stop 不算）；index.js 加 scheduleOverlayRestart：退避 1s → 5s → 30s，最多 3 次，成功清零并发 STATUS ok「圆团已自动恢复」；3 次都失败就停手，setOverlayLastError('overlay 连续 3 次自动重启仍失败：…') + 记 error log（screen_act_check 看得到）；dispose 清定时器。重启后 ensureAutoOverlay 会 applyOverlayConfig(true)+startAutoStatus 重放配色/开关等状态，位置由 Overlay 自己的保存文件恢复。
+- **08 overlay 行协议版本握手**：Overlay.cs 加 PROTOCOL_VERSION=1；OnShown 启动先输出 HELLO 1 再 READY；overlay.mjs startOverlay 解析 HELLO 校验，不匹配或没有 HELLO → kill + reject 明确错误（旧 exe 残留/版本不一致），不会静默「圆团不动了」。以后改协议两边同时 +1。
+- 验证：重载后新 exe overlay-7ca26a594633 启动成功（HELLO 握手通过）；Stop-Process 强杀 pid 22656 → 约 1s 后自动新建 pid 33192（同 exe）；screen_act_check 全过。
+## 0.57.0 — 第二批：OCR 模型部署期预下载 / DWM+DPI 坐标换算 / 最小测试集
+- **02 预下载 OCR 模型**：lib/ocr.mjs warmOcrModels()：部署阶段用 rapidocr-node downloadModels 下载（约 31.8MB ModelScope，缓存 LOCALAPPDATA/rapidocr-node/models/v3.10.0）；每 400ms 按目录大小报进度；失败自动重试 1 次；支持 RAPIDOCR_MODEL_DIR 离线目录。runSetup 新增进度状态 + /screen-act/setup-progress 路由；client 部署时轮询显示「正在下载 OCR 模型… 42%」。自检在模型未下载时不再偷偷触发下载，提示去点一键部署。
+- **07 坐标换算**：uia.ps1 输出 hwnd；lib/winmetrics.ps1 调 DwmGetWindowAttribute(DWMWA_EXTENDED_FRAME_BOUNDS=9)+GetDpiForWindow；shotToScreen 用真实 frameRect + DPI 与截图尺寸算 scale；取不到时回退旧 11px 启发式。纯计算抽为 shotPointToScreen()。实测 DSH 窗口：UIA [-11,-11,2582,1550] → DWM [0,0,2560,1528] dpi144。
+- **09 最小测试集**：tests/test_coords.mjs（1:1、150% DPI、窗口偏移、2x、legacy fallback 5 个）+ tests/test_ocr_snapshot.mjs（900×220 / 1350×330 合成截图，SCREEN/123 ±3px，等比缩放）+ node --test 通过 8/8；package.json scripts.test。
+- 其余：README/DETAIL 同步。仅本地，未发布。
+## 0.56.0 — 第一批稳定化：语音默认关 / 自动自检 / 诊断包 / 依赖检查
+- **01 语音总开关默认关闭**：voiceEnabled 三处默认值一起改为 false（Config schema、readUiConfig fallback、client DEFAULTS）。想用语音去设置里手动打开。
+- **05 启动依赖检查**：overlay.mjs 新增 checkRuntimeDeps()（.NET Framework csc + WebView2 Runtime 注册表/安装目录）与 overlayStatus().lastError；自检新增「圆团运行依赖」项，缺了给下载地址和下一步；overlay/OCR 失败文案也补了下一步。
+- **04 安装后自动自检**：每个版本首次启用 3 秒后自动 runSelfCheck，写 %LOCALAPPDATA%\screen-act\auto-check.json（每版本一次）；有 fail 或可行动的 warn 就在圆团状态条提示。忽略「CUA 未知 / 拿不到模型路由」这类无法判断的伪警告。
+- **03 一键导出诊断包**：设置页环境自检卡片底部「导出诊断包」→ /screen-act/diagnostics → 纯 Node ZIP 写到 下载\screen-act-diagnostics\screen-act-diag-时间.zip，内含 README.txt、diagnostics.json、overlay.log（如有）。包含版本、系统/显示器与 DPI、DSH 版本、overlay 状态与 lastError、依赖、自检、最近错误。不含截图与 OCR 文字；未新增依赖。
+- 验证：zip 用 tar 读回 OK；diagnostics 显示 2560x1600 dpi=144；reload 后 screen_act_check 全过；auto-check marker 已写。仅本地，未同步。
 ## 0.55.5 — 简介去掉固定数量（0.55.4 的 npm 包是旧文案）
 - 0.55.4 的 npm 包是上一次被中断的发布发出去的（仍写「六种造型、十套配色、六种表情」）。0.55.5 修正为「圆团有许多造型和配色，还有各种表情」，中英 locale 与 package description 同步；以后增减造型不用再改简介。
 ## 0.55.4 — 插件简介改为四色看屏光（并润色）

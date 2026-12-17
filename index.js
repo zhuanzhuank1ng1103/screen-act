@@ -1,3 +1,4 @@
+// screen-act v0.59.0 · docs split + source split
 /**
  * screen-act · Host 插件
  *
@@ -5,22 +6,26 @@
  * 返回每行文字和它中心点的截图像素坐标。点击/输入仍由官方 CUA 的
  * cua_run_code 完成，本插件不截屏、不发送任何输入、不联网。
  */
-import { look, lookDelta, lookTargets, lookMarks, cropImage, gridImage, elementsInShot, close } from './lib/ocr.mjs'
+import { look, lookDelta, lookTargets, lookMarks, cropImage, gridImage, elementsInShot, close, warmOcrModels, ocrModelBytes } from './lib/ocr.mjs'
 import { readElements } from './lib/uia.mjs'
 import { analyzeShotForBlank, captureGdiFallback } from './lib/gdi-capture.mjs'
-import { startOverlay, stopOverlay, sendOverlay, overlayStatus, shotToScreen } from './lib/overlay.mjs'
+import { startOverlay, stopOverlay, sendOverlay, overlayStatus, shotToScreen, checkRuntimeDeps, setOverlayLastError } from './lib/overlay.mjs'
+import { zipStore } from './lib/diag-zip.mjs'
 import { recordVoice, playWav } from './lib/voice.mjs'
 import { startKeywordEngine } from './lib/voice/kws/engine.mjs'
 import { recordWithSilero } from './lib/voice/kws/vad-record.mjs'
 import { readFile, writeFile, unlink } from 'node:fs/promises'
-import { existsSync, readFileSync } from 'node:fs'
-import { basename, join } from 'node:path'
-import { tmpdir } from 'node:os'
+import { existsSync, readdirSync, readFileSync, mkdirSync, writeFileSync } from 'node:fs'
+import { basename, dirname, join } from 'node:path'
+import { homedir, release, tmpdir } from 'node:os'
 import { randomUUID } from 'node:crypto'
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import z from '@deepseek-ai/schemastery'
 
 export const inject = ['tools']
+const PLUGIN_VERSION = (() => { try { return String(JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version || '') } catch { return '' } })()
+const recentErrors = []
+function noteError(where, error) { try { recentErrors.push({ at: new Date().toISOString(), where, message: String((error && error.message) || error).slice(0, 500) }); if (recentErrors.length > 25) recentErrors.shift() } catch { } }
 
 // DSH 原生 Config：这些字段都是 volatile（改了立即生效，不重载插件）。
 // 默认值就是 v0.18.3 的行为，不打开设置页时观感完全不变。
@@ -68,7 +73,7 @@ export const Config = z.object({
   // 设置页的「接入的会话」下拉通过 DSH 原生 configForms 写这个字段。
   ownerSessionId: z.string().default('').volatile(),
   // 语音：默认不占麦克风；按 Ctrl+Alt+V 才开录。语音发起的这一轮回复会朗读（可关）。
-  voiceEnabled: z.boolean().default(true).volatile(),
+  voiceEnabled: z.boolean().default(false).volatile(),
   voiceAutoSpeak: z.boolean().default(true).volatile(),
   // button = 点悬浮会话框里的语音键；realtime = 本地流式 KWS 等唤醒词（默认“小助手”）
   voiceMode: z.union(['button', 'realtime']).default('button').volatile(),
@@ -112,30 +117,7 @@ const chatAttachmentCache = new Map()
 const sentChatAssets = new Set()
 let chatSharpPromise = null
 
-const TOOL_DESCRIPTION =
-    '识屏（本地 RapidOCR，0 API token）：对一张 CUA 窗口截图做 OCR，返回每行文字及其中心点的截图像素坐标。屏幕四周的看屏光由你的动作自动亮起（不用手动调）：调用 screen_look → 本地 OCR 光（默认薄荷绿）；用 read_image 或 inspect 看图 → 原生看图光（琥珀金）；screen_hud 的 hint / point → 提示模式光（紫罗兰）；用户抢鼠标/抢操作、插件让路 → 警示红（自动，不用你触发）。颜色随「看屏光配色」主题变，语义不变。官方 CUA 操作窗口的钴蓝窗框不归 screen-act。' +
-  '建议流程：在 cua_run_code 里 const shot = await win.getScreenshot()；' +
-  '能收图的模型（deepseek4.1-flash / 1017 / 1214）可以先 inspect(shot) 用原生视觉看懂整屏；' +
-  '要精确点击某个文字时，再调用 screen_look({shot: shot.path, key: win.windowId}) 拿它的中心点 (x,y)，' +
-  '然后 await win.click([x, y])（先核对文字再点）。返回的 (x,y) 与这张截图是同一像素空间。' +
-  '传了 key（建议传 win.windowId）时与同 agent 同 key 的上一次 screen_look 比：' +
-  '逐像素相同→一句话；有变化→整屏 OCR 后只返回新增(+)/改动(~)/消失(-)的文字行；变化太大或尺寸变了自动整屏重读。' +
-  '窗口变化后旧截图的坐标会失效，所以每次操作后要重新 getScreenshot 再 screen_look。' +
-  '可选：query 只返回含某段文字的行；region [x,y,w,h] 只识别一块；full:true 强制整屏重读；' +
-  'query 没命中时会附上最接近的几行（文字、坐标、相似度）当候选，不用猜别的名字；' +
-  'targets 定位模式——给一组要点的文字，只回它们的坐标（不吐整屏，省 token），没命中的会给出最接近的候选；' +
-  'marks:true 标注模式——把候选文字框编号画在截图上并返回标注图路径，你 inspect 那张图后只要说「点 #7」，' +
-  '不用自己估像素（比直接给坐标准，也比整屏文字省 token）；marks 可与 targets 同用，只标注目标。' +
-  '操作后确认：expect:[…] 这些文字现在应该在屏上、expectGone:[…] 这些应该消失，' +
-  '会逐条给 ✔/✘ 和「出现了/已消失/还在」，不用再人工比对整屏。' +
-  '看图模式：crop:[x,y,w,h] 把那一块切成 PNG 返回路径（可配 zoom 放大 2–4 倍），' +
-  '图标按钮、海报、图表这类 OCR 读不出的东西，就用它切出来再 inspect 看——比看整屏省得多。' +
-  '小字/密排读不准时，用 region + zoom:2 放大重读。'
-  + '取景网格：grid:true 把截图切成编号格子（A1..D3）画在图上，你 inspect 后说「把 B2 放大」，再用 crop 传 B2 的矩形即可。'
-  + '控件模式：elements:true + window:"窗口标题的一部分" 走系统辅助功能（UIA）拿到「有名字的控件 + 矩形」，' +
-  '图标按钮（关闭/刷新/侧栏）那些 OCR 读不到的，这里通常有名字和精确坐标；坐标已换算成这张截图的像素空间。' +
-  'CUA 截图整张空白/透明时，会自动用本地 GDI 重截 window 指定的窗口（没给 window 就用前台窗）再 OCR，结果里会标 gdiFallback：坐标基于新的 GDI 图，若与 CUA 截图尺寸/位置不同，点之前先核对。' +
-    ' 完成任务用 screen_look，不是只提示：当用户让你在电脑上做事（打开/关闭浏览器、点某个按钮、填表……），在 cua_run_code 里 await win.getScreenshot() → screen_look({shot, targets:[…]}) 拿坐标 → await win.click([x,y])（官方 CUA 真正点）→ 重新截图 + screen_look 的 expect/expectGone 确认结果，循环到完成。screen_hud 的 hint 只用于用户想看「指哪里」的演示，不要用 hint 代替点击。常见的搭配场景（screen-act 看屏定位 + 官方 CUA 真正操作）：① 网页/App 填表或登录：getScreenshot→screen_look targets 找输入框→win.click→win.typeText→expect 验证；② 跨应用搬内容：在一个窗口 screen_look 读字，到另一个窗口输入；③ 资源管理器找文件/重命名/删除（点前核对文字与 UIA 名称）；④ 装软件/改设置：勾协议、点下一步、确认走了哪一步；⑤ 处理弹窗报错：读弹窗文字→点确定→expectGone 确认消失；⑥ 任何多步流程：每步操作后 getScreenshot + screen_look({key:win.windowId}) 只报变化，确认再继续，失败重试。需要「指给用户看」时才用 screen_hud hint，不要拿 hint 代替真操作。'
+import { TOOL_DESCRIPTION } from './lib/descriptions.mjs'
 
 const TOOL = {
   name: 'screen_look',
@@ -1631,6 +1613,7 @@ async function runSelfCheck(exec) {
   const checks = []
   const add = (id, title, status, detail) => { checks.push({ id, title, status, detail }) }
 
+  add('plugin', 'screen-act 版本', 'ok', 'v' + PLUGIN_VERSION + ' · ' + (readUiConfig().voiceEnabled ? '语音已开启' : '语音默认关闭'))
   add('platform', '运行平台', process.platform === 'win32' ? 'ok' : 'fail',
     `${process.platform} ${process.arch} · Node ${process.versions.node}`
     + (process.platform === 'win32' ? '' : ' · screen-act 的 overlay 只支持 Windows'))
@@ -1649,6 +1632,15 @@ async function runSelfCheck(exec) {
   const sc = screenHostCtx?.get?.('sessionController')
   add('host-api', 'DSH Host 接口', sc && typeof sc.state === 'function' && screenHostCtx?.get?.('configEditor') ? 'ok' : 'warn',
     sc && typeof sc.state === 'function' ? 'sessionController / configEditor 可用' : 'sessionController 不可用：圆团状态、输入条和接入会话会受限。')
+
+  try {
+    const deps = checkRuntimeDeps()
+    if (deps.ok) add('deps', '圆团运行依赖', 'ok', deps.items.map((x) => x.name + ' ' + x.detail).join(' · '))
+    else {
+      const miss = deps.items.filter((x) => !x.ok)
+      add('deps', '圆团运行依赖', 'warn', '缺 ' + miss.map((x) => x.name).join('、') + ' → ' + miss.map((x) => x.fix).filter(Boolean).join('；'))
+    }
+  } catch (error) { add('deps', '圆团运行依赖', 'warn', '依赖检查失败：' + String(error?.message || error).slice(0, 160)) }
 
   if (!ownerSession) {
     add('session', '接入会话', 'warn', '尚未接入：在任意会话调用 screen_look 或 screen_hud 后会自动接入；也可在 设置 → 小助手设置 → 接入的会话 里选择。')
@@ -1671,7 +1663,7 @@ async function runSelfCheck(exec) {
     try { await ensureAutoOverlay(); st = overlayStatus() } catch { }
   }
   add('overlay', '桌面圆团 overlay', st.running ? 'ok' : 'fail',
-    st.running ? `运行中 · pid ${st.pid}` : '未运行：圆团、猫爪提示和看屏光都不可用。可以到 设置 → 小助手设置 打开“随 DSH 启动”。')
+    st.running ? `运行中 · pid ${st.pid}` : '未运行：圆团、猫爪提示和看屏光都不可用。' + (st.lastError ? `（上次启动失败：${String(st.lastError).slice(0, 160)}）` : '') + ' 下一步：设置 → 小助手设置 → 环境自检 点「一键部署」；仍不行就用下面的「导出诊断包」发给作者。')
 
   {
     const hc = readUiConfig()
@@ -1699,8 +1691,14 @@ async function runSelfCheck(exec) {
     }
   }
 
-  const ocr = await probeLocalOcr()
-  add('ocr', '本地 OCR (RapidOCR)', ocr.ok ? 'ok' : 'fail', ocr.detail)
+  let ocr = { ok: false, detail: '' }
+  const ocrBytes = await ocrModelBytes()
+  if (ocrBytes < 30000000) {
+    add('ocr', '本地 OCR (RapidOCR)', 'warn', 'OCR 模型尚未下载（当前 ' + (Math.round(ocrBytes / 104857.6) / 10) + 'MB / 约 30MB）。下一步：点「一键部署」，部署时会下载模型并显示进度。')
+  } else {
+    ocr = await probeLocalOcr()
+    add('ocr', '本地 OCR (RapidOCR)', ocr.ok ? 'ok' : 'fail', ocr.detail + (ocr.ok ? '' : ' · 下一步：重新点「一键部署」；还不行就导出诊断包发作者。'))
+  }
 
   const checkAgent = exec?.agent || (ownerAgent && ownerAgent.id === ownerSession ? ownerAgent : null)
   if (!checkAgent) {
@@ -1788,6 +1786,7 @@ async function patchScreenConfigFields(patch) {
   } catch { return false }
 }
 
+let setupProgress = null
 async function runSetup(exec) {
   const steps = []
   const add = (label, ok, detail) => { steps.push({ label, ok: !!ok, detail: detail || '' }) }
@@ -1809,9 +1808,17 @@ async function runSetup(exec) {
   add('桌面圆团 overlay', st.running,
     st.running ? `运行中 · pid ${st.pid}` : '没有启动成功；首次需要编译 C# overlay（Windows 自带 .NET Framework 4.x）。稍后再点一次，或看最后的自检信息。')
 
-  // 3) 预热本地 OCR（第一次会自动下载约 30MB 模型，之后本地跑、0 token）
-  const ocr = await probeLocalOcr()
-  add('本地 OCR（含首次模型）', ocr.ok, ocr.detail)
+  // 3) 部署阶段先预下载 OCR 模型（带进度），再预热本地 OCR
+  setupProgress = { text: '正在准备 OCR 模型（首次约 30MB）…', percent: 0, at: Date.now() }
+  try {
+    const w = await warmOcrModels({ onProgress: (p) => { setupProgress = { ...p, at: Date.now() } } })
+    setupProgress = { text: 'OCR 模型已就绪，正在预热…', percent: 100, at: Date.now() }
+    const ocr = await probeLocalOcr()
+    add('本地 OCR（模型）', ocr.ok, ocr.ok ? '模型已下载 ' + (Math.round(w.bytes / 104857.6) / 10) + 'MB · ' + ocr.detail : ocr.detail + ' · 模型已就绪但自检读图没过：重新点「一键部署」或导出诊断包发给作者。')
+  } catch (error) {
+    const msg = String(error?.message || error).slice(0, 240)
+    add('本地 OCR（模型）', false, 'OCR 模型下载失败：' + msg + ' · 检查网络后点「一键部署」重试；离线可设 RAPIDOCR_MODEL_DIR 指向含模型的目录。')
+  } finally { setupProgress = null }
 
   // 4) 最终自检：列出还要手动处理的可选项
   let check = null
@@ -1840,6 +1847,84 @@ async function runSetup(exec) {
   }
 }
 
+function diagDownloadsDir() {
+  try {
+    const out = execFileSync('powershell.exe', ['-NoProfile', '-Command', "(New-Object -ComObject Shell.Application).NameSpace('shell:Downloads').Self.Path"], { windowsHide: true, stdio: 'pipe', timeout: 5000 }).toString('utf8').trim()
+    if (out) return out
+  } catch { }
+  return join(homedir(), 'Downloads')
+}
+
+async function exportDiagnostics(opts = {}) {
+  let selfCheck = null
+  if (opts && opts.skipSelfCheck) selfCheck = { ok: true, summary: '（测试：跳过自检）', checks: [], text: '' }
+  else try { selfCheck = await runSelfCheck(null) } catch (error) { selfCheck = { ok: false, summary: '自检失败：' + String(error?.message || error), checks: [], text: '' } }
+  let deps = null
+  try { deps = checkRuntimeDeps() } catch { }
+  let displays = ''
+  try {
+    const ps = "Add-Type -AssemblyName System.Windows.Forms; Add-Type -TypeDefinition 'using System.Runtime.InteropServices; public class DpiD { [DllImport(\"user32.dll\")] public static extern bool SetProcessDPIAware(); }'; [void][DpiD]::SetProcessDPIAware(); [System.Windows.Forms.Screen]::AllScreens | ForEach-Object { $_.DeviceName + ' ' + $_.Bounds.Width + 'x' + $_.Bounds.Height + ' primary=' + $_.Primary }; 'dpi=' + (Get-ItemProperty 'HKCU:\\\\Control Panel\\\\Desktop\\\\WindowMetrics' -ErrorAction SilentlyContinue).AppliedDPI"
+    displays = execFileSync('powershell.exe', ['-NoProfile', '-Command', ps], { windowsHide: true, stdio: 'pipe', timeout: 8000 }).toString('utf8').trim()
+  } catch (error) { displays = '读取失败：' + String(error?.message || error).slice(0, 120) }
+  const overlay = overlayStatus()
+  const logPath = join(process.env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local'), 'screen-act', 'overlay', 'overlay.log')
+  let logText = ''
+  try { if (existsSync(logPath)) logText = readFileSync(logPath, 'utf8').slice(-40000) } catch { }
+  const info = {
+    generatedAt: new Date().toISOString(),
+    pluginVersion: PLUGIN_VERSION,
+    os: { platform: process.platform, arch: process.arch, release: release(), node: process.version },
+    displays,
+    overlay: { ...overlay, deps },
+    selfCheck: { summary: selfCheck?.summary || '', checks: selfCheck?.checks || [], text: selfCheck?.text || '', visionHelp: selfCheck?.visionHelp || null },
+    recentErrors: recentErrors.slice(-25),
+  }
+  const lines = [
+    'screen-act 诊断包',
+    '生成时间: ' + info.generatedAt,
+    '插件版本: ' + PLUGIN_VERSION,
+    '系统: ' + process.platform + ' ' + process.arch + ' / ' + release() + ' / Node ' + process.version,
+    '显示器: ' + displays,
+    'overlay: ' + (overlay.running ? '运行中 pid ' + overlay.pid : '未运行') + (overlay.lastError ? ' / 上次失败: ' + overlay.lastError : ''),
+    '运行时依赖: ' + (deps ? deps.items.map((x) => x.name + ' ' + x.detail).join(' ; ') : '读取失败'),
+    '',
+    '自检: ' + (selfCheck?.summary || ''),
+    ...((selfCheck?.checks || []).map((c) => ' - [' + c.status + '] ' + c.title + ': ' + c.detail)),
+    '',
+    '最近错误:',
+    ...(recentErrors.length ? recentErrors.slice(-25).map((e) => ' ' + e.at + ' ' + e.where + ': ' + e.message) : [' (无)']),
+    '',
+    '隐私: 本包不包含截图，也不包含 OCR 识别到的屏幕文字；只包含环境、版本、状态、自检结果与日志。',
+  ]
+  const files = [{ name: 'README.txt', data: lines.join('\n') }, { name: 'diagnostics.json', data: JSON.stringify(info, null, 2) }]
+  if (logText) files.push({ name: 'overlay.log', data: logText })
+  const zip = zipStore(files)
+  const pad = (n) => String(n).padStart(2, '0')
+  const t = new Date()
+  const stamp = '' + t.getFullYear() + pad(t.getMonth() + 1) + pad(t.getDate()) + '-' + pad(t.getHours()) + pad(t.getMinutes()) + pad(t.getSeconds())
+  const dir = join(diagDownloadsDir(), 'screen-act-diagnostics')
+  mkdirSync(dir, { recursive: true })
+  const out = join(dir, 'screen-act-diag-' + stamp + '.zip')
+  writeFileSync(out, zip)
+  return { ok: true, path: out, size: zip.length }
+}
+
+// ---- 安装后自动自检（每个版本一次）----
+function autoCheckMarkerPath() { return join(process.env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local'), 'screen-act', 'auto-check.json') }
+function scheduleAutoSelfCheck() {
+  const marker = autoCheckMarkerPath()
+  try { const m = JSON.parse(readFileSync(marker, 'utf8')); if (m && m.version === PLUGIN_VERSION) return } catch { }
+  const timer = setTimeout(async () => {
+    try {
+      const report = await runSelfCheck(null)
+      const warned = (report.checks || []).filter((c) => c.status !== 'ok').length
+      try { mkdirSync(dirname(marker), { recursive: true }); writeFileSync(marker, JSON.stringify({ version: PLUGIN_VERSION, at: new Date().toISOString(), ok: report.ok, summary: report.summary })) } catch { }
+      const actionable = (report.checks || []).filter((c) => c.status === 'fail' || (c.status === 'warn' && !/还不能判断|拿不到当前模型路由/.test(String(c.detail || ''))))
+      if (report.ok === false || actionable.length > 0) { try { sendOverlay('STATUS warn|自检有 ' + actionable.length + ' 项要注意 · 去设置里看下一步') } catch { } }
+    } catch (error) { noteError('autoSelfCheck', error) }
+  }, 3000)
+  if (timer && typeof timer.unref === 'function') timer.unref()
+}
 
 function sendJson(res, status, data) {
   res.statusCode = status
@@ -2655,7 +2740,7 @@ function readUiConfig() {
     reduceMotion: cfgValue(c?.reduceMotion, false) === true,
     fontSize: fontSize === 'large' ? 'large' : 'standard',
     resetPositionToken: String(cfgValue(c?.resetPositionToken, '') || ''),
-    voiceEnabled: cfgValue(c?.voiceEnabled, true) === true,
+    voiceEnabled: cfgValue(c?.voiceEnabled, false) === true,
     voiceAutoSpeak: cfgValue(c?.voiceAutoSpeak, true) === true,
     voiceMode: cfgValue(c?.voiceMode, 'button') === 'realtime' ? 'realtime' : 'button',
     voiceWake: cfgValue(c?.voiceWake, false) === true,
@@ -2680,16 +2765,49 @@ function applyOverlayConfig(force = false) {
   }
 }
 
+let overlayRestartTimer = null
+let overlayRestartAttempts = 0
+
+function scheduleOverlayRestart() {
+  try {
+    if (overlayRestartTimer) return
+    if (!readUiConfig().autoStart) return
+    if (overlayRestartAttempts >= 3) return
+    const delay = [1000, 5000, 30000][overlayRestartAttempts] || 30000
+    overlayRestartAttempts += 1
+    noteError('overlayRestart', 'overlay 退出，' + delay + 'ms 后第 ' + overlayRestartAttempts + ' 次自动重启')
+    overlayRestartTimer = setTimeout(async () => {
+      overlayRestartTimer = null
+      try {
+        if (overlayStatus().running) { overlayRestartAttempts = 0; return }
+        await ensureAutoOverlay()
+        if (overlayStatus().running) {
+          overlayRestartAttempts = 0
+          try { sendOverlay('STATUS ok|圆团已自动恢复') } catch { }
+        } else if (overlayRestartAttempts < 3) {
+          scheduleOverlayRestart()
+        } else {
+          const msg = 'overlay 连续 3 次自动重启仍失败：' + (overlayStatus().lastError || 'unknown')
+          noteError('overlayRestart', msg)
+          try { setOverlayLastError(msg) } catch { }
+        }
+      } catch (error) { noteError('overlayRestart', error) }
+    }, delay)
+    if (overlayRestartTimer && typeof overlayRestartTimer.unref === 'function') overlayRestartTimer.unref()
+  } catch (error) { noteError('scheduleOverlayRestart', error) }
+}
+
 async function ensureAutoOverlay() {
   try {
     if (!readUiConfig().autoStart) return
     if (overlayStatus().running) { applyOverlayConfig(); startAutoStatus(); return }
-    await startOverlay({ log: false, onEvent: (line) => handleOverlayEvent(line, null) })
+    await startOverlay({ log: false, onEvent: (line) => handleOverlayEvent(line, null), onExit: () => scheduleOverlayRestart() })
+    overlayRestartAttempts = 0
     lastOverlayConfigKey = ''
     startAutoStatus()
     applyOverlayConfig(true)
     scheduleChatPush(200)
-  } catch { /* 自动启动失败不阻塞 DSH */ }
+  } catch (error) { noteError('ensureAutoOverlay', error) /* 自动启动失败不阻塞 DSH */ }
 }
 
 export function apply(ctx, config) {
@@ -2836,6 +2954,8 @@ export function apply(ctx, config) {
       streamFollow.text = ''
       if (drawerPushTimer) { clearTimeout(drawerPushTimer); drawerPushTimer = null }
       if (chatPushTimer) { clearTimeout(chatPushTimer); chatPushTimer = null }
+      if (overlayRestartTimer) { clearTimeout(overlayRestartTimer); overlayRestartTimer = null }
+      overlayRestartAttempts = 0
       stopOwnerWatch()
       stopAutoStatus()
       stopVoiceSpeech()
@@ -2874,13 +2994,20 @@ export function apply(ctx, config) {
     syncOwnerFromConfig()
     sendJson(res, 200, await runSetup(null))
   })
+  mountScreenActRoute(ctx, '/screen-act/setup-progress', async (req, res) => {
+    sendJson(res, 200, { ok: true, progress: setupProgress })
+  })
+  mountScreenActRoute(ctx, '/screen-act/diagnostics', async (req, res) => {
+    try { sendJson(res, 200, await exportDiagnostics()) } catch (error) { noteError('exportDiagnostics', error); sendJson(res, 500, { ok: false, error: String(error?.message || error) }) }
+  })
   mountScreenActRoute(ctx, '/screen-act/hotkeys', async (req, res) => {
     sendJson(res, 200, { ok: true, reports: hotkeyReports })
   })
+  try { scheduleAutoSelfCheck() } catch { }
 }
 
 // 只给测试用：直接驱动 overlay 事件处理（真机由 Ctrl+Alt+Space 输入条发 SUBMIT）。
-export const __overlayTest = { handleOverlayEvent, submitOverlayText, stopFromOverlay, pollAutoStatus, onQuestionRequest, cuaAuthNotices, queueView: _queueView }
+export const __overlayTest = { handleOverlayEvent, submitOverlayText, stopFromOverlay, pollAutoStatus, onQuestionRequest, cuaAuthNotices, queueView: _queueView, zipStore, exportDiagnostics }
 
 const HUD = {
   name: 'screen_hud',

@@ -78,6 +78,7 @@ $list = @($sorted | Select-Object -First $MaxElements)
   ok = $true
   window = $win.Current.Name
   windowRect = @($wx, $wy, $ww, $wh)
+  hwnd = [int64]$win.Current.NativeWindowHandle
   elapsedMs = $sw.ElapsedMilliseconds
   total = $total
   truncated = ($total -gt $MaxElements)

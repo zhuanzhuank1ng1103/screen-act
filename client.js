@@ -23,7 +23,7 @@ window.__ModuleLoader__.load({
       fontSize: 'standard',
       resetPositionToken: '',
       ownerSessionId: '',
-      voiceEnabled: true,
+      voiceEnabled: false,
       voiceAutoSpeak: true,
       voiceMode: 'button',
       voiceWake: false,
@@ -111,6 +111,9 @@ window.__ModuleLoader__.load({
 .sa-check-btn:disabled{opacity:.55;cursor:default}
 .sa-check-btn-title{font-size:12.5px;font-weight:650;line-height:1.4;letter-spacing:.1px}
 .sa-check-btn-sub{font-size:10.5px;line-height:1.45;color:#7B6957}
+.sa-diag-row{margin-top:2px}
+.sa-diag-path{background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l1);border-radius:8px;padding:6px 8px}
+.sa-diag-code{font-size:11px;line-height:1.45;word-break:break-all;color:var(--dsw-alias-label-secondary);flex:1 1 260px}
 .sa-btn-primary:hover:not(:disabled){background:var(--dsw-alias-brand-primary);filter:brightness(1.06)}
 .sa-note{color:var(--dsw-alias-label-secondary);font-size:12px;margin:0}
 .sa-hint{padding-top:8px;margin-top:1px;border-top:1px dashed var(--dsw-alias-border-l1)}
@@ -219,7 +222,9 @@ window.__ModuleLoader__.load({
       const [error, setError] = React.useState('')
       const [sessions, setSessions] = React.useState({ loading: false, loaded: false, items: [], error: '' })
       const [check, setCheck] = React.useState({ loading: false, report: null, error: '' })
+      const [diag, setDiag] = React.useState({ loading: false, path: '', error: '' })
       const [setupUi, setSetupUi] = React.useState({ loading: false, text: '', error: '' })
+      const [setupProgress, setSetupProgress] = React.useState('')
       const [hotkeyInfo, setHotkeyInfo] = React.useState({ reports: {} })
       const value = { ...DEFAULTS, ...(snap.value || {}) }
       const writable = snap.status === 'ready' && snap.writable !== false
@@ -275,6 +280,16 @@ window.__ModuleLoader__.load({
         }
       }, [])
 
+      const runDiagnostics = React.useCallback(async () => {
+        setDiag({ loading: true, path: '', error: '' })
+        try {
+          const data = await fetchJson('/screen-act/diagnostics')
+          setDiag({ loading: false, path: String(data?.path || ''), error: data?.ok ? '' : String(data?.error || '导出失败') })
+        } catch (err) {
+          setDiag({ loading: false, path: '', error: String((err && err.message) || err) })
+        }
+      }, [])
+
       const runSetupUi = React.useCallback(async () => {
         setSetupUi({ loading: true, text: '', error: '' })
         try {
@@ -285,6 +300,22 @@ window.__ModuleLoader__.load({
           setSetupUi({ loading: false, text: '', error: String((err && err.message) || err) })
         }
       }, [])
+
+      React.useEffect(() => {
+        if (!setupUi.loading) { setSetupProgress(''); return }
+        let alive = true
+        setSetupProgress('正在准备部署…')
+        const tick = async () => {
+          try {
+            const data = await fetchJson('/screen-act/setup-progress')
+            const p = data && data.progress
+            if (alive && p && p.text) setSetupProgress(String(p.text) + (typeof p.percent === 'number' ? ' ' + p.percent + '%' : ''))
+          } catch { }
+        }
+        void tick()
+        const timer = setInterval(tick, 600)
+        return () => { alive = false; clearInterval(timer) }
+      }, [setupUi.loading])
 
       // v0.34：热键改动后等 overlay 注册完（~500ms）拉一次结果，在热键卡下提示占用/格式问题。
       React.useEffect(() => {
@@ -420,6 +451,7 @@ window.__ModuleLoader__.load({
             h('span', { className: 'sa-check-btn-sub' }, '平时排查 · 只读体检，不改设置'),
           ),
         ),
+        setupUi.loading ? h('p', { className: 'sa-desc', role: 'status' }, setupProgress || '正在部署…') : null,
         setupUi.error ? h('p', { className: 'sa-error', role: 'alert' }, '部署失败：' + setupUi.error) : null,
         setupUi.text ? h('pre', { className: 'sa-desc', style: { whiteSpace: 'pre-wrap', margin: '6px 0 2px' } }, setupUi.text) : null,
         check.error ? h('p', { className: 'sa-error', role: 'alert' }, '自检失败：' + check.error) : null,
@@ -447,6 +479,17 @@ window.__ModuleLoader__.load({
               },
             }, '复制修改提示'),
           ) : null,
+        ) : null,
+        h('div', { className: 'sa-inline sa-diag-row' },
+          h('button', { type: 'button', className: 'sa-btn', disabled: diag.loading, onClick: runDiagnostics, title: '把版本、系统、overlay 状态、依赖、自检结果与日志打成 zip（不含截图和 OCR 文字）' },
+            diag.loading ? '正在打包…' : '导出诊断包',
+          ),
+          h('span', { className: 'sa-desc' }, '出问题时把这个 zip 发给作者 —— 不含截图和 OCR 文字'),
+        ),
+        diag.error ? h('p', { className: 'sa-error', role: 'alert' }, '导出失败：' + diag.error) : null,
+        diag.path ? h('div', { className: 'sa-inline sa-diag-path' },
+          h('code', { className: 'sa-diag-code', title: diag.path }, diag.path),
+          h('button', { type: 'button', className: 'sa-btn', onClick: async (ev) => { try { await navigator.clipboard.writeText(diag.path); ev.currentTarget.textContent = '已复制'; setTimeout(() => { if (ev.currentTarget.isConnected) ev.currentTarget.textContent = '复制路径' }, 1200) } catch { } } }, '复制路径'),
         ) : null,
       )
 
@@ -928,7 +971,7 @@ window.__ModuleLoader__.load({
         h('div', null,
           h('p', { className: 'sa-footer' }, '单击圆团可以展开或收起悬浮会话框；悬浮会话框会显示当前会话的思考、工具调用、文字回答和后台任务。'),
           h('p', { className: 'sa-footer' }, '屏幕上的猫爪只是位置提示，不会代替你点击；真正的点击由电脑操控的蓝色指针完成。'),
-          h('p', { className: 'sa-footer sa-version' }, 'screen-act 0.55.5 · 设置立即保存并生效'),
+          h('p', { className: 'sa-footer sa-version' }, 'screen-act 0.59.0 · 设置立即保存并生效'),
         ),
       )
     }
