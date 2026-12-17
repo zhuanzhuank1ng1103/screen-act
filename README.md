@@ -14,6 +14,8 @@ screen-act 给 DeepSeek Harness（DSH）加上桌面感官：本地 OCR 读屏�
 
 命令行也可以：`dsh plugin --profile desktop add dsh-screen-act`
 
+> 语音还是**实验功能**（默认关闭）；要用到设置 → 语音里打开，首次会下载约 21.6MB 的语音组件。
+
 ## 怎么用：直接说就行
 
 - 「看看屏幕上现在有哪些字，找到『保存』」

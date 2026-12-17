@@ -184,6 +184,8 @@ screen-act 不只是用来提示的。**它负责看，官方 CUA 负责做**—
 - 依赖 Windows x64 与 DSH 桌面版；靠屏幕上的文字，字太小、被遮挡、DRM 黑屏都可能读不到
 - OCR 省的是 token，但「该点哪里」仍要靠模型判断——它不会替你思考，只是把画面喂得更省
 
+> 语音（实验）首次开启时会下载约 21.6MB 的语音组件到 `%LOCALAPPDATA%\screen-act\voice-kws`（可用 `SCREEN_ACT_VOICE_KWS_DIR` 指向离线目录）；npm 包里不再带 45MB 的语音唤醒栈。
+
 ## 给喜欢动手的人
 
 DSH 里可以用这些工具：

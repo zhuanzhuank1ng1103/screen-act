@@ -1,0 +1,3301 @@
+// screen-act v0.59.0 · docs split + source split
+/**
+ * screen-act · Host 插件
+ *
+ * 只做「识屏」：screen_look 把 CUA 窗口截图交给本地 RapidOCR，
+ * 返回每行文字和它中心点的截图像素坐标。点击/输入仍由官方 CUA 的
+ * cua_run_code 完成，本插件不截屏、不发送任何输入、不联网。
+ */
+import { look, lookDelta, lookTargets, lookMarks, cropImage, gridImage, elementsInShot, close, warmOcrModels, ocrModelBytes } from './lib/ocr.mjs'
+import { readElements } from './lib/uia.mjs'
+import { analyzeShotForBlank, captureGdiFallback } from './lib/gdi-capture.mjs'
+import { startOverlay, stopOverlay, sendOverlay, overlayStatus, shotToScreen, checkRuntimeDeps, setOverlayLastError } from './lib/overlay.mjs'
+import { zipStore } from './lib/diag-zip.mjs'
+import { recordVoice, playWav } from './lib/voice.mjs'
+import { startKeywordEngine } from './lib/voice/kws/engine.mjs'
+import { recordWithSilero } from './lib/voice/kws/vad-record.mjs'
+import { readFile, writeFile, unlink } from 'node:fs/promises'
+import { existsSync, readdirSync, readFileSync, mkdirSync, writeFileSync } from 'node:fs'
+import { basename, dirname, join } from 'node:path'
+import { homedir, release, tmpdir } from 'node:os'
+import { randomUUID } from 'node:crypto'
+import { execFileSync, spawn } from 'node:child_process'
+import z from '@deepseek-ai/schemastery'
+
+export const inject = ['tools']
+const PLUGIN_VERSION = (() => { try { return String(JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version || '') } catch { return '' } })()
+const recentErrors = []
+function noteError(where, error) { try { recentErrors.push({ at: new Date().toISOString(), where, message: String((error && error.message) || error).slice(0, 500) }); if (recentErrors.length > 25) recentErrors.shift() } catch { } }
+
+// DSH 原生 Config：这些字段都是 volatile（改了立即生效，不重载插件）。
+// 默认值就是 v0.18.3 的行为，不打开设置页时观感完全不变。
+export const Config = z.object({
+  autoStart: z.boolean().default(true).volatile(),
+  showCompanion: z.boolean().default(true).volatile(),
+  // 默认隐藏于截图/远程画面；需要远程操控时可在 设置→小助手设置 打开。
+  showInCapture: z.boolean().default(false).volatile(),
+  // auto = 跟随 DSH 的 ui-theme；light = 白色悬浮会话框；dark = 深色悬浮会话框。
+  drawerTheme: z.union(['auto', 'light', 'dark']).default('auto').volatile(),
+  // 悬浮会话框顶部显示的短名：默认「主会话」。2–6 个字；完整会话名在悬浮会话框标题悬停时可见。
+  drawerLabel: z.string().default('主会话').volatile(),
+  // 全局热键：留空（空字符串）= 关闭该热键。默认停止用当前空闲的 Ctrl+Alt+S。
+  hotkeysEnabled: z.boolean().default(true).volatile(),
+  hotkeyInput: z.string().default('Ctrl+Alt+Space').volatile(),
+  hotkeyVoice: z.string().default('Ctrl+Alt+V').volatile(),
+  hotkeyStop: z.string().default('Ctrl+Alt+S').volatile(),
+  autoStatus: z.boolean().default(true).volatile(),
+  // v0.34 行为开关（默认全开；可在 设置 → 小助手设置 → 界面与显示 里关掉）
+  fullscreenYield: z.boolean().default(true).volatile(),
+  topmostReassert: z.boolean().default(true).volatile(),
+  takeoverGuard: z.boolean().default(true).volatile(),
+  trayStatus: z.boolean().default(true).volatile(),
+  lookGlow: z.boolean().default(true).volatile(),
+  // v0.35 前端元素面板：默认保持现有画面
+  pawStyle: z.string().default('sakura').volatile(),
+  bubbleMaterial: z.string().default('cloud').volatile(),
+  bubbleOpacity: z.number().default(100).volatile(),
+  lookGlowTheme: z.string().default('classic').volatile(),
+  // v0.49 看屏光光效调节：厚度 slimming→超厚；速度；强度
+  lookGlowWidth: z.string().default('thick').volatile(),
+  lookGlowSpeed: z.string().default('calm').volatile(),
+  lookGlowStrength: z.string().default('standard').volatile(),
+  glow: z.union(['off', 'soft', 'strong']).default('soft').volatile(),
+  // 圆团配色：original = 初代绿（保留）。本体、各表情和光晕一起变色，眼睛/泪滴不变。
+  companionColor: z.union(['original', 'ocean', 'lavender', 'peach', 'amber', 'sakura', 'cloud', 'mint', 'butter', 'cocoa']).default('original').volatile(),
+  companionShape: z.union(['blob', 'star', 'cloud', 'cat', 'ghost', 'pig']).default('blob').volatile(),
+  // 小伙伴整体大小：0.7–1.4 倍（100% = 默认 96px），设置页滑块用。
+  companionScale: z.number().default(1).volatile(),
+  reduceMotion: z.boolean().default(false).volatile(),
+  fontSize: z.union(['standard', 'large']).default('standard').volatile(),
+  // 「重置位置」按钮用的一次性令牌：值变了 → host 给 overlay 发 RESET_POSITION
+  resetPositionToken: z.string().default('').volatile(),
+  // 桌面圆团/输入条/状态只跟随这一个会话。留空 = 尚未接入；首次调用 screen_look/screen_hud 会自动接入。
+  // 设置页的「接入的会话」下拉通过 DSH 原生 configForms 写这个字段。
+  ownerSessionId: z.string().default('').volatile(),
+  // 语音：默认不占麦克风；按 Ctrl+Alt+V 才开录。语音发起的这一轮回复会朗读（可关）。
+  voiceEnabled: z.boolean().default(false).volatile(),
+  voiceAutoSpeak: z.boolean().default(true).volatile(),
+  // button = 点悬浮会话框里的语音键；realtime = 本地流式 KWS 等唤醒词（默认“小助手”）
+  voiceMode: z.union(['button', 'realtime']).default('button').volatile(),
+  voiceWake: z.boolean().default(false).volatile(),
+  voiceInterruptKeyword: z.string().default('小助手').volatile(),
+})
+
+// apply() 时保存 host ctx：只有极少数「OCR 不可靠」的调用才会用它把截图作为图像块交给模型（DSH 原生识图）。
+let screenHostCtx = null
+let overlayRecentSteers = []
+let autoStateTimer = null
+let autoStateLastKey = ''
+let autoStateInFlight = false
+let screenConfig = null
+let lastOverlayConfigKey = ''
+let lastResetToken = ''
+let ownerSession = ''            // 唯一的接入会话（owner）；持久化在 Config.ownerSessionId
+let ownerAgent = null            // 最近一次以 owner 身份调用工具时的 Agent（只用于自检时看该 agent 的工具范围）
+let ownerClaimInFlight = null
+let ownerWatchTimer = null
+let ownerValidity = true
+let ownerTitle = ''
+let chatPushTimer = null
+let chatPushBusy = false
+let drawerPushTimer = null
+let lastDrawerJson = ''
+let lastDrawerBgSent = ''
+let transcript = { owner: '', items: [], seq: 0, loading: false, pending: [], loadedOnce: false, rev: 0 }
+let streamFollow = { owner: '', text: '', running: false, abort: null, gen: 0 }
+let drawerSessions = []
+let drawerSessionsAt = 0
+let permissionOptions = []
+let permissionCurrent = ''
+let permissionCatalogAt = 0
+let questionGate = null
+let approvalGate = null
+let cuaAuthNotices = new Map()
+let drawerQueue = []
+let drawerQueueKey = ''
+const chatAttachmentCache = new Map()
+const sentChatAssets = new Set()
+let chatSharpPromise = null
+
+import { TOOL_DESCRIPTION } from './lib/descriptions.mjs'
+
+const TOOL = {
+  name: 'screen_look',
+  description: TOOL_DESCRIPTION,
+  parameters: {
+    type: 'object',
+    properties: {
+      shot: {
+        type: 'string',
+        description: 'CUA 窗口截图的路径（cua_run_code 里 window.getScreenshot() 返回对象的 path）。',
+      },
+      key: {
+        type: 'string',
+        description: '可选（建议传）：同一窗口的稳定标识，比如 win.windowId。传入后与上次同 key 的画面做差分：没变一句话，变了只读变化区。',
+      },
+      full: {
+        type: 'boolean',
+        description: '可选：true 强制整屏重读，忽略该 key 的上次画面。',
+      },
+      query: {
+        type: 'string',
+        description: '可选：只返回包含这段文字的行（忽略大小写）。',
+      },
+      targets: {
+        type: 'array',
+        items: { type: 'string' },
+        maxItems: 24,
+        description: '可选（省 token 的定位模式）：要定位的文字列表，只返回它们的中心点坐标；未命中的给最接近候选。给了 targets 就不吐整屏文字，也不走差分。',
+      },
+      marks: {
+        type: 'boolean',
+        description: '可选：true 时把候选文字框编号画到截图上，返回标注图路径和编号清单；你 inspect 标注图后说「点 #7」，再按清单里 #7 的坐标点击。配合 targets 只标注目标文字。',
+      },
+      expect: {
+        type: 'array',
+        items: { type: 'string' },
+        maxItems: 24,
+        description: '可选（操作后确认）：这些文字现在应该出现在屏上。返回 ✔/✘ 和「出现了 / 在屏上 / 没出现」。配合 key 能区分「刚出现」和「本来就在」。',
+      },
+      expectGone: {
+        type: 'array',
+        items: { type: 'string' },
+        maxItems: 24,
+        description: '可选（操作后确认）：这些文字现在应该消失。返回 ✔/✘ 和「已消失 / 还在（没消失）」。',
+      },
+      crop: {
+        type: 'array',
+        items: { type: 'number' },
+        minItems: 4,
+        maxItems: 4,
+        description: '可选（看图模式）：[x, y, w, h]，把这块切出来存成 PNG 并返回路径，供你 inspect 看图标/图片/图表。不给就切整屏。',
+      },
+      zoom: {
+        type: 'number',
+        description: '可选：放大倍数（默认 crop 时 2，region 识别时可设 2–4 改善小字识别）。坐标会自动换算回原截图空间。',
+      },
+      grid: {
+        type: 'boolean',
+        description: '可选（取景）：true 时把截图切成带编号的格子（A1、B2…）并画在图上，返回标注图与每格矩形；你按图选定格子后，把该格矩形传给 crop 就能放大看清。',
+      },
+      cols: { type: 'number', description: '可选，grid 的列数（2–8，默认 4）。' },
+      rows: { type: 'number', description: '可选，grid 的行数（2–8，默认 3）。' },
+      elements: {
+        type: 'boolean',
+        description: '可选（控件模式）：true 时用系统 UIA 枚举窗口里的可交互控件（按钮/输入框/标签页/勾选框…），返回名字 + 矩形（已换算成截图像素）。需要同时给 window。',
+      },
+      window: {
+        type: 'string',
+        description: '可选：窗口标题的一部分（例如 "DeepSeek Harness"）。elements 模式用它定位窗口；CUA 截图空白时也用它找本地 GDI 兜底重截的目标（没给则用前台窗）。',
+      },
+      types: {
+        type: 'string',
+        description: '可选：elements 模式要枚举的控件类型，逗号分隔（默认 Button,CheckBox,ComboBox,TabItem,MenuItem,Hyperlink,Edit,ListItem）。',
+      },
+      region: {
+        type: 'array',
+        items: { type: 'number' },
+        minItems: 4,
+        maxItems: 4,
+        description: '可选：[x, y, width, height]（截图像素），只 OCR 这一块。返回坐标仍是整张截图坐标。不走差分。',
+      },
+      maxLines: {
+        type: 'number',
+        description: '可选：最多返回多少行（默认 200）。',
+      },
+      minConfidence: {
+        type: 'number',
+        description: '可选：丢弃置信度低于该值的行（默认 0.5）。',
+      },
+    },
+    required: ['shot'],
+    additionalProperties: false,
+  },
+  output: {
+    schema: {},
+    render: (_args, value) => {
+      const blocks = [{ type: 'text', text: String(value?.text ?? value) }]
+      if (value?.nativeVision?.used && value?.nativeVision?.image) {
+        blocks.push({ type: 'image', attachment: value.nativeVision.image })
+      }
+      return blocks
+    },
+  },
+  timeoutMs: 180_000,
+  isConcurrencySafe: () => false,
+  async execute(args, exec) {
+    const callerId = exec?.agent?.id ? String(exec.agent.id) : ''
+    if (callerId && !ownerSession) await claimOwnerIfNeeded(callerId)
+    if (callerId && ownerSession === callerId) ownerAgent = exec.agent
+    // v0.20.0 起：screen_look 期间亮看屏光；v0.33.1 起分色：本地 OCR=薄荷绿，原生看图=琥珀金。
+    // TTL 防止插件异常退出后边光留在屏幕上；普通 OCR 结束时立刻关，原生回退由 withLookGlow 续亮 5s。
+    const result = await withLookGlow(() => TOOL.executeRaw(args, exec))
+    if (callerId && ownerSession && callerId !== ownerSession && result && typeof result === 'object' && typeof result.text === 'string') {
+      result.text += '\n（screen-act 的圆团接入的是另一个会话；本次本地 OCR 仍然可用，没有改动接入关系。）'
+    }
+    return result
+  },
+  async executeRaw(args, exec) {
+    let shot = args?.shot
+    if (typeof shot !== 'string' || shot.trim() === '') throw new Error('screen_look: shot 必须是非空字符串（CUA 截图的 path）')
+    if (args?.maxLines !== undefined && (!Number.isFinite(args.maxLines) || args.maxLines < 1)) {
+      throw new Error('screen_look: maxLines 必须是正数')
+    }
+    const agentId = String(exec?.agent?.id ?? 'global')
+    const stateKey = typeof args?.key === 'string' && args.key.trim() !== ''
+      ? `${agentId}::${args.key.trim()}`
+      : undefined
+    if (args?.elements === true) {
+      const uia = await readElements({ window: args?.window, maxElements: args?.maxElements ?? 120, types: args?.types })
+      if (!uia.ok) {
+        return { mode: 'elements', ok: false, text: `UIA 没成功：${uia.error ?? '未知原因'}${Array.isArray(uia.windows) ? `\n当前窗口：${uia.windows.join(' / ')}` : ''}` }
+      }
+      const conv = await elementsInShot(shot, uia)
+      const want = Array.isArray(args?.targets) && args.targets.length > 0 ? args.targets : null
+      let list = conv.elements
+      if (want) {
+        const norm = (s) => String(s).toLowerCase().replace(/\s+/g, '')
+        list = list.filter((e) => want.some((t) => norm(e.name).includes(norm(t))))
+      }
+      const body = list.map((e) => `[${e.type}] ${e.name} (${e.x},${e.y},${e.w},${e.h})${e.enabled ? '' : ' 不可用'}`)
+      const head = `${conv.width}×${conv.height} · ${list.length}/${uia.total} 个控件 · UIA ${uia.elapsedMs}ms · 坐标为中心点=(x+w/2, y+h/2)/截图像素`
+      return {
+        mode: 'elements',
+        ok: true,
+        width: conv.width,
+        height: conv.height,
+        window: uia.window,
+        total: uia.total,
+        truncated: uia.truncated,
+        elements: list.map((e) => ({ ...e, cx: Math.round(e.x + e.w / 2), cy: Math.round(e.y + e.h / 2) })),
+        text: body.length > 0 ? `${head}\n${body.join('\n')}` : `${head}\n（没有匹配的控件）`,
+      }
+    }
+    if (args?.grid === true) {
+      const g = await gridImage(shot, { cols: args?.cols, rows: args?.rows })
+      const list = g.cells.map((c) => `${c.id} [${c.x}, ${c.y}, ${c.w}, ${c.h}]`).join('\n')
+      return {
+        mode: 'grid',
+        width: g.width,
+        height: g.height,
+        annotatedPath: g.path,
+        cells: g.cells,
+        text: `${g.width}×${g.height} · ${g.cols}×${g.rows} 网格 · 标注图：${g.path}\n` +
+          `把要看清的那一格矩形传给 crop（可加 zoom:3）：\n${list}`,
+      }
+    }
+    if (Array.isArray(args?.crop)) {
+      const c = await cropImage(shot, { region: Array.isArray(args?.crop) ? args.crop : undefined, zoom: args?.zoom })
+      return {
+        mode: 'crop',
+        width: c.sourceWidth,
+        height: c.sourceHeight,
+        imagePath: c.path,
+        cropWidth: c.width,
+        cropHeight: c.height,
+        zoom: c.zoom,
+        region: c.region,
+        text: `已切图：${c.width}×${c.height}（原图 ${c.sourceWidth}×${c.sourceHeight}，区域 [${c.region.join(', ')}]，放大 ${c.zoom}×）\n路径：${c.path}\n用 inspect 看这张图。`,
+      }
+    }
+    // v0.33：CUA 截图整张空白/透明 → 本地 GDI 重截一次再 OCR。
+    // 放在 elements/grid/crop 早退之后，只补“读屏文字”这条路；不会改变 CUA 截图本身。
+    let gdiFallback = null
+    try {
+      const blankProbe = await analyzeShotForBlank(shot)
+      if (blankProbe.blank) {
+        gdiFallback = await captureGdiFallback({ titleLike: typeof args?.window === 'string' ? args.window : '', shot })
+        if (gdiFallback?.used && gdiFallback.path) shot = gdiFallback.path
+      }
+    } catch (error) { gdiFallback = { used: false, error: String(error?.message ?? error).slice(0, 200) } }
+    const finalize = async (result) => {
+      if (!result || typeof result !== 'object') return result
+      let r = await finalizeScreenLookResult(result, { ...args, shot }, exec)
+      if (gdiFallback) {
+        const gf = { used: gdiFallback.used === true }
+        if (gdiFallback.method) gf.method = gdiFallback.method
+        if (gdiFallback.title) gf.title = String(gdiFallback.title)
+        if (Array.isArray(gdiFallback.windowRect)) gf.windowRect = gdiFallback.windowRect.map(Number)
+        if (gdiFallback.error) gf.error = String(gdiFallback.error)
+        r = { ...r, gdiFallback: gf }
+        if (gdiFallback.used) {
+          r.text += `\n↪ 这张 CUA 截图是空白的；已自动用本地 GDI 重截「${String(gdiFallback.title || '').slice(0, 60)}」再 OCR（方法：${gdiFallback.method}，窗口矩形 ${(gdiFallback.windowRect || []).join(',')}）。坐标基于这张 GDI 图；点之前确认它的坐标与 CUA 当前截图一致。`
+        } else {
+          r.text += `\n↪ CUA 截图是空白的，本地 GDI 兜底没成功：${String(gdiFallback.error || 'unknown')}。`
+        }
+      }
+      return r
+    }
+    if (args?.marks === true) {
+      return finalize(await lookMarks(shot, {
+        targets: Array.isArray(args?.targets) ? args.targets : undefined,
+        region: args?.region,
+        minConfidence: args?.minConfidence ?? 0.5,
+        signal: exec?.signal,
+      }))
+    }
+    if (Array.isArray(args?.targets) && args.targets.length > 0) {
+      return finalize(await lookTargets(shot, {
+        targets: args.targets,
+        region: args.region,
+        maxLines: args.maxLines ?? 200,
+        minConfidence: args.minConfidence ?? 0.5,
+        signal: exec?.signal,
+      }))
+    }
+    return finalize(await lookDelta(shot, {
+      stateKey,
+      full: args?.full === true,
+      region: args?.region,
+      zoom: args?.zoom,
+      query: args?.query,
+      expect: Array.isArray(args?.expect) ? args.expect : undefined,
+      expectGone: Array.isArray(args?.expectGone) ? args.expectGone : undefined,
+      maxLines: args?.maxLines ?? 200,
+      minConfidence: args?.minConfidence ?? 0.5,
+      signal: exec?.signal,
+    }))
+  },
+}
+
+const LOOK_GLOW_TTL_MS = 15000
+const NATIVE_GLOW_TTL_MS = 5000
+const READ_IMAGE_GLOW_TTL_MS = 2400
+async function withLookGlow(run) {
+  const lit = readUiConfig().lookGlow ? sendOverlay(`LOOK OCR ${LOOK_GLOW_TTL_MS}`) : false
+  let result
+  try { result = await run() }
+  catch (error) { if (lit) sendOverlay('LOOK OCR 0'); throw error }
+  if (lit) {
+    // v0.33.1 分色：本地 OCR=薄荷绿；OCR 不可靠 → 原生看图 = 琥珀金（续亮 5s，不立刻清）。
+    if (result && typeof result === 'object' && result.nativeVision?.used) {
+      sendOverlay(`LOOK NATIVE ${NATIVE_GLOW_TTL_MS}`)
+    } else {
+      sendOverlay('LOOK OCR 0')
+    }
+  }
+  return result
+}
+
+// ---------------------------------------------------------------------------
+// OCR 不可靠 → 自动回退到 DSH 原生识图（v0.12.0）
+//
+// 机制：screen_look 的 execute 拿到结果后若 reliability.autoFallback 为 true，
+// 就把同一张截图存成附件，并在返回的 ContentBlock[] 里多放一个 {type:'image'}。
+// 这就是 DSH 里“模型自己的眼睛”（和 read_image 返回的图像块是同一种东西），
+// 不需要插件再去请求一次 LLM，也没有第二套上下文。
+// ---------------------------------------------------------------------------
+
+function sniffImageMediaType(buf) {
+  if (buf.length >= 8 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return 'image/png'
+  if (buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'image/jpeg'
+  if (buf.length >= 12 && buf.toString('ascii', 0, 4) === 'RIFF' && buf.toString('ascii', 8, 12) === 'WEBP') return 'image/webp'
+  if (buf.length >= 6 && buf.toString('ascii', 0, 3) === 'GIF') return 'image/gif'
+  return null
+}
+
+function routeOf(exec) {
+  let cfg
+  try { cfg = exec?.agent?.session?.requestHeader?.()?.config } catch { /* ignore */ }
+  return {
+    provider: cfg?.provider ?? exec?.agent?.options?.provider,
+    model: cfg?.model ?? exec?.agent?.options?.model,
+  }
+}
+
+/** 当前会话的模型路由能不能收图？返回 { ok, provider, model, reason } */
+async function nativeVisionRoute(exec) {
+  try {
+    const llm = screenHostCtx?.get?.('llm')
+    if (!llm || typeof llm.resolveModelInfo !== 'function') return { ok: false, reason: '没有可用的 llm 服务' }
+    const { provider, model } = routeOf(exec)
+    if (!provider || !model) return { ok: false, reason: '拿不到当前模型路由的 provider / model' }
+    const info = await llm.resolveModelInfo(provider, model, exec?.signal)
+    const mods = Array.isArray(info?.inputModalities) ? info.inputModalities : []
+    if (mods.includes('image')) return { ok: true, provider, model }
+    return {
+      ok: false,
+      provider,
+      model,
+      reason: `当前模型路由 ${provider}/${model} 没有声明支持图片输入（inputModalities: ${mods.join(', ') || '未声明'}）`,
+    }
+  } catch (error) {
+    return { ok: false, reason: `解析当前模型路由失败：${String(error?.message ?? error).slice(0, 200)}` }
+  }
+}
+
+function nativeHowto(shot) {
+  return [
+    '可以这样继续：',
+    `  ① 切到能收图的模型（deepseek-v4.1-flash / 1017 / 1214）后，调用 read_image({file_path: ${JSON.stringify(shot)}}) 或 inspect(shot) 用原生视觉看原图；`,
+    `  ② 仍用本插件：screen_look({shot, grid: true}) 拿编号格子 → 把某一格的矩形传给 crop（可 zoom:3）放大看；`,
+    `  ③ screen_look({shot, elements: true, window: '窗口标题的一段'}) 试 UIA 控件名（图标按钮在 UIA 里常有名字和矩形）。`,
+  ].join('\n')
+}
+
+async function finalizeScreenLookResult(result, args, exec) {
+  if (!result || typeof result !== 'object') return result
+  const rel = result.reliability
+  if (!rel || rel.ok !== false) return result
+  const why = (Array.isArray(rel.reasons) && rel.reasons.length ? rel.reasons : ['OCR 结果不可靠']).join('；')
+
+  // query 没命中只是「名字不对」，不是 OCR 坏了，不自动回退（省得白花图片 token）。
+  if (!rel.autoFallback) {
+    return {
+      ...result,
+      text: `${result.text}\n（OCR 提示：${why}。这不是 OCR 读坏了，不需要调用原生识图；可以放宽 query 或换个关键词。）`,
+    }
+  }
+
+  if (result.nativeVision?.used) return result
+  const shot = args.shot
+  const head = `\n\n⚠ OCR 这次不可靠：${why}。`
+  const route = await nativeVisionRoute(exec)
+
+  if (!route.ok) {
+    return {
+      ...result,
+      nativeVision: { used: false, reason: route.reason },
+      text: `${result.text}${head}\n→ 自动回退到 DSH 原生识图没有成功：${route.reason}。\n${nativeHowto(shot)}`,
+    }
+  }
+
+  try {
+    const attachments = screenHostCtx?.get?.('attachments')
+    if (!attachments || typeof attachments.saveImage !== 'function') throw new Error('attachments 服务不可用')
+    const data = await readFile(shot)
+    const mediaType = sniffImageMediaType(data)
+    if (!mediaType) throw new Error('截图不是 PNG / JPEG / WebP / GIF 图片，没法作为图像块交给模型')
+    const ref = await attachments.saveImage({ data, mediaType, name: basename(shot) })
+    const image = { attachmentId: ref.attachmentId, mediaType: ref.mediaType, bytes: ref.bytes, width: ref.width, height: ref.height }
+    if (ref.name !== undefined) image.name = ref.name
+    if (ref.originalDimensions !== undefined) image.originalDimensions = ref.originalDimensions
+    return {
+      ...result,
+      engine: 'rapid+native-vision',
+      nativeVision: { used: true, image },
+      text: `${result.text}${head}\n→ 已自动改用 DSH 原生识图：这次结果里附上了原始截图的图像块，请直接看图；本次的识图方式 = RapidOCR（没读出来/读不好）→ 原生识图（补看）。\n` +
+        '  · 花费：整屏截图约 1.5–1.8k image token，比 OCR 慢；图已经附上了，不要对同一张图再 screen_look 一遍，也不要再 read_image 同一张。\n' +
+        '  · 坐标：原生识图只给「画面上有什么/文字内容」，一般不给精确像素坐标。要点击时——用读到的文字走 screen_look({targets}) / {marks} / {elements} 拿坐标；' +
+        '或 screen_look({shot, grid:true}) 拿格子 → crop [x,y,w,h], zoom:3 看清 → 用那一格的中心点作为近似落点（点前核对）。别把模型估的像素坐标直接当精确坐标。',
+    }
+  } catch (error) {
+    const reason = String(error?.message ?? error).slice(0, 300)
+    return {
+      ...result,
+      nativeVision: { used: false, reason },
+      text: `${result.text}${head}\n→ 自动回退到 DSH 原生识图失败：${reason}。OCR 的结果原样保留（可能不可靠，别当真）。\n${nativeHowto(shot)}`,
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 操作中的沟通入口（Ctrl+Alt+Space → 输入条 → sessionController.prompt）
+// overlay 在 stdout 回传：SUBMIT <base64-text>。事件回调不依赖原来的 exec.signal
+// （工具调用已结束时它可能已中止），只记住会话 id。
+// ---------------------------------------------------------------------------
+
+function shortSessionId(id) {
+  const s = String(id || '')
+  return s.length > 26 ? s.slice(0, 18) + '…' : s
+}
+
+function configuredOwner() {
+  try { return String(cfgValue(screenConfig?.ownerSessionId, '') || '').trim() } catch { return '' }
+}
+
+function syncOwnerFromConfig() {
+  const next = configuredOwner()
+  if (next === ownerSession) return
+  if (questionGate || approvalGate) _handBackOpenGates()
+  ownerSession = next
+  ownerTitle = ''
+  scheduleChatPush(0)
+  if (!next || ownerAgent?.id !== next) ownerAgent = null
+  ownerValidity = true
+  autoStateLastKey = ''
+  if (next) void pollAutoStatus()
+  else sendOverlay('BUSY 0|0')
+}
+
+/** owner 只认 Config.ownerSessionId。首次接入时写回配置；写不进去就只在本进程内生效。 */
+async function saveOwnerSession(id) {
+  const clean = String(id || '').trim()
+  const host = screenHostCtx
+  const entry = host?.fiber?.entry
+  const editor = host?.get?.('configEditor')
+  if (!entry || !editor || typeof editor.edit !== 'function') throw new Error('configEditor 不可用')
+  await editor.edit(entry, (current) => ({ ...current, ownerSessionId: clean }))
+  if (clean !== ownerSession && (questionGate || approvalGate)) _handBackOpenGates()
+  ownerSession = clean
+  ownerTitle = ''
+  if (!clean) ownerAgent = null
+  ownerValidity = true
+  autoStateLastKey = ''
+  if (clean) void pollAutoStatus()
+  else sendOverlay('BUSY 0|0')
+  scheduleChatPush(0)
+}
+
+/** 没有 owner 时，由第一次真正使用 screen_look / screen_hud 的会话自动接入。 */
+async function claimOwnerIfNeeded(sessionId) {
+  if (!sessionId) return false
+  if (ownerSession) return ownerSession === sessionId
+  if (ownerClaimInFlight) {
+    try { await ownerClaimInFlight } catch { /* 下面按 ownerSession 实际值判断 */ }
+    return ownerSession === sessionId
+  }
+  ownerClaimInFlight = (async () => {
+    try { await saveOwnerSession(sessionId) }
+    catch {
+      // 配置编辑不可用（例如无配置服务的 profile）也不能让整个插件失效：至少本进程内记住。
+      ownerSession = String(sessionId)
+      ownerValidity = true
+      autoStateLastKey = ''
+      if (ownerSession) void pollAutoStatus()
+      scheduleChatPush(0)
+    }
+  })().finally(() => { ownerClaimInFlight = null })
+  await ownerClaimInFlight
+  return ownerSession === sessionId
+}
+
+async function switchOwnerSession(sessionId) {
+  const id = String(sessionId || '').trim()
+  if (!id || id === ownerSession) return
+  try {
+    const list = await getVisibleSessions()
+    const hit = list.ok ? list.items.find((s) => s.sessionId === id) : null
+    if (!hit) return
+    await saveOwnerSession(id)
+    ownerTitle = hit.title || ''
+    ownerValidity = true
+    scheduleChatPush(0)
+    void refreshDrawerSessions()
+  } catch { }
+}
+
+async function createNewOwnerConversation() {
+  try {
+    const sc = screenHostCtx?.get?.('sessionController')
+    if (!sc || typeof sc.create !== 'function') return
+    let cwd = ''
+    try {
+      const list = await getVisibleSessions()
+      cwd = list.items.find((s) => s.sessionId === ownerSession)?.cwd || ''
+    } catch { }
+    const created = await sc.create(cwd ? { cwd } : {})
+    const sid = String(created?.sessionId || '')
+    if (!sid) return
+    await saveOwnerSession(sid)
+    ownerTitle = ''
+    ownerValidity = true
+    scheduleChatPush(0)
+    void refreshDrawerSessions()
+  } catch { }
+}
+
+function _sessionTitleOf(summary) {
+  const vals = summary?.projections?.values || {}
+  const candidates = [summary?.title, vals.title, vals.name, vals.displayTitle]
+  for (const c of candidates) if (typeof c === 'string' && c.trim()) return c.trim()
+  return ''
+}
+
+async function getVisibleSessions() {
+  const sc = screenHostCtx?.get?.('sessionController')
+  if (!sc || typeof sc.list !== 'function') return { ok: false, error: 'sessionController 不可用', items: [] }
+  const value = await sc.list({}, new AbortController().signal)
+  // DSH 已归档的会话不在侧栏里，也不该出现在“接入的会话”下拉中（sessionController.list 本身会返回它们）。
+  let archived = null
+  try {
+    const wr = screenHostCtx?.get?.('workspaceRegistry') || screenHostCtx?.workspaceRegistry
+    const ids = wr ? wr.archivedSessionIds : null
+    if (ids && typeof ids !== 'string') archived = new Set(Array.from(ids).map(String))
+  } catch { }
+  if (!archived) {
+    try {
+      const home = process.env.DSH_HOME
+      if (home) {
+        const j = JSON.parse(readFileSync(join(home, 'storages', 'workspace.json'), 'utf8'))
+        const ids = j?.global?.archivedSessionIds
+        if (Array.isArray(ids)) archived = new Set(ids.map(String))
+      }
+    } catch { }
+  }
+  const items = (Array.isArray(value?.items) ? value.items : [])
+    .filter((s) => s && s.sessionId && (!archived || !archived.has(String(s.sessionId))))
+    .map((s) => ({
+      sessionId: String(s.sessionId),
+      title: _sessionTitleOf(s),
+      running: s.running === true,
+      blank: s.blank === true,
+      updatedAt: Number(s.updatedAt) || 0,
+      cwd: typeof s.cwd === 'string' ? s.cwd : '',
+    }))
+    .sort((a, b) => b.updatedAt - a.updatedAt)
+  return { ok: true, items }
+}
+
+async function describeOwner() {
+  if (!ownerSession) return '尚未接入会话'
+  try {
+    const r = await getVisibleSessions()
+    const hit = r.ok ? r.items.find((s) => s.sessionId === ownerSession) : null
+    if (hit) { if (hit.title) ownerTitle = hit.title; return hit.title ? `「${hit.title}」` : shortSessionId(ownerSession) }
+  } catch { }
+  return shortSessionId(ownerSession)
+}
+
+/** 会话被删/换掉后自动解除，避免圆团/输入条一直对一个不存在的 id 说话。 */
+async function verifyOwnerStillExists() {
+  if (!ownerSession) return
+  const sc = screenHostCtx?.get?.('sessionController')
+  if (!sc || typeof sc.list !== 'function') return
+  try {
+    const value = await sc.list({}, new AbortController().signal)
+    const items = Array.isArray(value?.items) ? value.items : []
+    if (items.length === 0) return
+    const hit = items.find((s) => String(s.sessionId) === ownerSession)
+    if (hit) { ownerValidity = true; const t = _sessionTitleOf(hit); if (t) ownerTitle = t; return }
+    const was = ownerSession
+    try { await saveOwnerSession('') }
+    catch { ownerSession = ''; autoStateLastKey = ''; sendOverlay('BUSY 0|0') }
+    ownerValidity = false
+    sendOverlay('TOAST 原接入会话已不存在，已解除接入')
+    console.warn('[screen-act] owner session disappeared:', was)
+  } catch { /* list 暂时不可用就下一拍再查 */ }
+}
+
+function startOwnerWatch() {
+  if (ownerWatchTimer) { clearInterval(ownerWatchTimer); ownerWatchTimer = null }
+  ownerWatchTimer = setInterval(() => { void verifyOwnerStillExists() }, 15000)
+}
+
+function stopOwnerWatch() {
+  if (ownerWatchTimer) { clearInterval(ownerWatchTimer); ownerWatchTimer = null }
+}
+
+// ---------------------------------------------------------------------------
+// 悬浮会话框：把 owner 会话的最近文字消息推给 overlay（纯本地，不调用模型）
+// ---------------------------------------------------------------------------
+function scheduleChatPush(delay = 160) {
+  if (chatPushTimer) clearTimeout(chatPushTimer)
+  chatPushTimer = setTimeout(() => {
+    chatPushTimer = null
+    pushChatToOverlay()
+    ensureTranscriptLoaded()
+    void ensureStreamFollow()
+    if (Date.now() - drawerSessionsAt > 4000) { drawerSessionsAt = Date.now(); void refreshDrawerSessions() }
+  }, delay)
+}
+
+async function refreshDrawerSessions() {
+  try {
+    const r = await getVisibleSessions()
+    if (!r.ok) return
+    const next = r.items.slice(0, 16).map((s) => ({ sessionId: s.sessionId, title: s.title, running: s.running === true }))
+    if (JSON.stringify(next) !== JSON.stringify(drawerSessions)) {
+      drawerSessions = next
+      scheduleDrawerPush(0)
+    }
+  } catch { }
+}
+
+async function refreshPermissionCatalog() {
+  try {
+    const pp = screenHostCtx?.get?.('permissionPresets')
+    if (!pp || typeof pp.catalog !== 'function') return
+    const cat = await pp.catalog()
+    const labels = { 'read-only': '仅可查看', 'workspace-write': '工作区内修改', 'danger-full-access': '完全权限', auto: '自动审查', custom: '自定义' }
+    const hints = {
+      'read-only': '只读查看，不改文件', 'workspace-write': '可在当前工作区内修改',
+      'danger-full-access': '可直接执行更多操作，请谨慎使用', auto: '由模型自动审查操作', custom: '当前为自定义权限组合',
+    }
+    const options = (Array.isArray(cat?.options) ? cat.options : []).map((o) => {
+      const value = String(o?.value ?? '')
+      return { value, name: String(labels[value] || o?.name || value), description: String(o?.description || hints[value] || '') }
+    }).filter((o) => o.value)
+    const cur = permissionCurrent || String(cat?.defaultPreset || options[0]?.value || '')
+    if (JSON.stringify(options) !== JSON.stringify(permissionOptions) || cur !== permissionCurrent) {
+      permissionOptions = options
+      if (cur) permissionCurrent = cur
+      scheduleDrawerPush(0)
+    }
+  } catch { }
+}
+
+async function syncPermissionFromState() {
+  try {
+    const sp = screenHostCtx?.get?.('sessionProjections')
+    const sid = ownerSession
+    if (!sp || typeof sp.getProjections !== 'function' || !sid) return
+    let session = null
+    try {
+      const ss = screenHostCtx.get('sessions')
+      const list = typeof ss?.list === 'function' ? await ss.list() : null
+      if (Array.isArray(list)) session = list.find((s) => String(s?.id) === sid) || null
+    } catch { }
+    if (!session) {
+      try {
+        const ag = screenHostCtx.get('agents')
+        const list = typeof ag?.list === 'function' ? await ag.list() : null
+        if (Array.isArray(list)) {
+          const a = list.find((x) => String(x?.session?.id) === sid)
+          session = a?.session || null
+        }
+      } catch { }
+    }
+    if (!session) return
+    const snap = sp.getProjections(session, ['permissions'])
+    const pc = String(snap?.values?.permissions?.currentValue || '').trim()
+    if (pc && pc !== permissionCurrent) { permissionCurrent = pc; scheduleDrawerPush(0) }
+  } catch { }
+}
+
+async function setOwnerPermission(preset) {
+  try {
+    const pp = screenHostCtx?.get?.('permissionPresets')
+    const id = String(preset || '').trim()
+    if (!pp || typeof pp.setPreset !== 'function' || !ownerSession || !id) return
+    const result = await pp.setPreset({ sessionId: ownerSession, preset: id })
+    if (result && typeof result.currentValue === 'string' && result.currentValue) permissionCurrent = result.currentValue
+    scheduleDrawerPush(0)
+  } catch (error) {
+    try { sendOverlay('TOAST 切换权限失败：' + String(error?.message ?? error).replace(/\s+/g, ' ').slice(0, 60)) } catch { }
+  }
+}
+
+function ensureTranscriptLoaded() {
+  if (transcript.owner !== ownerSession) { void startTranscriptLoad(); return }
+  if (!transcript.loadedOnce && !transcript.loading) void startTranscriptLoad()
+}
+
+async function ensureStreamFollow() {
+  const sc = screenHostCtx?.get?.('sessionController')
+  const owner = ownerSession
+  if (!sc || typeof sc.follow !== 'function' || !owner) return
+  if (streamFollow.owner === owner && streamFollow.running) return
+  try { streamFollow.abort?.abort?.() } catch { }
+  const gen = ++streamFollow.gen
+  const abort = new AbortController()
+  streamFollow = { owner, text: '', running: true, abort, gen }
+  ;(async () => {
+    try {
+      for await (const frame of sc.follow({ address: { kind: 'session', sessionId: owner }, assistantStream: true, maxMessages: 1 }, abort.signal)) {
+        if (gen !== streamFollow.gen) break
+        if (frame?.type !== 'assistant-stream') continue
+        const f = frame.frame
+        if (!f) continue
+        if (f.type === 'start') {
+          streamFollow.text = ''
+        } else if (f.type === 'chunk') {
+          const c = f.chunk
+          if (c && c.type === 'text-delta' && typeof c.text === 'string') {
+            streamFollow.text += c.text
+            if (streamFollow.text.length > 8000) streamFollow.text = streamFollow.text.slice(-8000)
+            scheduleDrawerPush(45)
+          }
+        } else if (f.type === 'end') {
+          streamFollow.text = ''
+          scheduleDrawerPush(0)
+        }
+      }
+    } catch { }
+    finally { if (gen === streamFollow.gen) streamFollow.running = false }
+  })()
+}
+
+function _contentText(message) {
+  const c = message?.content
+  if (typeof c === 'string') return c.trim()
+  if (!Array.isArray(c)) return ''
+  return c.filter((b) => b && b.type === 'text').map((b) => String(b.text ?? '')).join('\n').trim()
+}
+
+// 消息里的图片块 / 文件块（剪贴板图片在 DSH 里同样落成带 attachment 的 image 块）。
+// 只传渲染需要的元数据；真正的图片稍后由 _loadAttachmentThumb 从 attachments 服务读取并缩略。
+function _collectMedia(message) {
+  const images = [], files = []
+  const c = message?.content
+  if (!Array.isArray(c)) return { images, files }
+  for (const b of c) {
+    if (!b || typeof b !== 'object') continue
+    if (b.type === 'image' && b.attachment && typeof b.attachment === 'object') {
+      const a = b.attachment
+      const id = String(a.attachmentId || '').trim()
+      if (!id) continue
+      images.push({
+        attachmentId: id,
+        mediaType: String(a.mediaType || 'image/png'),
+        width: Number(a.width) || 0,
+        height: Number(a.height) || 0,
+        bytes: Number(a.bytes) || 0,
+        name: String(a.name || ''),
+      })
+    } else if (b.type === 'file' && b.attachment && typeof b.attachment === 'object') {
+      const a = b.attachment
+      const id = String(a.attachmentId || '').trim()
+      if (!id) continue
+      files.push({ attachmentId: id, name: String(a.name || '附件'), bytes: Number(a.bytes) || 0 })
+    }
+  }
+  return { images: images.slice(0, 8), files: files.slice(0, 8) }
+}
+
+// ---------------------------------------------------------------------------
+// HTML 悬浮会话框的数据：把 owner 会话的事件级轨迹整理成 DSH-Orb 那种块。
+// kinds: user / assistant / thinking / tool (+ usage / args / result / timestamps)
+// ---------------------------------------------------------------------------
+function _clipText(v, n) {
+  const s = String(v ?? '')
+  return s.length > n ? s.slice(0, n) + '…' : s
+}
+
+function applyTranscriptEvent(items, ev) {
+  if (!ev || !Array.isArray(items)) return false
+  const type = String(ev.type || '')
+  const seq = Number(ev.seq) || 0
+  const time = Number(ev.time) || 0
+  if (type === 'permission/preset') {
+    const preset = String(ev.data?.preset ?? '').trim()
+    if (preset) permissionCurrent = preset
+    return false
+  }
+  if (type === 'user/message') {
+    const src = ev.data?.source
+    if (src && src.kind && src.kind !== 'user') return false
+    const text = _contentText(ev.data)
+    const media = _collectMedia(ev.data)
+    if (text || media.images.length || media.files.length) {
+      const item = { kind: 'user', text: _clipText(text, 6000), key: 'u' + seq, time }
+      if (media.images.length) item.images = media.images
+      if (media.files.length) item.files = media.files
+      items.push(item)
+      _queueImageThumbs(media.images)
+      return true
+    }
+    return false
+  }
+  if (type === 'assistant/message') {
+    const m = ev.data?.message
+    if (!m) return false
+    const media = _collectMedia(m)
+    const usage = ev.data?.usage
+    const usageObj = usage ? {
+      totalTokens: Number(usage.totalTokens) || 0, inputTokens: Number(usage.inputTokens) || 0,
+      outputTokens: Number(usage.outputTokens) || 0, cacheReadTokens: Number(usage.cacheReadTokens) || 0,
+    } : null
+    let lastTextItem = null
+    let changed = false
+    if (!Array.isArray(m.content)) {
+      const text = _contentText(m)
+      if (text) {
+        lastTextItem = { kind: 'assistant', text: _clipText(text, 6000), key: 'a' + seq + ':0', time }
+        items.push(lastTextItem); changed = true
+      }
+    } else {
+      for (let bi = 0; bi < m.content.length; bi++) {
+        const b = m.content[bi]
+        if (!b) continue
+        if (b.type === 'reasoning') {
+          const t = String(b.text ?? '').trim()
+          if (t) { items.push({ kind: 'thinking', text: _clipText(t, 6000), key: 'r' + seq + ':' + bi, time }); changed = true }
+        } else if (b.type === 'text') {
+          const t = String(b.text ?? '').trim()
+          if (t) {
+            lastTextItem = { kind: 'assistant', text: _clipText(t, 6000), key: 'a' + seq + ':' + bi, time }
+            items.push(lastTextItem)
+            changed = true
+          }
+        } else if (b.type === 'tool-call') {
+          let args = String(b.arguments ?? '').trim()
+          let summary = ''
+          try {
+            const a = JSON.parse(args || '{}')
+            summary = String(a.description || a.title || '').replace(/\s+/g, ' ').slice(0, 120)
+            args = JSON.stringify(a, null, 2)
+          } catch { }
+          const id = String(b.id || ('tc' + seq + '_' + bi))
+          items.push({
+            kind: 'tool', id, name: String(b.name || 'tool'), args: _clipText(args, 2400), summary,
+            result: undefined, key: 't' + id, time,
+          })
+          changed = true
+        }
+      }
+    }
+    if (media.images.length || media.files.length) {
+      if (lastTextItem) {
+        if (media.images.length) lastTextItem.images = media.images
+        if (media.files.length) lastTextItem.files = media.files
+      } else {
+        lastTextItem = { kind: 'assistant', text: '', key: 'a' + seq + ':media', time }
+        if (media.images.length) lastTextItem.images = media.images
+        if (media.files.length) lastTextItem.files = media.files
+        items.push(lastTextItem)
+      }
+      _queueImageThumbs(media.images)
+      changed = true
+    }
+    if (usageObj && lastTextItem) lastTextItem.usage = usageObj
+    return changed
+  }
+  if (type === 'tool/result') {
+    const tm = ev.data?.message
+    const id = String(tm?.toolCallId || tm?.source?.callId || ev.data?.callId || '')
+    if (!id) return false
+    let text = _contentText(tm)
+    if (!text) text = String(ev.data?.result ?? '')
+    const media = _collectMedia(tm)
+    for (let i = items.length - 1; i >= 0; i--) {
+      const it = items[i]
+      if (it.kind === 'tool' && it.id === id) {
+        it.result = _clipText(text.trim() || '（无输出）', 3000)
+        it.isError = Boolean(tm?.isError)
+        it.endTime = time
+        if (media.images.length) it.images = media.images
+        if (media.files.length) it.files = media.files
+        _queueImageThumbs(media.images)
+        return true
+      }
+    }
+  }
+  return false
+}
+
+function _queueImageThumbs(images) {
+  if (!Array.isArray(images)) return
+  for (const img of images) {
+    if (!img || !img.attachmentId) continue
+    const id = String(img.attachmentId)
+    const known = chatAttachmentCache.get(id)
+    if (known && (known.status === 'loading' || known.status === 'ready' || known.status === 'error')) continue
+    void _loadAttachmentThumb(img)
+  }
+}
+
+async function _loadAttachmentThumb(ref) {
+  const id = String(ref?.attachmentId || '')
+  if (!id) return
+  chatAttachmentCache.set(id, { status: 'loading' })
+  try {
+    const attachments = screenHostCtx?.get?.('attachments')
+    if (!attachments || typeof attachments.readImage !== 'function') throw new Error('attachments 不可用')
+    const stored = await attachments.readImage(ref)
+    const bytes = stored?.data
+    if (!bytes || !bytes.length) throw new Error('没有图片数据')
+    if (!chatSharpPromise) chatSharpPromise = import('sharp').then((m) => m.default || m)
+    const sharp = await chatSharpPromise
+    const png = await sharp(Buffer.from(bytes))
+      .rotate()
+      .resize({ width: 512, height: 512, fit: 'inside', withoutEnlargement: true })
+      .png({ compressionLevel: 9 })
+      .toBuffer()
+    chatAttachmentCache.set(id, { status: 'ready', src: 'data:image/png;base64,' + png.toString('base64') })
+  } catch (error) {
+    chatAttachmentCache.set(id, { status: 'error', error: _clipText(String(error?.message ?? error), 120) })
+  }
+  scheduleDrawerPush(0)
+}
+
+// 发给悬浮会话框前附上缩略图状态。图片本体走一次性的 CHATASSET（避免每次流式 push 都重发 base64）。
+function _publicDrawerItem(it) {
+  if (!Array.isArray(it.images) && !Array.isArray(it.files)) return it
+  const out = { ...it }
+  if (Array.isArray(it.images)) {
+    out.images = it.images.map((img) => {
+      const entry = chatAttachmentCache.get(img.attachmentId)
+      const view = { ...img, status: entry?.status || 'loading' }
+      if (entry?.status === 'error') view.error = entry.error || ''
+      if (entry?.status === 'ready' && entry.src && !sentChatAssets.has(img.attachmentId)) {
+        const arg = Buffer.from(img.attachmentId, 'utf8').toString('base64') + ' ' + Buffer.from(entry.src, 'utf8').toString('base64')
+        if (sendOverlay('CHATASSET ' + arg)) sentChatAssets.add(img.attachmentId)
+      }
+      return view
+    })
+  }
+  return out
+}
+
+async function startTranscriptLoad() {
+  const owner = ownerSession
+  const gen = (transcript.generation || 0) + 1
+  transcript = { owner, items: [], seq: 0, loading: true, pending: [], loadedOnce: false, generation: gen, rev: (Number(transcript.rev) || 0) + 1 }
+  permissionCurrent = ''
+  void refreshPermissionCatalog()
+  scheduleDrawerPush(0)
+  if (!owner) { transcript.loading = false; scheduleDrawerPush(0); return }
+  try {
+    const sc = screenHostCtx?.get?.('sessionController')
+    if (!sc || typeof sc.events !== 'function') throw new Error('sessionController.events 不可用')
+    const page = await sc.events({ address: { kind: 'session', sessionId: owner }, maxMessages: 80 }, new AbortController().signal)
+    if (gen !== transcript.generation) return
+    const items = []
+    let seq = 0
+    for (const rec of (page?.records || [])) {
+      const ev = rec?.type === 'event' ? rec.event : rec
+      if (!ev) continue
+      if (Number(ev.seq) > seq) seq = Number(ev.seq)
+      applyTranscriptEvent(items, ev)
+    }
+    const pending = transcript.pending.slice().sort((a, b) => (Number(a.seq) || 0) - (Number(b.seq) || 0))
+    for (const ev of pending) {
+      const s = Number(ev.seq) || 0
+      if (s > seq) { applyTranscriptEvent(items, ev); seq = Math.max(seq, s) }
+    }
+    transcript.items = items
+    transcript.rev = (Number(transcript.rev) || 0) + 1
+    transcript.seq = seq
+    transcript.loading = false
+    transcript.loadedOnce = true
+    void syncPermissionFromState()
+    scheduleDrawerPush(0)
+  } catch {
+    if (gen === transcript.generation) {
+      transcript.loading = false
+      transcript.loadedOnce = true
+      scheduleDrawerPush(0)
+    }
+  }
+}
+
+function scheduleDrawerPush(delay = 80) {
+  if (drawerPushTimer) clearTimeout(drawerPushTimer)
+  drawerPushTimer = setTimeout(() => { drawerPushTimer = null; pushDrawerState() }, delay)
+}
+
+let themeCache = { at: 0, value: '' }
+function readDshTheme() {
+  if (Date.now() - themeCache.at < 2000) return themeCache.value
+  let value = ''
+  try {
+    const home = process.env.DSH_HOME
+    if (home) {
+      const file = join(home, 'profiles', 'desktop', 'cordis.patch.yml')
+      if (existsSync(file)) {
+        const text = readFileSync(file, 'utf8')
+        const m = text.match(/- id: ui-theme[\s\S]{0,500}?preference:\s*['"]?(light|dark|system)/)
+        if (m) value = m[1]
+      }
+    }
+  } catch { }
+  themeCache = { at: Date.now(), value }
+  return value
+}
+
+function pushDrawerState() {
+  if (!overlayStatus().running) return
+  if (transcript.owner !== ownerSession) return
+  const drawerTheme = (() => { const t = readUiConfig().drawerTheme; return t === 'auto' ? readDshTheme() : t })()
+  const drawerBg = drawerTheme === 'dark' ? 'dark' : 'light'
+  if (drawerBg !== lastDrawerBgSent) { if (sendOverlay('DRAWERBG ' + drawerBg)) lastDrawerBgSent = drawerBg }
+  const payload = {
+    type: 'state',
+    viewProtocol: 2,
+    title: ownerTitle || '工作台',
+    drawerLabel: readUiConfig().drawerLabel,
+    busy: /^1\|/.test(autoStateLastKey || ''),
+    loading: Boolean(transcript.loading),
+    theme: drawerTheme,
+    ownerSessionId: ownerSession,
+    sessions: drawerSessions,
+    permission: { current: permissionCurrent, options: permissionOptions },
+    voiceState: lastVoiceUiState,
+    streaming: streamFollow.owner === ownerSession ? streamFollow.text : '',
+    backgrounds: [...backgroundTasks.values()].filter((t) => t.status === 'running' || (t.finishedAt && Date.now() - t.finishedAt < 120000))
+      .slice(-4).map((t) => ({ id: t.id, task: t.task, status: t.status })),
+    question: questionGate ? { id: questionGate.id, questions: questionGate.questions, error: questionGate.error || '' } : null,
+    approval: approvalGate ? approvalGate.view : null,
+    queue: drawerQueue,
+    authNotice: cuaAuthNotices.size ? [...cuaAuthNotices.values()][cuaAuthNotices.size - 1] : null,
+    itemsRev: Number(transcript.rev) || 0,
+    items: transcript.items.slice(-120).map(_publicDrawerItem),
+  }
+  try {
+    const json = JSON.stringify(payload)
+    if (json === lastDrawerJson) return
+    if (sendOverlay('CHATJSON ' + Buffer.from(json, 'utf8').toString('base64'))) lastDrawerJson = json
+  } catch { }
+}
+
+function _questionError(message, code) {
+  const error = new Error(message || code || '用户取消了回答')
+  error.name = 'UserQuestionError'
+  if (code) error.code = code
+  return error
+}
+
+function _sanitizeQuestionList(raw) {
+  const out = []
+  if (!Array.isArray(raw)) return out
+  for (let i = 0; i < raw.length && out.length < 8; i++) {
+    const q = raw[i]
+    if (!q || typeof q !== 'object') continue
+    const question = String(q.question ?? '').trim()
+    if (!question) continue
+    const options = []
+    if (Array.isArray(q.options)) {
+      for (const o of q.options.slice(0, 20)) {
+        const label = String(o?.label ?? '').trim()
+        if (!label) continue
+        const option = { label: _clipText(label, 160) }
+        if (typeof o?.description === 'string' && o.description.trim()) option.description = _clipText(o.description.trim(), 300)
+        options.push(option)
+      }
+    }
+    const item = { id: String(q.id ?? ('q' + i)), question: _clipText(question, 1200) }
+    if (typeof q.header === 'string' && q.header.trim()) item.header = _clipText(q.header.trim(), 80)
+    if (typeof q.detail === 'string' && q.detail.trim()) item.detail = _clipText(q.detail.trim(), 1200)
+    if (options.length) item.options = options
+    if (q.multiSelect === true) item.multiSelect = true
+    if (q.intent && typeof q.intent === 'object' && q.intent.kind) item.intentKind = String(q.intent.kind).slice(0, 30)
+    out.push(item)
+  }
+  return out
+}
+
+function _parseQuestionAnswers(payload, gate) {
+  if (!payload || !Array.isArray(payload.answers) || payload.answers.length !== gate.questions.length) return null
+  const byId = new Map()
+  for (const raw of payload.answers) {
+    if (!raw || typeof raw.id !== 'string' || byId.has(raw.id)) return null
+    const q = gate.questions.find((x) => x.id === raw.id)
+    if (!q) return null
+    const allowed = new Set((q.options || []).map((o) => o.label))
+    const selected = []
+    if (Array.isArray(raw.selected)) for (const s of raw.selected) if (typeof s === 'string' && allowed.has(s) && !selected.includes(s)) selected.push(s)
+    const custom = typeof raw.custom === 'string' ? raw.custom.trim().slice(0, 2000) : ''
+    if (custom && q.multiSelect !== true) selected.length = 0
+    if (!selected.length && !custom) return null
+    byId.set(q.id, { id: q.id, selected, ...(custom ? { custom } : {}) })
+  }
+  if (byId.size !== gate.questions.length) return null
+  return { answers: gate.questions.map((q) => byId.get(q.id)) }
+}
+
+function _detachGate(gate) {
+  if (gate?.signal && gate.onAbort) {
+    try { gate.signal.removeEventListener('abort', gate.onAbort) } catch { }
+  }
+}
+
+function buildCuaAuthNotice(rawQ) {
+  const intent = rawQ?.intent && typeof rawQ.intent === 'object' ? rawQ.intent : {}
+  const disp = intent.display && typeof intent.display === 'object' ? intent.display : {}
+  const pickZh = (v) => {
+    if (typeof v === 'string') return v.trim()
+    if (v && typeof v === 'object') {
+      for (const k of ['zh-CN', 'zh_CN', 'zh']) if (typeof v[k] === 'string' && v[k].trim()) return v[k].trim()
+    }
+    return ''
+  }
+  const isApp = rawQ?.id === 'cua-app-access'
+  const isSystem = rawQ?.id === 'cua-system-input'
+  const appName = String(intent?.subject?.name || '').trim()
+  let title = ''
+  if (isApp) title = appName ? `允许智能体自动操作「${appName}」吗？` : (pickZh(disp.question) || '允许智能体自动操作此应用吗？')
+  else if (isSystem) title = pickZh(disp.question) || '允许智能体直接控制你的键盘和鼠标吗？'
+  else title = pickZh(disp.question) || String(rawQ?.question || '').trim().slice(0, 120) || '有一项授权请求等你确认'
+  const detail = pickZh(disp.detail) || ''
+  return { kind: isApp ? 'app' : isSystem ? 'system' : 'approval', title: title.slice(0, 200), detail: detail.slice(0, 600), appName: appName.slice(0, 80), at: Date.now() }
+}
+
+/** 放行 DSH 原生授权卡，同时给小助手悬浮会话框挂一条只读的「等待授权」提醒（不参与回答）。 */
+function forwardCuaApproval(request, rawQ, next) {
+  let nid = ''
+  try {
+    nid = randomUUID()
+    cuaAuthNotices.set(nid, buildCuaAuthNotice(rawQ))
+    scheduleDrawerPush(0)
+    const n = cuaAuthNotices.get(nid)
+    if (n) {
+      const bub = n.kind === 'system' ? '需要授权：允许使用键盘鼠标吗？' : n.appName ? `需要授权：允许操作「${n.appName}」吗？` : '需要你授权一下'
+      sendOverlay('SAY thinking|think|' + bub)
+    }
+  } catch { }
+  const clear = () => { if (nid && cuaAuthNotices.delete(nid)) scheduleDrawerPush(0) }
+  let result
+  try { result = next() } catch (error) { clear(); throw error }
+  try {
+    if (result && typeof result.then === 'function') result.then(clear, clear)
+    else clear()
+    request?.signal?.addEventListener?.('abort', clear, { once: true })
+  } catch { /* 清理失败不影响授权流程 */ }
+  return result
+}
+
+function onQuestionRequest(request, next) {
+  if (typeof next !== 'function') return undefined
+  let questions = []
+  try { questions = _sanitizeQuestionList(request?.questions) } catch { questions = [] }
+  // CUA 的应用授权（cua-app-access）与系统键鼠授权（cua-system-input）是 DSH 原生审批卡：
+  // 不抽到小助手悬浮会话框（那样悬浮会话框没显示时 getApp 永远等不到授权），改为放行 + 只读提醒。
+  const rawApproval = Array.isArray(request?.questions)
+    ? request.questions.find((q) => q && (q.id === 'cua-app-access' || q.id === 'cua-system-input' || q.intent?.kind === 'approval'))
+    : null
+  if (rawApproval) return forwardCuaApproval(request, rawApproval, next)
+  if (questions.some((q) => q.intentKind === 'approval')) return next()
+  const agentId = String(request?.agent?.id || '')
+  const deferReason = !overlayStatus().running ? 'overlay-not-running' : !ownerSession ? 'no-owner' : agentId !== ownerSession ? 'agent-mismatch' : questionGate ? 'gate-busy' : !questions.length ? 'empty' : readUiConfig().showCompanion === false ? 'showCompanion-false' : ''
+  if (deferReason) return next()
+  const id = randomUUID()
+  return new Promise((resolve, reject) => {
+    const gate = { id, questions, resolve, reject, next, signal: request?.signal, onAbort: null, error: '' }
+    questionGate = gate
+    if (gate.signal?.aborted) {
+      questionGate = null
+      reject(_questionError('ask_user_question 已中止', 'ASK_ABORTED'))
+      return
+    }
+    gate.onAbort = () => {
+      if (questionGate !== gate) return
+      _detachGate(gate)
+      questionGate = null
+      scheduleDrawerPush(0)
+      reject(_questionError('ask_user_question 已中止', 'ASK_ABORTED'))
+    }
+    gate.signal?.addEventListener('abort', gate.onAbort, { once: true })
+    try { sendOverlay('DRAWER 1') } catch { }
+    scheduleDrawerPush(0)
+  })
+}
+
+function _handBackQuestionGate() {
+  const gate = questionGate
+  if (!gate) return
+  _detachGate(gate)
+  questionGate = null
+  scheduleDrawerPush(0)
+  try { Promise.resolve(gate.next()).then(gate.resolve, gate.reject) } catch (error) { gate.reject(error) }
+}
+
+function _approvalViewOf(request, id) {
+  let body = ''
+  const dr = request?.displayReason
+  if (typeof dr === 'string') body = dr.trim()
+  else if (dr && typeof dr === 'object') {
+    for (const key of ['zh-CN', 'zh_CN', 'zh', 'en']) {
+      if (typeof dr[key] === 'string' && dr[key].trim()) { body = dr[key].trim(); break }
+    }
+  }
+  if (!body && typeof request?.reason === 'string') body = request.reason.trim()
+  return {
+    id,
+    toolName: _clipText(String(request?.toolName || '工具').trim(), 80),
+    text: _clipText(body || '这个工具需要你的批准才能继续。', 1800),
+  }
+}
+
+function onApprovalRequest(request, next) {
+  if (typeof next !== 'function') return undefined
+  const agentId = String(request?.agent?.id || '')
+  if (!overlayStatus().running || !ownerSession || agentId !== ownerSession || approvalGate
+    || readUiConfig().showCompanion === false) return next()
+  if (request?.signal?.aborted) return Promise.resolve('cancelled')
+  const id = randomUUID()
+  return new Promise((resolve) => {
+    const gate = { id, resolve, next, signal: request?.signal, onAbort: null, view: _approvalViewOf(request, id) }
+    approvalGate = gate
+    gate.onAbort = () => {
+      if (approvalGate !== gate) return
+      _detachGate(gate)
+      approvalGate = null
+      scheduleDrawerPush(0)
+      resolve('cancelled')
+    }
+    gate.signal?.addEventListener('abort', gate.onAbort, { once: true })
+    try { sendOverlay('DRAWER 1') } catch { }
+    scheduleDrawerPush(0)
+  })
+}
+
+function _findFileAttachment(attachmentId) {
+  for (let i = transcript.items.length - 1; i >= 0; i--) {
+    const files = transcript.items[i]?.files
+    if (!Array.isArray(files)) continue
+    for (const file of files) if (file && file.attachmentId === attachmentId) return file
+  }
+  return null
+}
+
+async function _openChatAttachment(attachmentId) {
+  const file = _findFileAttachment(attachmentId)
+  if (!file) { try { sendOverlay('TOAST 找不到这个附件') } catch { } ; return }
+  let path = ''
+  try { path = String(screenHostCtx?.get?.('attachments')?.fileHostPath?.(file) || '') } catch { path = '' }
+  if (!path) { try { sendOverlay('TOAST 这个附件不能在本机打开') } catch { } ; return }
+  try {
+    const child = spawn('explorer.exe', [path], { detached: true, stdio: 'ignore', windowsHide: false })
+    child.on('error', () => { try { sendOverlay('TOAST 打开附件失败') } catch { } })
+    child.unref()
+  } catch { try { sendOverlay('TOAST 打开附件失败') } catch { } }
+}
+
+async function handleChatAction(action) {
+  if (!action || typeof action !== 'object') return
+  if (action.type === 'question-answer') {
+    const gate = questionGate
+    if (!gate || String(action.id) !== gate.id) return
+    const answers = _parseQuestionAnswers(action, gate)
+    if (!answers) {
+      gate.error = '请为每一题选择一个选项或填写回答。'
+      scheduleDrawerPush(0)
+      return
+    }
+    _detachGate(gate)
+    questionGate = null
+    scheduleDrawerPush(0)
+    gate.resolve(answers)
+    return
+  }
+  if (action.type === 'question-cancel') {
+    const gate = questionGate
+    if (!gate || String(action.id) !== gate.id) return
+    _detachGate(gate)
+    questionGate = null
+    scheduleDrawerPush(0)
+    gate.reject(_questionError('你已取消回答', 'ASK_CANCELLED'))
+    return
+  }
+  if (action.type === 'approval-answer') {
+    const gate = approvalGate
+    if (!gate || String(action.id) !== gate.id) return
+    const outcome = String(action.outcome || '')
+    if (outcome !== 'allowed-once' && outcome !== 'rejected' && outcome !== 'cancelled') return
+    _detachGate(gate)
+    approvalGate = null
+    scheduleDrawerPush(0)
+    gate.resolve(outcome)
+    return
+  }
+  if (action.type === 'queue-remove' || action.type === 'queue-steer') {
+    const itemId = String(action.id || '')
+    if (!itemId) return
+    const sc = screenHostCtx?.get?.('sessionController')
+    if (!sc || typeof sc.updateQueue !== 'function' || !ownerSession) { sendOverlay('TOAST 排队操作失败：sessionController 不可用'); return }
+    try {
+      await sc.updateQueue({ sessionId: ownerSession, itemId, action: { kind: action.type === 'queue-remove' ? 'remove' : 'steer' } })
+      sendOverlay('TOAST ' + (action.type === 'queue-remove' ? '已删除排队的消息' : '已置顶排队消息'))
+    } catch (e) {
+      sendOverlay('TOAST ' + (action.type === 'queue-remove' ? '删除失败：' : '置顶失败：') + String(e?.message ?? e).replace(/\s+/g, ' ').slice(0, 40))
+    }
+    autoStateLastKey = ''
+    setTimeout(() => { void pollAutoStatus() }, 200)
+    return
+  }
+  if (action.type === 'open-attachment') {
+    await _openChatAttachment(String(action.attachmentId || ''))
+  }
+}
+
+function _disposeOpenGates() {
+  if (questionGate) {
+    const gate = questionGate
+    _detachGate(gate)
+    questionGate = null
+    try { gate.reject(_questionError('小助手插件已停止', 'ASK_ABORTED')) } catch { }
+  }
+  if (approvalGate) {
+    const gate = approvalGate
+    _detachGate(gate)
+    approvalGate = null
+    try { gate.resolve('cancelled') } catch { }
+  }
+  scheduleDrawerPush(0)
+}
+
+function _handBackOpenGates() {
+  if (questionGate) _handBackQuestionGate()
+  if (approvalGate) {
+    const gate = approvalGate
+    _detachGate(gate)
+    approvalGate = null
+    scheduleDrawerPush(0)
+    try { Promise.resolve(gate.next()).then(gate.resolve, () => gate.resolve('cancelled')) } catch (error) { gate.resolve('cancelled') }
+  }
+}
+
+function pushChatToOverlay() {
+  if (!overlayStatus().running || chatPushBusy) return
+  chatPushBusy = true
+  try {
+    let live = null
+    if (ownerSession) {
+      try { live = screenHostCtx?.get?.('sessions')?.get?.(ownerSession) || null } catch { live = null }
+    }
+    let messages = []
+    if (live && typeof live.deriveMessages === 'function') {
+      try { messages = live.deriveMessages() || [] } catch { messages = [] }
+    }
+    const rows = []
+    const toolResults = new Map()
+    for (const m of messages) {
+      if (!m || m.role !== 'tool') continue
+      const id = String(m.toolCallId || m.source?.callId || '')
+      if (!id) continue
+      let t = _contentText(m).trim()
+      if (!t) t = '（无输出）'
+      if (t.length > 1200) t = t.slice(0, 1200) + '…'
+      toolResults.set(id, t)
+    }
+    for (let i = messages.length - 1; i >= 0 && rows.length < 30; i--) {
+      const m = messages[i]
+      if (!m || (m.role !== 'user' && m.role !== 'assistant')) continue
+      // 只显示真正由用户/助手说的话；跳过时间、工作目录、内存、技能目录等注入的上下文。
+      if (m.role === 'user' && m.source && m.source.kind && m.source.kind !== 'user') continue
+      const parts = []
+      if (m.role === 'user') {
+        const t = _contentText(m)
+        if (t) parts.push(['user', t])
+      } else if (Array.isArray(m.content)) {
+        for (const b of m.content) {
+          if (!b) continue
+          if (b.type === 'text') {
+            const t = String(b.text ?? '').trim()
+            if (t) parts.push(['assistant', t])
+          } else if (b.type === 'tool-call') {
+            let desc = ''
+            let args = String(b.arguments ?? '').trim()
+            try { const a = JSON.parse(args || '{}'); desc = String(a.description || a.title || '').replace(/\s+/g, ' ').slice(0, 80); args = JSON.stringify(a, null, 2) } catch { }
+            if (args.length > 1200) args = args.slice(0, 1200) + '…'
+            const id = String(b.id || '') || ('tool-' + i + '-' + parts.length)
+            const res = toolResults.get(id) || ''
+            const detail = args + (res ? '\n\n—— 结果 ——\n' + res : '\n\n（还没有结果）')
+            parts.push(['tool', '工具 · ' + String(b.name || 'tool') + (desc ? '  ' + desc : ''), detail, id])
+          }
+        }
+      } else {
+        const t = _contentText(m)
+        if (t) parts.push(['assistant', t])
+      }
+      for (let j = parts.length - 1; j >= 0 && rows.length < 30; j--) {
+        let [role, text, detail = '', key = ''] = parts[j]
+        if (text.length > 3000) text = text.slice(0, 3000) + '…'
+        rows.unshift([role, text, detail, key])
+      }
+    }
+    const b64 = (s) => Buffer.from(String(s), 'utf8').toString('base64')
+    sendOverlay('CHATBEGIN')
+    sendOverlay('CHATTITLE ' + b64(ownerTitle || (ownerSession ? shortSessionId(ownerSession) : '')))
+    for (const [role, text, detail, key] of rows) {
+      let line = 'CHATMSG ' + role + ' ' + b64(text)
+      if (role === 'tool') line += '|' + b64(detail || '') + '|' + b64(key || '')
+      sendOverlay(line)
+    }
+    sendOverlay('CHATEND')
+  } catch { /* 悬浮会话框数据失败不影响其它 overlay 功能 */ }
+  finally { chatPushBusy = false }
+}
+
+// ---------------------------------------------------------------------------
+// 双轨：前台 owner 会话照常对话；复杂的后台任务交给新建的普通 DSH 会话跑。
+// 这里只做「派活 / 查状态 / 取回结果 / 取消」，不改变 owner、不会把后台事件串进悬浮会话框。
+// ---------------------------------------------------------------------------
+function _backgroundView(t) {
+  return { id: t.id, sessionId: t.sessionId, status: t.status, task: t.task, lastText: t.lastText }
+}
+
+function _findBackground(idOrSession) {
+  const q = String(idOrSession || '').trim()
+  if (!q) return null
+  for (const rec of backgroundTasks.values()) {
+    if (rec.id === q || rec.sessionId === q) return rec
+  }
+  return null
+}
+
+async function startBackgroundTask(text) {
+  const sc = screenHostCtx?.get?.('sessionController')
+  if (!sc || typeof sc.create !== 'function' || typeof sc.prompt !== 'function') return { ok: false, text: 'sessionController 不可用' }
+  const taskText = String(text || '').trim()
+  if (!taskText) return { ok: false, text: '后台任务内容为空' }
+  if (!ownerSession) return { ok: false, text: '还没有接入会话' }
+  let cwd = ''
+  try { const r = await getVisibleSessions(); cwd = r.items.find((s) => s.sessionId === ownerSession)?.cwd || '' } catch { }
+  let created = null
+  try { created = await sc.create(cwd ? { cwd } : {}) } catch (error) {
+    return { ok: false, text: '新建后台会话失败：' + String(error?.message ?? error).slice(0, 160) }
+  }
+  const sid = String(created?.sessionId || '')
+  if (!sid) return { ok: false, text: '新建后台会话失败：没有返回 sessionId' }
+  const rec = {
+    id: 'bg-' + (++backgroundSeq), sessionId: sid, status: 'running',
+    task: taskText.slice(0, 200), lastText: '', startedAt: Date.now(), finishedAt: 0,
+  }
+  backgroundTasks.set(sid, rec)
+  scheduleDrawerPush(0)
+  try {
+    await sc.prompt({
+      requestId: randomUUID(), sessionId: sid, mode: 'queue',
+      content: [{ type: 'text', text: taskText }],
+      clientTimeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    }, new AbortController().signal)
+  } catch (error) {
+    rec.status = 'error'
+    rec.finishedAt = Date.now()
+    return { ok: false, text: '后台会话已建，但任务没有派出去：' + String(error?.message ?? error).slice(0, 160) }
+  }
+  return {
+    ok: true, backgroundId: rec.id, sessionId: sid,
+    text: `已交给后台会话 ${shortSessionId(sid)}（${rec.id}）执行。主会话不用等它，可以继续说别的；用 screen_act_background result 传 id 查看结果。`,
+  }
+}
+
+function handleBackgroundEvent(sid, event) {
+  const rec = backgroundTasks.get(sid)
+  if (!rec) return
+  const t = String(event?.type || '')
+  if (t === 'assistant/message') {
+    const tx = _contentText(event.data?.message)
+    if (tx) rec.lastText = tx.slice(0, 4000)
+    scheduleDrawerPush(0)
+  }
+  if (t === 'turn/end') {
+    const kind = String(event.data?.reason?.kind || '')
+    rec.status = kind === 'completed' ? 'done' : kind === 'aborted' ? 'cancelled' : kind === 'error' ? 'error' : kind || 'done'
+    rec.finishedAt = Date.now()
+    scheduleDrawerPush(0)
+    if (rec.status === 'done') { try { sendOverlay('TOAST 后台完成 · ' + rec.task.slice(0, 20)) } catch { } }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 环境自检（设置页按钮 + screen_act_check 工具 + HTTP 路由共用一份实现）
+// ---------------------------------------------------------------------------
+async function probeLocalOcr() {
+  const file = join(tmpdir(), `screen-act-selfcheck-${process.pid}-${Date.now()}.png`)
+  try {
+    const sharp = (await import('sharp')).default
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="900" height="220"><rect width="100%" height="100%" fill="#ffffff"/><text x="450" y="140" font-family="Arial" font-size="86" font-weight="700" text-anchor="middle" fill="#000000">SCREEN ACT 123</text></svg>'
+    await writeFile(file, await sharp(Buffer.from(svg)).png().toBuffer())
+    const started = Date.now()
+    const result = await look(file, {})
+    const lines = Array.isArray(result?.lines) ? result.lines : []
+    const content = String(result?.text || lines.map((l) => l?.text || '').join(' ')).toUpperCase().replace(/[^A-Z0-9]/g, '')
+    const ok = lines.length > 0 && (content.includes('SCREEN') || content.includes('ACT123'))
+    if (ok) return { ok: true, detail: `RapidOCR 跑通自检图：${lines.length} 行 / ${Date.now() - started}ms` }
+    return { ok: false, detail: `RapidOCR 能跑但没有读出自检图的字（${Date.now() - started}ms）` }
+  } catch (error) {
+    return { ok: false, detail: `本地 OCR 不可用：${String(error?.message || error).slice(0, 220)}` }
+  } finally {
+    try { await unlink(file) } catch { }
+  }
+}
+
+function hasTool(name, scope) {
+  try {
+    const tools = screenHostCtx?.tools
+    if (!tools) return false
+    if (typeof tools.get === 'function' && tools.get(name, scope)) return true
+    if (typeof tools.getAll === 'function') return tools.getAll().some((t) => t && t.name === name)
+  } catch { }
+  return false
+}
+
+function currentRouteForCheck(exec) {
+  try {
+    if (ownerSession) {
+      const live = screenHostCtx?.get?.('sessions')?.get?.(ownerSession)
+      const cfg = live?.requestHeader?.()?.config
+      if (cfg?.provider && cfg?.model) return { provider: cfg.provider, model: cfg.model, fromOwner: true }
+    }
+  } catch { }
+  return routeOf(exec)
+}
+
+function speechPhaseReady(p) {
+  const phase = p?.preparation?.phase || p?.availability?.phase || ''
+  return phase === 'ready' || phase === 'standby'
+}
+
+async function runSelfCheck(exec) {
+  const checks = []
+  const add = (id, title, status, detail) => { checks.push({ id, title, status, detail }) }
+
+  add('plugin', 'screen-act 版本', 'ok', 'v' + PLUGIN_VERSION + ' · ' + (readUiConfig().voiceEnabled ? '语音已开启' : '语音默认关闭'))
+  add('platform', '运行平台', process.platform === 'win32' ? 'ok' : 'fail',
+    `${process.platform} ${process.arch} · Node ${process.versions.node}`
+    + (process.platform === 'win32' ? '' : ' · screen-act 的 overlay 只支持 Windows'))
+
+  let dshVersion = ''
+  try {
+    dshVersion = String(process.env.DSH_CLIENT_VERSION || '')
+    if (!dshVersion) {
+      const dir = process.env.DSH_INSTALL_DIR || ''
+      if (dir) dshVersion = String(JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')).version || '')
+    }
+  } catch { }
+  if (dshVersion) add('runtime', 'DSH 运行时', 'ok', `DSH ${dshVersion}`)
+  else add('runtime', 'DSH 运行时', 'warn', '读不到 DSH 版本号，但所需 Host 服务在本次检查中可用（不影响使用）。')
+
+  const sc = screenHostCtx?.get?.('sessionController')
+  add('host-api', 'DSH Host 接口', sc && typeof sc.state === 'function' && screenHostCtx?.get?.('configEditor') ? 'ok' : 'warn',
+    sc && typeof sc.state === 'function' ? 'sessionController / configEditor 可用' : 'sessionController 不可用：圆团状态、输入条和接入会话会受限。')
+
+  try {
+    const deps = checkRuntimeDeps()
+    if (deps.ok) add('deps', '圆团运行依赖', 'ok', deps.items.map((x) => x.name + ' ' + x.detail).join(' · '))
+    else {
+      const miss = deps.items.filter((x) => !x.ok)
+      add('deps', '圆团运行依赖', 'warn', '缺 ' + miss.map((x) => x.name).join('、') + ' → ' + miss.map((x) => x.fix).filter(Boolean).join('；'))
+    }
+  } catch (error) { add('deps', '圆团运行依赖', 'warn', '依赖检查失败：' + String(error?.message || error).slice(0, 160)) }
+
+  if (!ownerSession) {
+    add('session', '接入会话', 'warn', '尚未接入：在任意会话调用 screen_look 或 screen_hud 后会自动接入；也可在 设置 → 小助手设置 → 接入的会话 里选择。')
+  } else {
+    let title = ''
+    let found = false
+    try {
+      const list = await getVisibleSessions()
+      const hit = list.ok ? list.items.find((s) => s.sessionId === ownerSession) : null
+      found = !!hit
+      title = hit?.title || ''
+    } catch { }
+    add('session', '接入会话', ownerValidity === false || !found ? 'warn' : 'ok',
+      found ? `「${title || shortSessionId(ownerSession)}」 · ${shortSessionId(ownerSession)}`
+        : '接入的会话已不在会话列表里。稍后会自动解除，或到 设置 → 小助手设置 → 接入的会话 重新选择。')
+  }
+
+  let st = overlayStatus()
+  if (!st.running && readUiConfig().autoStart) {
+    try { await ensureAutoOverlay(); st = overlayStatus() } catch { }
+  }
+  add('overlay', '桌面圆团 overlay', st.running ? 'ok' : 'fail',
+    st.running ? `运行中 · pid ${st.pid}` : '未运行：圆团、猫爪提示和看屏光都不可用。' + (st.lastError ? `（上次启动失败：${String(st.lastError).slice(0, 160)}）` : '') + ' 下一步：设置 → 小助手设置 → 环境自检 点「一键部署」；仍不行就用下面的「导出诊断包」发给作者。')
+
+  {
+    const hc = readUiConfig()
+    if (!hc.hotkeysEnabled) {
+      add('hotkeys', '全局热键', 'ok', '总开关关闭（不影响悬浮会话框和圆团上的按钮）。')
+    } else {
+      const specs = { input: hc.hotkeyInput, voice: hc.hotkeyVoice, stop: hc.hotkeyStop }
+      const names = { input: '打开对话', voice: '开始听写', stop: '全部停止' }
+      const active = ['input', 'voice', 'stop'].filter((k) => specs[k] && specs[k] !== 'off')
+      if (active.length === 0) {
+        add('hotkeys', '全局热键', 'ok', '三个热键都留空（等于关闭）。')
+      } else {
+        const problems = []
+        for (const key of active) {
+          const r = hotkeyReports[key]
+          if (!r || r.spec !== specs[key]) problems.push(`${names[key]} ${specs[key]} 尚无注册结果（可在设置里改一下热键，或重载插件）`)
+          else if (r.status === 'fail') problems.push(r.code === 1409
+            ? `${names[key]} ${specs[key]} 被其他程序占用 → 换一个组合键，或关闭占用它的程序`
+            : `${names[key]} ${specs[key]} 注册失败（Win32 ${r.code || '未知'}）→ 换一个组合键试试`)
+          else if (r.status === 'bad') problems.push(`${names[key]} ${specs[key]} 格式不对 → 用 Ctrl+Alt+Space 这样的组合`)
+        }
+        add('hotkeys', '全局热键', problems.length ? 'warn' : 'ok',
+          problems.length ? problems.join('；') : active.map((k) => `${names[k]} ${specs[k]}`).join('；') + ' · 全部注册成功')
+      }
+    }
+  }
+
+  let ocr = { ok: false, detail: '' }
+  const ocrBytes = await ocrModelBytes()
+  if (ocrBytes < 30000000) {
+    add('ocr', '本地 OCR (RapidOCR)', 'warn', 'OCR 模型尚未下载（当前 ' + (Math.round(ocrBytes / 104857.6) / 10) + 'MB / 约 30MB）。下一步：点「一键部署」，部署时会下载模型并显示进度。')
+  } else {
+    ocr = await probeLocalOcr()
+    add('ocr', '本地 OCR (RapidOCR)', ocr.ok ? 'ok' : 'fail', ocr.detail + (ocr.ok ? '' : ' · 下一步：重新点「一键部署」；还不行就导出诊断包发作者。'))
+  }
+
+  const checkAgent = exec?.agent || (ownerAgent && ownerAgent.id === ownerSession ? ownerAgent : null)
+  if (!checkAgent) {
+    add('cua', '官方电脑操控 (CUA)', 'warn',
+      '还不能判断 cua_run_code 的工具范围（接入会话最近没调用过 screen-act 工具）。在对话里调用一次 screen_act_check 或在接入会话里用一次 screen_look 后再检查。')
+  } else {
+    const cua = hasTool('cua_run_code', checkAgent)
+    add('cua', '官方电脑操控 (CUA)', cua ? 'ok' : 'warn',
+      cua ? 'cua_run_code 工具可用' : '没有找到 cua_run_code：screen_look 的本地 OCR 仍可用，但拿截图/点击需要官方 CUA。请在 DSH 里启用自动电脑操作。')
+  }
+
+  try {
+    const stt = screenHostCtx?.get?.('speechToText')
+    const tts = screenHostCtx?.get?.('textToSpeech')
+    const sttSnap = stt && typeof stt.snapshot === 'function' ? stt.snapshot() : null
+    const ttsSnap = tts && typeof tts.snapshot === 'function' ? tts.snapshot() : null
+    const phaseOf = (p) => p?.preparation?.phase || p?.availability?.phase || 'unknown'
+    const lineOf = (snap) => (snap?.providers || []).map((p) => {
+      const prep = p.preparation
+      const pct = prep?.phase === 'downloading' && prep.totalBytes > 0 ? ` ${Math.round(prep.completedBytes / prep.totalBytes * 100)}%` : ''
+      return `${p.name} ${phaseOf(p)}${pct}`
+    }).join(' / ')
+    const sttLine = stt ? (lineOf(sttSnap) || '无识别器') : '未启用'
+    const ttsLine = tts ? (lineOf(ttsSnap) || '无朗读器') : '未启用'
+    const sttReady = Boolean((sttSnap?.providers || []).some((p) => speechPhaseReady(p)))
+    const ttsReady = Boolean((ttsSnap?.providers || []).some((p) => speechPhaseReady(p)))
+    add('voice', '语音服务', sttReady && ttsReady ? 'ok' : 'warn',
+      `语音输入：${sttLine}；语音朗读：${ttsLine}${sttReady && ttsReady ? '' : '（在 设置 → 插件 → 语音输入/语音朗读 里准备）'}`)
+  } catch (error) {
+    add('voice', '语音服务', 'warn', `读不到语音服务：${String(error?.message || error).slice(0, 160)}`)
+  }
+
+  const route = currentRouteForCheck(exec)
+  let visionHelp = null
+  if (!route?.provider || !route?.model) {
+    add('vision', '模型看图能力', 'warn', '拿不到当前模型路由；发一轮对话后再检查，或直接在对话里让模型调用 screen_act_check。')
+  } else {
+    try {
+      const llm = screenHostCtx?.get?.('llm')
+      const info = await llm.resolveModelInfo(route.provider, route.model)
+      const mods = Array.isArray(info?.inputModalities) ? info.inputModalities : []
+      const label = `${route.provider}/${route.model}`
+      if (mods.includes('image')) {
+        add('vision', '模型看图能力', 'ok', `${label} 声明支持图片输入（${mods.join(', ')}）`)
+      } else {
+        add('vision', '模型看图能力', 'warn',
+          `${label} 没有声明图片输入（${mods.join(', ') || '未声明'}）：DSH 会把图剥掉，原生看图 / OCR 拿不准时的补看用不了；本地 OCR 仍可用。修法：设置 → 模型 → 展开该模型 → Input types 勾上 Image（保留 Text）→ Apply。`)
+        visionHelp = {
+          title: '当前模型没有声明支持图片输入',
+          route: label,
+          steps: [
+            '打开 DSH 的 设置 → 模型，找到当前在用的模型（点该行 / Model options 展开）。',
+            '在「Input types（输入类型）」勾上 Image（Text 保留别取消）→ Apply 保存。DeepSeek 路由存的是 inputModalities；pi-ai 路由存的是 input: [text, image]。',
+            '回到这里点「重新检查」或说「检查一下 screen-act」。模型收回图后原生看图可用；本地 OCR 不受影响。',
+            '如果这个模型/网关本身不支持图片：在模型选择里换一个声明支持图片输入的模型。',
+          ],
+          copyText: `模型 ${label} 没有声明图片输入（inputModalities: ${mods.join(', ') || '未声明'}）。修法：DSH 设置 → 模型 → 展开该模型 → Input types 勾上 Image（保留 Text）→ Apply。DeepSeek 路由写 inputModalities，pi-ai 路由写 input: [text, image]；也可以换成声明支持图片的模型。本地 OCR 仍可用。`,
+        }
+      }
+    } catch (error) {
+      add('vision', '模型看图能力', 'warn', `读取模型能力失败：${String(error?.message || error).slice(0, 160)}`)
+    }
+  }
+
+  const failed = checks.filter((c) => c.status === 'fail').length
+  const warned = checks.filter((c) => c.status === 'warn').length
+  const summary = failed ? `有 ${failed} 项不可用，${warned} 项注意 — 见下方。`
+    : warned ? `基本可用，有 ${warned} 项注意 — 见下方。` : '全部通过，可以正常使用。'
+  const icon = { ok: '✔', warn: '⚠', fail: '✘' }
+  const text = `screen-act 环境自检：${summary}\n` + checks.map((c) => `${icon[c.status] || '·'} ${c.title}：${c.detail}`).join('\n')
+  return { ok: failed === 0, summary, checks, text, ownerSessionId: ownerSession, currentRoute: route?.provider && route?.model ? `${route.provider}/${route.model}` : '', visionHelp }
+}
+
+// ---------------------------------------------------------------------------
+// 一键部署（v0.51）：把第一次使用前能自动准备的东西一次准备好。
+// ---------------------------------------------------------------------------
+async function patchScreenConfigFields(patch) {
+  try {
+    const host = screenHostCtx
+    const entry = host?.fiber?.entry
+    const editor = host?.get?.('configEditor')
+    if (!entry || !editor || typeof editor.edit !== 'function') return false
+    await editor.edit(entry, (current) => ({ ...current, ...patch }))
+    return true
+  } catch { return false }
+}
+
+let setupProgress = null
+async function runSetup(exec) {
+  const steps = []
+  const add = (label, ok, detail) => { steps.push({ label, ok: !!ok, detail: detail || '' }) }
+
+  // 1) 接入当前会话
+  const callerId = exec?.agent?.id ? String(exec.agent.id) : ''
+  try { if (callerId && !ownerSession) await claimOwnerIfNeeded(callerId) } catch { }
+  add('接入当前会话', !!ownerSession,
+    ownerSession ? `小助手跟随会话 ${shortSessionId(ownerSession)}` : '尚未接入：新会话里第一次用 screen_look / screen_hud 会自动接入，也可以在设置里选')
+
+  // 2) 圆团 overlay：必要时先打开「随 DSH 启动」，再启动并等它就绪
+  let st = overlayStatus()
+  if (!st.running) {
+    try { if (screenConfig && screenConfig.autoStart === false) await patchScreenConfigFields({ autoStart: true }) } catch { }
+    try { await ensureAutoOverlay() } catch { }
+    for (let i = 0; i < 40 && !overlayStatus().running; i++) await new Promise((r) => setTimeout(r, 100))
+    st = overlayStatus()
+  }
+  add('桌面圆团 overlay', st.running,
+    st.running ? `运行中 · pid ${st.pid}` : '没有启动成功；首次需要编译 C# overlay（Windows 自带 .NET Framework 4.x）。稍后再点一次，或看最后的自检信息。')
+
+  // 3) 部署阶段先预下载 OCR 模型（带进度），再预热本地 OCR
+  setupProgress = { text: '正在准备 OCR 模型（首次约 30MB）…', percent: 0, at: Date.now() }
+  try {
+    const w = await warmOcrModels({ onProgress: (p) => { setupProgress = { ...p, at: Date.now() } } })
+    setupProgress = { text: 'OCR 模型已就绪，正在预热…', percent: 100, at: Date.now() }
+    const ocr = await probeLocalOcr()
+    add('本地 OCR（模型）', ocr.ok, ocr.ok ? '模型已下载 ' + (Math.round(w.bytes / 104857.6) / 10) + 'MB · ' + ocr.detail : ocr.detail + ' · 模型已就绪但自检读图没过：重新点「一键部署」或导出诊断包发给作者。')
+  } catch (error) {
+    const msg = String(error?.message || error).slice(0, 240)
+    add('本地 OCR（模型）', false, 'OCR 模型下载失败：' + msg + ' · 检查网络后点「一键部署」重试；离线可设 RAPIDOCR_MODEL_DIR 指向含模型的目录。')
+  } finally { setupProgress = null }
+
+  // 4) 最终自检：列出还要手动处理的可选项
+  let check = null
+  try { check = await runSelfCheck(exec) } catch { check = null }
+  const manual = (check?.checks || []).filter((c) => c.status !== 'ok' && !['session', 'overlay', 'ocr', 'voice'].includes(c.id))
+  const lines = ['screen-act 一键部署：']
+  for (const s of steps) lines.push(`${s.ok ? '✔' : '✘'} ${s.label} — ${s.detail}`)
+  if (manual.length) {
+    lines.push('', '还需要你留意（不影响本地看屏）：')
+    for (const c of manual) lines.push(`· ${c.title}：${c.detail}`)
+  }
+  if (check?.visionHelp) {
+    lines.push('', '让模型支持图像输入（可选；本地 OCR 仍可用）：')
+    check.visionHelp.steps.forEach((x, i) => lines.push(`${i + 1}. ${x}`))
+  }
+  if (!manual.length && steps.every((s) => s.ok)) {
+    lines.push('', '环境就绪！可以直接对 AI 说：「看看屏幕上有什么」「把『保存』指给我看」。')
+  }
+  return {
+    ok: steps.every((s) => s.ok),
+    text: lines.join('\n'),
+    steps,
+    summary: check?.summary || '',
+    checks: check?.checks || [],
+    visionHelp: check?.visionHelp || null,
+  }
+}
+
+function diagDownloadsDir() {
+  try {
+    const out = execFileSync('powershell.exe', ['-NoProfile', '-Command', "(New-Object -ComObject Shell.Application).NameSpace('shell:Downloads').Self.Path"], { windowsHide: true, stdio: 'pipe', timeout: 5000 }).toString('utf8').trim()
+    if (out) return out
+  } catch { }
+  return join(homedir(), 'Downloads')
+}
+
+async function exportDiagnostics(opts = {}) {
+  let selfCheck = null
+  if (opts && opts.skipSelfCheck) selfCheck = { ok: true, summary: '（测试：跳过自检）', checks: [], text: '' }
+  else try { selfCheck = await runSelfCheck(null) } catch (error) { selfCheck = { ok: false, summary: '自检失败：' + String(error?.message || error), checks: [], text: '' } }
+  let deps = null
+  try { deps = checkRuntimeDeps() } catch { }
+  let displays = ''
+  try {
+    const ps = "Add-Type -AssemblyName System.Windows.Forms; Add-Type -TypeDefinition 'using System.Runtime.InteropServices; public class DpiD { [DllImport(\"user32.dll\")] public static extern bool SetProcessDPIAware(); }'; [void][DpiD]::SetProcessDPIAware(); [System.Windows.Forms.Screen]::AllScreens | ForEach-Object { $_.DeviceName + ' ' + $_.Bounds.Width + 'x' + $_.Bounds.Height + ' primary=' + $_.Primary }; 'dpi=' + (Get-ItemProperty 'HKCU:\\\\Control Panel\\\\Desktop\\\\WindowMetrics' -ErrorAction SilentlyContinue).AppliedDPI"
+    displays = execFileSync('powershell.exe', ['-NoProfile', '-Command', ps], { windowsHide: true, stdio: 'pipe', timeout: 8000 }).toString('utf8').trim()
+  } catch (error) { displays = '读取失败：' + String(error?.message || error).slice(0, 120) }
+  const overlay = overlayStatus()
+  const logPath = join(process.env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local'), 'screen-act', 'overlay', 'overlay.log')
+  let logText = ''
+  try { if (existsSync(logPath)) logText = readFileSync(logPath, 'utf8').slice(-40000) } catch { }
+  const info = {
+    generatedAt: new Date().toISOString(),
+    pluginVersion: PLUGIN_VERSION,
+    os: { platform: process.platform, arch: process.arch, release: release(), node: process.version },
+    displays,
+    overlay: { ...overlay, deps },
+    selfCheck: { summary: selfCheck?.summary || '', checks: selfCheck?.checks || [], text: selfCheck?.text || '', visionHelp: selfCheck?.visionHelp || null },
+    recentErrors: recentErrors.slice(-25),
+  }
+  const lines = [
+    'screen-act 诊断包',
+    '生成时间: ' + info.generatedAt,
+    '插件版本: ' + PLUGIN_VERSION,
+    '系统: ' + process.platform + ' ' + process.arch + ' / ' + release() + ' / Node ' + process.version,
+    '显示器: ' + displays,
+    'overlay: ' + (overlay.running ? '运行中 pid ' + overlay.pid : '未运行') + (overlay.lastError ? ' / 上次失败: ' + overlay.lastError : ''),
+    '运行时依赖: ' + (deps ? deps.items.map((x) => x.name + ' ' + x.detail).join(' ; ') : '读取失败'),
+    '',
+    '自检: ' + (selfCheck?.summary || ''),
+    ...((selfCheck?.checks || []).map((c) => ' - [' + c.status + '] ' + c.title + ': ' + c.detail)),
+    '',
+    '最近错误:',
+    ...(recentErrors.length ? recentErrors.slice(-25).map((e) => ' ' + e.at + ' ' + e.where + ': ' + e.message) : [' (无)']),
+    '',
+    '隐私: 本包不包含截图，也不包含 OCR 识别到的屏幕文字；只包含环境、版本、状态、自检结果与日志。',
+  ]
+  const files = [{ name: 'README.txt', data: lines.join('\n') }, { name: 'diagnostics.json', data: JSON.stringify(info, null, 2) }]
+  if (logText) files.push({ name: 'overlay.log', data: logText })
+  const zip = zipStore(files)
+  const pad = (n) => String(n).padStart(2, '0')
+  const t = new Date()
+  const stamp = '' + t.getFullYear() + pad(t.getMonth() + 1) + pad(t.getDate()) + '-' + pad(t.getHours()) + pad(t.getMinutes()) + pad(t.getSeconds())
+  const dir = join(diagDownloadsDir(), 'screen-act-diagnostics')
+  mkdirSync(dir, { recursive: true })
+  const out = join(dir, 'screen-act-diag-' + stamp + '.zip')
+  writeFileSync(out, zip)
+  return { ok: true, path: out, size: zip.length }
+}
+
+// ---- 安装后自动自检（每个版本一次）----
+function autoCheckMarkerPath() { return join(process.env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local'), 'screen-act', 'auto-check.json') }
+function scheduleAutoSelfCheck() {
+  const marker = autoCheckMarkerPath()
+  try { const m = JSON.parse(readFileSync(marker, 'utf8')); if (m && m.version === PLUGIN_VERSION) return } catch { }
+  const timer = setTimeout(async () => {
+    try {
+      const report = await runSelfCheck(null)
+      const warned = (report.checks || []).filter((c) => c.status !== 'ok').length
+      try { mkdirSync(dirname(marker), { recursive: true }); writeFileSync(marker, JSON.stringify({ version: PLUGIN_VERSION, at: new Date().toISOString(), ok: report.ok, summary: report.summary })) } catch { }
+      const actionable = (report.checks || []).filter((c) => c.status === 'fail' || (c.status === 'warn' && !/还不能判断|拿不到当前模型路由/.test(String(c.detail || ''))))
+      if (report.ok === false || actionable.length > 0) { try { sendOverlay('STATUS warn|自检有 ' + actionable.length + ' 项要注意 · 去设置里看下一步') } catch { } }
+    } catch (error) { noteError('autoSelfCheck', error) }
+  }, 3000)
+  if (timer && typeof timer.unref === 'function') timer.unref()
+}
+
+function sendJson(res, status, data) {
+  res.statusCode = status
+  res.setHeader('content-type', 'application/json; charset=utf-8')
+  res.setHeader('cache-control', 'no-store')
+  res.end(JSON.stringify(data))
+}
+
+function sameOriginOnly(req) {
+  const host = String((req.headers && req.headers.host) || '')
+  const origin = req.headers && req.headers.origin
+  if (!origin) return true
+  try { return Boolean(host) && new URL(origin).host === host } catch { return false }
+}
+
+function mountScreenActRoute(ctx, path, handler) {
+  const mount = (c) => {
+    c.effect(() => c.webServer.register({
+      kind: 'exact',
+      path,
+      handler: async (req, res) => {
+        if (!sameOriginOnly(req)) { sendJson(res, 403, { ok: false, error: 'only same-origin allowed' }); return }
+        try { await handler(req, res) } catch (error) {
+          try { sendJson(res, 500, { ok: false, error: String(error?.message || error) }) } catch { }
+        }
+      },
+    }))
+  }
+  if (typeof ctx.inject === 'function') ctx.inject(['webServer'], mount)
+  else if (ctx.webServer) mount(ctx)
+}
+
+async function submitOverlayText(text, exec) {
+  try {
+    const sessionId = String(ownerSession || exec?.agent?.id || '')
+    const sessionController = screenHostCtx?.get?.('sessionController')
+    if (!sessionController || typeof sessionController.prompt !== 'function') {
+      sendOverlay('TOAST 发送失败：sessionController 不可用')
+      return
+    }
+    if (!sessionId) {
+      sendOverlay('TOAST 发送失败：不知道要发给哪个会话')
+      return
+    }
+    const now = Date.now()
+    overlayRecentSteers = overlayRecentSteers.filter((t) => now - t < 30000)
+    // 护栏：30 秒内已经 steer 过 2 条，就自动降级为 queue（防连发把本轮拖太长）。
+    const mode = overlayRecentSteers.length >= 2 ? 'queue' : 'steer'
+    const value = await sessionController.prompt({
+      requestId: randomUUID(),
+      sessionId,
+      mode,
+      content: [{ type: 'text', text }],
+      clientTimeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    }, new AbortController().signal)
+    if (!value || value.accepted !== true) throw new Error('会话没有接受这条消息')
+    if (mode === 'steer') overlayRecentSteers.push(now)
+    sendOverlay(mode === 'steer' ? 'TOAST 已发送 · 我下一步就会看到' : 'TOAST 已排队 · 这轮插话已够两条，轮到我时读')
+  } catch (error) {
+    const msg = String(error?.message ?? error).replace(/\s+/g, ' ').slice(0, 60)
+    try { sendOverlay('TOAST 发送失败：' + msg) } catch { /* overlay 可能不在了 */ }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 语音（v0.23）：Ctrl+Alt+V 开始一次语音输入；静音自动停 → DSH speechToText
+// → 作为 owner 会话的一条用户消息（和打字走同一条 sessionController.prompt）。
+// 语音发起的这一轮，结束时把最后一段 assistant 正文交给 textToSpeech 朗读。
+// 不使用浏览器麦克风，也不常驻占麦。
+// ---------------------------------------------------------------------------
+let voiceCaptureBusy = false
+let voiceListenAbort = null
+let voiceListenGen = 0
+let voiceCancelRequested = false
+let voiceUiNoticeToken = 0
+let voiceSpeakChild = null
+let voiceSpeakAbort = null
+let voiceSpeakEndedAt = 0
+let voiceInitiatedTurn = false
+let voiceReplyText = ''
+let voiceLastText = ''
+let voiceLastTiming = null
+let lastAsrProvider = ''
+let voiceWakeAt = 0
+let voiceLevel = 0
+let voiceWakeProc = null
+let voiceWakeReady = false
+let voiceWakeProcessing = false
+let voiceWakeLastStart = 0
+let lastVoiceUiState = 'idle'
+// v0.33：overlay 每 200ms 报一次系统级“距离上次用户输入多久”。cua_run_code 前用它让路。
+let lastUserInputIdleMs = null
+let lastUserInputIdleAt = 0
+let lastUserTakeoverNoticeAt = 0
+// v0.34：overlay 回传的热键注册结果（label/key -> { status, spec, code, at }），设置页与自检用。
+let hotkeyReports = {}
+
+function sendVoiceUi(state, autoIdleMs = 0) {
+  lastVoiceUiState = String(state || 'idle')
+  try { sendOverlay('VOICE ' + lastVoiceUiState) } catch { }
+  scheduleDrawerPush(0)
+  if (autoIdleMs > 0) {
+    const token = ++voiceUiNoticeToken
+    const shown = lastVoiceUiState
+    setTimeout(() => {
+      if (token === voiceUiNoticeToken && lastVoiceUiState === shown) sendVoiceUi('idle')
+    }, autoIdleMs)
+  } else {
+    voiceUiNoticeToken++
+  }
+}
+
+function voiceNoticeText(message) {
+  const m = String(message || '')
+  if (/没听到|no-speech/i.test(m)) return '没听到说话'
+  if (/说话时间太长|speech too long/i.test(m)) return '说话太长'
+  if (/没有听清/.test(m)) return '没听清'
+  if (/capture exited|麦克风|device/i.test(m)) return '麦克风断开'
+  if (/语音识别服务|识别器|transcrib/i.test(m)) return '识别不可用'
+  if (/没有接入会话/.test(m)) return '未接入会话'
+  if (/没有运行/.test(m)) return '圆团未运行'
+  if (/语音已关闭/.test(m)) return '语音未开启'
+  return '语音失败'
+}
+
+function stopVoiceSpeech() {
+  const wasActive = Boolean(voiceSpeakAbort || voiceSpeakChild)
+  if (voiceSpeakAbort) { try { voiceSpeakAbort.abort() } catch { } voiceSpeakAbort = null }
+  if (voiceSpeakChild) { try { voiceSpeakChild.kill() } catch { } voiceSpeakChild = null }
+  if (wasActive) sendVoiceUi('idle')
+}
+
+function wavFromPcm(pcm, rate) {
+  const out = Buffer.alloc(44 + pcm.length)
+  out.write('RIFF', 0, 4, 'ascii'); out.writeUInt32LE(36 + pcm.length, 4); out.write('WAVE', 8, 4, 'ascii')
+  out.write('fmt ', 12, 4, 'ascii'); out.writeUInt32LE(16, 16); out.writeUInt16LE(1, 20); out.writeUInt16LE(1, 22)
+  out.writeUInt32LE(rate, 24); out.writeUInt32LE(rate * 2, 28); out.writeUInt16LE(2, 32); out.writeUInt16LE(16, 34)
+  out.write('data', 36, 4, 'ascii'); out.writeUInt32LE(pcm.length, 40)
+  pcm.copy(out, 44)
+  return out
+}
+
+function resamplePcm16(pcm, fromRate, toRate = 16000) {
+  if (fromRate === toRate || pcm.length < 2) return pcm
+  const inCount = Math.floor(pcm.length / 2)
+  const outCount = Math.max(1, Math.round(inCount * toRate / fromRate))
+  const out = Buffer.alloc(outCount * 2)
+  const ratio = fromRate / toRate
+  for (let i = 0; i < outCount; i++) {
+    const pos = i * ratio
+    const a = Math.min(inCount - 1, Math.floor(pos))
+    const b = Math.min(inCount - 1, a + 1)
+    const frac = pos - a
+    const sa = pcm.readInt16LE(a * 2)
+    const sb = pcm.readInt16LE(b * 2)
+    out.writeInt16LE(Math.max(-32768, Math.min(32767, Math.round(sa + (sb - sa) * frac))), i * 2)
+  }
+  return out
+}
+
+async function speakVoiceNow(text) {
+  const raw = String(text ?? '').trim()
+  if (!raw) return { ok: false, error: '没有可朗读的正文' }
+  const tts = screenHostCtx?.get?.('textToSpeech')
+  if (!tts) return { ok: false, error: '语音朗读服务未启用（请在 DSH 插件里启用「语音朗读」）' }
+  stopVoiceSpeech()
+  // 不再 stopVoiceWake()：没戴耳机外放时，念完就重建 KWS 要花约 1s（模型加载 + capture ready）。
+  // 朗读期间 KWS 一直开着；命中的 onWakeRecognized 会因 voiceSpeakChild 直接忽略（echo guard）。
+  const ac = new AbortController()
+  voiceSpeakAbort = ac
+  try {
+    const spec = tts.resolve({ text: raw.slice(0, 4000) })
+    const chunks = []
+    for await (const chunk of tts.synthesize(spec, ac.signal)) chunks.push(Buffer.from(chunk))
+    if (ac.signal.aborted) return { ok: false, error: '已取消' }
+    let rate = 24000
+    try { rate = spec.provider.info.audio.sampleRate || rate } catch { }
+    const path = join(tmpdir(), `screen-act-tts-${process.pid}-${Date.now()}.wav`)
+    await writeFile(path, wavFromPcm(Buffer.concat(chunks), rate))
+    if (ac.signal.aborted) { await unlink(path).catch(() => { }); return { ok: false, error: '已取消' } }
+    const child = playWav(path)
+    voiceSpeakChild = child
+    sendVoiceUi('speaking')
+    child.on('exit', () => {
+      const current = voiceSpeakChild === child
+      if (current) voiceSpeakChild = null
+      if (current) voiceSpeakEndedAt = Date.now()
+      if (voiceSpeakAbort === ac) voiceSpeakAbort = null
+      unlink(path).catch(() => { })
+      if (current) sendVoiceUi('idle')
+      syncVoiceWake()
+    })
+    return { ok: true, chars: raw.length }
+  } catch (error) {
+    if (voiceSpeakAbort === ac) voiceSpeakAbort = null
+    syncVoiceWake()
+    return { ok: false, error: String(error?.message ?? error).slice(0, 160) }
+  }
+}
+
+async function transcribeWavBuffer(wav, providerId = '', language = '', signal = null) {
+  const stt = screenHostCtx?.get?.('speechToText')
+  if (!stt) throw new Error('语音识别服务未启用（请在 DSH 插件里启用「语音输入」）')
+  const snap = stt.snapshot()
+  const ready = (snap.providers || []).filter((p) => speechPhaseReady(p))
+  if (!ready.length) throw new Error('没有就绪的语音识别器：请到 设置 → 插件 → 语音输入 准备模型')
+  const forced = providerId ? ready.find((p) => p.id === providerId) : null
+  if (providerId && !forced) throw new Error('语音识别器未就绪：' + providerId)
+  const pick = forced || ready.find((p) => p.id === 'deepseek-asr') || ready[0]
+  lastAsrProvider = pick.id
+  const request = { audio: new Uint8Array(wav), providerId: pick.id }
+  if (language) request.language = language
+  const spec = stt.resolve(request)
+  const result = await stt.transcribe(spec, signal || new AbortController().signal)
+  return String(result?.text ?? '').trim()
+}
+
+async function sendVoiceTranscript(text, interrupt = false) {
+  const sessionController = screenHostCtx?.get?.('sessionController')
+  if (!sessionController || !ownerSession) throw new Error('还没有接入会话')
+  voiceReplyText = ''
+  voiceInitiatedTurn = true
+  try {
+    if (interrupt) {
+      for (let i = 0; i < 25; i++) {
+        let st = null
+        try { st = await sessionController.state({ sessionId: ownerSession }, new AbortController().signal) } catch { }
+        if (st?.running !== true) break
+        await new Promise((resolve) => setTimeout(resolve, 80))
+      }
+    }
+    const value = await sessionController.prompt({
+      requestId: randomUUID(),
+      sessionId: ownerSession,
+      mode: 'queue',
+      content: [{ type: 'text', text }],
+      clientTimeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    }, new AbortController().signal)
+    if (!value || value.accepted !== true) throw new Error('会话没有接受这条语音消息')
+  } catch (error) {
+    voiceInitiatedTurn = false
+    throw error
+  }
+  scheduleChatPush(30)
+}
+
+async function startVoiceListen(dryRun = false, interrupt = false, forceProvider = '') {
+  if (voiceCaptureBusy) return { ok: false, text: '正在听，说完会自动停' }
+  if (!readUiConfig().voiceEnabled) return { ok: false, text: '语音已关闭，可在 设置 → 小助手设置 打开' }
+  if (!ownerSession) return { ok: false, text: '还没有接入会话：先调用一次 screen_look 或 screen_hud' }
+  if (!overlayStatus().running) return { ok: false, text: '桌面圆团没有运行' }
+  voiceCaptureBusy = true
+  const voiceGen = ++voiceListenGen
+  const voiceAbort = new AbortController()
+  voiceListenAbort = voiceAbort
+  voiceCancelRequested = false
+  stopVoiceSpeech() // 按 Ctrl+Alt+V 打断正在朗读的回复，马上让麦克风听你
+  stopVoiceWake()
+  let wavPath = ''
+  let voiceNotice = ''
+  const timing = { startedAt: Date.now() }
+  const tStart = timing.startedAt
+  if (voiceWakeAt) { timing.wakeToStartMs = tStart - voiceWakeAt; voiceWakeAt = 0 }
+  try {
+    if (!dryRun) { try { sendOverlay('DRAWER 1') } catch { } }
+    sendVoiceUi('listening')
+    sendOverlay('VOICELEVEL 0')
+    const tRecStart = Date.now()
+    const rec = await recordWithSilero({
+      maxSeconds: 30, noSpeechMs: 5000,
+      onChild: (c) => { voiceListenChild = c },
+      onLevel: (v) => { voiceLevel = v; sendOverlay('VOICELEVEL ' + Math.round(v * 100)) },
+    })
+    timing.recordMs = Date.now() - tStart
+    timing.recordWallMs = Date.now() - tRecStart
+    timing.captureMs = rec.elapsedMs
+    timing.recordSetupMs = Math.max(0, timing.recordWallMs - rec.elapsedMs)
+    timing.captureInfo = 'silero-vad'
+    if (!rec.ok) {
+      if (rec.error === 'no-speech') throw new Error('没听到说话（音量太小或没开麦）')
+      if (rec.error === 'speech too long') throw new Error('说话时间太长，说完稍停一下')
+      throw new Error(rec.error || '录音失败')
+    }
+    if (voiceCancelRequested) throw new Error('已停止听写')
+    const pcm = Buffer.alloc(rec.samples.length * 2)
+    for (let i = 0; i < rec.samples.length; i++) {
+      const s = Math.max(-1, Math.min(1, rec.samples[i]))
+      pcm.writeInt16LE(Math.round(s < 0 ? s * 0x8000 : s * 0x7FFF), i * 2)
+    }
+    wavPath = join(tmpdir(), `screen-act-vad-${process.pid}-${Date.now()}.wav`)
+    const wav = wavFromPcm(pcm, 16000)
+    await writeFile(wavPath, wav)
+    sendVoiceUi('thinking')
+    sendOverlay('VOICELEVEL 0')
+    const tAsr = Date.now()
+    const text = await transcribeWavBuffer(wav, forceProvider, forceProvider === 'sensevoice-local' ? 'zh' : '', voiceAbort.signal)
+    timing.asrMs = Date.now() - tAsr
+    timing.asr = lastAsrProvider
+    if (voiceCancelRequested) throw new Error('已停止听写')
+    if (!text) throw new Error('没有听清，再说一次？')
+    voiceLastText = text
+    if (dryRun) return { ok: true, text: '听写自检：' + text }
+    const tSend = Date.now()
+    await sendVoiceTranscript(text, interrupt)
+    timing.sendMs = Date.now() - tSend
+    timing.totalMs = Date.now() - tStart
+    timing.ok = true
+    voiceLastTiming = timing
+    sendVoiceUi('idle')
+    return { ok: true, text: '已发送：' + text }
+  } catch (error) {
+    const msg = String(error?.message ?? error).replace(/\s+/g, ' ').slice(0, 80)
+    timing.ok = false
+    timing.error = msg
+    voiceLastTiming = timing
+    if (voiceCancelRequested) {
+      // 用户点「停止听写」/再点话筒取消：capture 子进程被杀会返回 capture exited，不是错误。
+      timing.error = 'cancelled'
+      sendVoiceUi('idle')
+      return { ok: false, text: '已停止听写' }
+    }
+    voiceNotice = msg
+    sendVoiceUi(voiceNoticeText(msg), 2400)
+    return { ok: false, text: '语音失败：' + msg }
+  } finally {
+    if (voiceGen === voiceListenGen) {
+      voiceListenChild = null
+      voiceCancelRequested = false
+      voiceListenAbort = null
+      if (wavPath) unlink(wavPath).catch(() => { })
+      sendOverlay('VOICELEVEL 0')
+      voiceCaptureBusy = false
+      if (!voiceNotice) sendVoiceUi('idle')
+      syncVoiceWake()
+    }
+  }
+}
+
+let voiceWakeLoopActive = false
+let voiceWakeGeneration = 0
+let voiceWakeRecChild = null
+let voiceWakeLastHeard = ''
+let voiceWakeLastError = ''
+let voiceWakeLastRec = ''
+let voiceKws = null
+let voiceKwsKeyword = ''
+let voiceKwsReady = false
+let voiceKwsAec = false
+let voiceKwsErrorAt = 0
+let voiceWakeLastHit = 0
+let voiceListenChild = null
+let lastKwsSignal = ''
+let drawerOpenState = false
+let backgroundTasks = new Map()
+let backgroundSeq = 0
+
+function stopVoiceWake() {
+  voiceWakeGeneration++
+  if (voiceKws) { try { voiceKws.stop() } catch { } voiceKws = null }
+  voiceKwsKeyword = ''
+  voiceKwsReady = false
+  voiceKwsAec = false
+  voiceWakeLoopActive = false
+  voiceWakeReady = false
+  pushKwsState()
+  if (voiceWakeRecChild) { try { voiceWakeRecChild.kill() } catch { } voiceWakeRecChild = null }
+  const p = voiceWakeProc
+  voiceWakeProc = null
+  if (p) { try { p.kill() } catch { } }
+}
+
+function syncVoiceWake() {
+  const cfg = readUiConfig()
+  const want = cfg.voiceMode === 'realtime' && cfg.voiceEnabled && !voiceCaptureBusy && !voiceWakeProcessing
+  if (!want) {
+    if (voiceKws || voiceWakeLoopActive) stopVoiceWake()
+    else voiceWakeReady = false
+    return
+  }
+  if (voiceKws) {
+    const kw = String(cfg.voiceInterruptKeyword || '小助手').trim() || '小助手'
+    if (voiceKwsKeyword === kw) return
+    stopVoiceWake()
+  }
+  if (Date.now() - voiceKwsErrorAt < 4000) return
+  startRealtimeKws(cfg)
+}
+
+function startRealtimeKws(cfg) {
+  const keyword = String(cfg.voiceInterruptKeyword || '小助手').trim() || '小助手'
+  let engine = null
+  try {
+    engine = startKeywordEngine({
+      keyword,
+      onHit: () => {
+        const now = Date.now()
+        if (now - voiceWakeLastHit < 1200) return
+        voiceWakeLastHit = now
+        voiceWakeAt = now
+        voiceWakeLastHeard = keyword
+        void onWakeRecognized(keyword)
+      },
+      onStatus: (st) => {
+        if (voiceKws !== engine) return
+        if (st && st.ready) {
+          voiceKwsReady = true
+          voiceWakeLoopActive = true
+          voiceWakeReady = true
+          voiceKwsAec = st.aec === true
+          voiceWakeLastError = ''
+          pushKwsState()
+        } else if (st && st.error) {
+          voiceKwsReady = false
+          voiceWakeReady = false
+          voiceWakeLoopActive = false
+          voiceWakeLastError = st.error
+          voiceKwsErrorAt = Date.now()
+          pushKwsState()
+          if (voiceKws === engine) {
+            voiceKws = null
+            voiceKwsKeyword = ''
+            try { engine.stop() } catch { }
+          }
+        }
+      },
+    })
+    voiceKws = engine
+    if (!engine.running) {
+      voiceKws = null
+      voiceKwsKeyword = ''
+      voiceKwsReady = false
+      voiceWakeLoopActive = false
+      voiceWakeReady = false
+      voiceKwsErrorAt = Date.now()
+      if (!voiceWakeLastError) voiceWakeLastError = '本地唤醒引擎启动失败'
+      return
+    }
+    voiceWakeLoopActive = true
+    voiceWakeReady = false
+    voiceKwsKeyword = keyword
+    pushKwsState()
+  } catch (error) {
+    voiceKwsErrorAt = Date.now()
+    voiceWakeLastError = String(error?.message ?? error).slice(0, 160)
+  }
+}
+
+function pushKwsState() {
+  const ready = Boolean(voiceKws) && voiceKwsReady
+  const key = ready ? '1|' + voiceKwsKeyword : '0'
+  if (key === lastKwsSignal) return
+  lastKwsSignal = key
+  sendOverlay(ready ? 'KWS 1 ' + voiceKwsKeyword : 'KWS 0')
+}
+
+// 免手唤醒循环：只在本机 SenseVoice 就绪时运行；用音量 VAD 切句，
+// 没有声音就不调识别器；有声音才转写，找唤醒/插话关键词。
+async function startVoiceWakeLoop() {
+  const gen = ++voiceWakeGeneration
+  voiceWakeLoopActive = true
+  voiceWakeReady = true
+  try {
+    while (gen === voiceWakeGeneration) {
+      const cfg = readUiConfig()
+      if (!cfg.voiceWake || !cfg.voiceEnabled || voiceCaptureBusy || voiceSpeakChild || voiceSpeakAbort || voiceWakeProcessing) break
+      let rec
+      try {
+        rec = await recordVoice({
+          maxSeconds: 15, threshold: 250,
+          onChild: (c) => { if (gen === voiceWakeGeneration) voiceWakeRecChild = c },
+        })
+      } finally { voiceWakeRecChild = null }
+      const wavPath = rec.wavPath || ''
+      voiceWakeLastRec = String(rec.text || rec.error || '')
+      if (gen !== voiceWakeGeneration) { if (wavPath) unlink(wavPath).catch(() => { }); break }
+      if (!rec.ok) { if (wavPath) unlink(wavPath).catch(() => { }); await new Promise((r) => setTimeout(r, 500)); continue }
+      if (!/\bspeech=1\b/.test(rec.text || '')) { unlink(wavPath).catch(() => { }); continue }
+      let text = ''
+      try {
+        const wav = await readFile(wavPath)
+        // 本地 SenseVoice 优先（不产生云端调用；支持中文语言提示），没就绪才退回 DeepSeek ASR。
+        const snap = screenHostCtx?.get?.('speechToText')?.snapshot?.()
+        const ready = (snap?.providers || []).filter((p) => speechPhaseReady(p))
+        const pick = ready.find((p) => p.id === 'sensevoice-local') ? 'sensevoice-local'
+          : ready.find((p) => p.id === 'deepseek-asr') ? 'deepseek-asr' : ''
+        if (!pick) throw new Error('没有就绪的语音识别器')
+        text = await transcribeWavBuffer(wav, pick, pick === 'sensevoice-local' ? 'zh' : '')
+        voiceWakeLastHeard = text
+      } catch (error) { text = ''; voiceWakeLastError = String(error?.message ?? error).slice(0, 160) }
+      unlink(wavPath).catch(() => { })
+      if (!text || gen !== voiceWakeGeneration) continue
+      const kw = cfg.voiceInterruptKeyword || '小助手'
+      if (text.includes('退下')) { await onWakeRecognized('退下吧'); break }
+      if (text.includes(kw)) { await onWakeRecognized(text); break }
+    }
+  } finally {
+    voiceWakeLoopActive = false
+    voiceWakeReady = false
+    setTimeout(() => { try { syncVoiceWake() } catch { } }, 200)
+  }
+}
+
+async function onWakeRecognized(text) {
+  const cfg = readUiConfig()
+  if (cfg.voiceMode !== 'realtime' || !cfg.voiceEnabled || voiceWakeProcessing || voiceCaptureBusy) return
+  if (voiceSpeakChild || voiceSpeakAbort) return // 播报期间不唤醒，防自听（echo guard）
+  if (Date.now() - voiceSpeakEndedAt < 450) return // 外放尾音保护（KWS 朗读期间不再重启，尾音可能残留）
+  const kw = cfg.voiceInterruptKeyword || '小助手'
+  const heard = String(text || '')
+  if (!heard) return
+  if (heard.includes('退下')) {
+    voiceWakeProcessing = true
+    try {
+      stopVoiceWake(); stopVoiceSpeech(); voiceInitiatedTurn = false; voiceReplyText = ''
+      await stopFromOverlay(null)
+    } finally { voiceWakeProcessing = false; syncVoiceWake() }
+    return
+  }
+  if (!heard.includes(kw)) return
+  voiceWakeProcessing = true
+  try {
+    const sc = screenHostCtx?.get?.('sessionController')
+    // 立刻停 KWS（释放麦克风），不要先 await RPC —— 唤醒后每多等一会儿，用户开头几个字就少录一会儿。
+    stopVoiceWake()
+    let running = /^1\|/.test(autoStateLastKey || '')
+    if (sc && typeof sc.state === 'function' && ownerSession) {
+      try {
+        const st = await Promise.race([
+          Promise.resolve(sc.state({ sessionId: ownerSession }, new AbortController().signal)).then((x) => x?.running === true, () => false),
+          new Promise((r) => setTimeout(() => r(null), 120)),
+        ])
+        if (st !== null) running = st === true
+      } catch { }
+    }
+    if (running) {
+      stopVoiceSpeech()
+      voiceInitiatedTurn = false
+      voiceReplyText = ''
+      try { void Promise.resolve(sc?.cancel?.({ sessionId: ownerSession })).catch(() => { }) } catch { }
+    }
+    sendOverlay('DRAWER 1')
+    if (running) sendOverlay('TOAST 已打断 · 请说新任务')
+    await startVoiceListen(false, running)
+  } finally {
+    voiceWakeProcessing = false
+    syncVoiceWake()
+  }
+}
+
+function handleOverlayEvent(line, exec) {
+  try {
+    if (line.startsWith('INPUT_IDLE ')) {
+      const v = Number(line.slice(11).trim())
+      if (Number.isFinite(v) && v >= 0) { lastUserInputIdleMs = v; lastUserInputIdleAt = Date.now() }
+    } else if (line.startsWith('SUBMIT ')) {
+      const text = Buffer.from(line.slice(7).trim(), 'base64').toString('utf8').trim()
+      if (text) void submitOverlayText(text, exec)
+    } else if (line === 'STOP') {
+      void stopFromOverlay(exec)
+    } else if (line === 'VC_TOGGLE') {
+      void startVoiceListen()
+    } else if (line === 'VOICE_TOGGLE') {
+      if (voiceCaptureBusy) { voiceCancelRequested = true; try { voiceListenAbort?.abort?.() } catch { } try { voiceListenChild?.kill?.() } catch { } try { sendVoiceUi('idle') } catch { } }
+      else { if (voiceSpeakChild || voiceSpeakAbort) stopVoiceSpeech(); void startVoiceListen() }
+    } else if (line === 'STOP_SPEECH') {
+      stopVoiceSpeech()
+      syncVoiceWake()
+    } else if (line === 'NEW_CONVERSATION') {
+      void createNewOwnerConversation()
+    } else if (line.startsWith('SWITCH ')) {
+      void switchOwnerSession(line.slice(7).trim())
+    } else if (line.startsWith('PERMISSION ')) {
+      void setOwnerPermission(line.slice(11).trim())
+    } else if (line.startsWith('CHAT_ACTION ')) {
+      try { void handleChatAction(JSON.parse(Buffer.from(line.slice(12).trim(), 'base64').toString('utf8'))) } catch { }
+    } else if (line === 'READY') {
+      drawerOpenState = false
+      lastDrawerJson = ''
+      lastDrawerBgSent = ''
+      sentChatAssets.clear()
+      lastKwsSignal = ''
+      scheduleDrawerPush(30)
+      setTimeout(() => { try { pushKwsState() } catch { } }, 40)
+    } else if (line.startsWith('HOTKEY_OK ') || line.startsWith('HOTKEY_FAIL ') || line.startsWith('HOTKEY_BAD ')) {
+      const parts = line.trim().split(/\s+/)
+      const kind = parts[0]
+      const label = parts[1] || ''
+      const spec = parts[2] || ''
+      const code = Number(parts[3]) || 0
+      const key = ({ '对话输入': 'input', '语音': 'voice', '停止': 'stop' })[label] || label
+      if (key) hotkeyReports = { ...hotkeyReports, [key]: { status: kind === 'HOTKEY_OK' ? 'ok' : kind === 'HOTKEY_FAIL' ? 'fail' : 'bad', spec, code, at: Date.now() } }
+    } else if (line === 'DRAWER_OPEN 1') {
+      drawerOpenState = true
+    } else if (line === 'DRAWER_OPEN 0') {
+      drawerOpenState = false
+    }
+  } catch { /* 忽略异常，overlay 不能因此崩 */ }
+}
+
+function currentUserInputIdleMs() {
+  if (!lastUserInputIdleAt) return null
+  const age = Date.now() - lastUserInputIdleAt
+  if (age > 1500) return null
+  if (!Number.isFinite(lastUserInputIdleMs)) return null
+  return Math.max(0, lastUserInputIdleMs + age)
+}
+
+// 抢输入让路的小气泡（0.33）：只有真正把一次 cua_run_code 挡下来时才说，不打扰普通阅读。
+function announceUserTakeover() {
+  const now = Date.now()
+  if (now - lastUserTakeoverNoticeAt < 1800) return
+  lastUserTakeoverNoticeAt = now
+  try { sendOverlay('SAY shy|wave|你接管鼠标啦，我先停手，等你～') } catch { }
+  try { sendOverlay('STATUS hand|先等你忙完') } catch { }
+  try { if (readUiConfig().lookGlow) sendOverlay('LOOK TAKEOVER 2800') } catch { }
+}
+
+// 「停」：先 cancel 当前轮，再把队列里还没读的消息逐条删掉 —— 全停（用户选的语义）。
+// 注意：sessionController.cancel 的公开摘要写的是「without dropping its pending inbox」，
+// 所以「清队列」要我们接着用 updateQueue({action:{kind:'remove'}}) 逐条做。
+async function stopFromOverlay(exec) {
+  try {
+    stopVoiceSpeech()
+    voiceInitiatedTurn = false
+    voiceReplyText = ''
+    syncVoiceWake()
+    const sessionId = String(ownerSession || exec?.agent?.id || '')
+    const sc = screenHostCtx?.get?.('sessionController')
+    if (!sc || typeof sc.cancel !== 'function') {
+      sendOverlay('TOAST 停止失败：sessionController 不可用')
+      return
+    }
+    if (!sessionId) { sendOverlay('TOAST 停止失败：不知道要停哪个会话'); return }
+    let cancelErr = ''
+    try { await sc.cancel({ sessionId }) } catch (e) { cancelErr = String(e?.message ?? e).slice(0, 100) }
+    let removed = 0
+    try {
+      if (typeof sc.updateQueue === 'function' && typeof sc.state === 'function') {
+        const st = await sc.state({ sessionId }, new AbortController().signal)
+        const items = Array.isArray(st?.queue) ? st.queue : []
+        for (const it of items) {
+          const itemId = it?.id
+          if (!itemId) continue
+          try {
+            await sc.updateQueue({ sessionId, itemId, action: { kind: 'remove' } })
+            removed++
+          } catch { /* 某条已被消耗就跳过 */ }
+        }
+      }
+    } catch { /* state 读不到就把 cancel 的结果如实说 */ }
+    if (cancelErr) sendOverlay('TOAST 停止失败：' + cancelErr)
+    else sendOverlay(`TOAST 已停止${removed > 0 ? ` · 清掉 ${removed} 条排队` : ''}`)
+    sendOverlay('MOOD surprised')
+    sendOverlay('SAY surprised|shy|好，停下来了。')
+  } catch (error) {
+    try { sendOverlay('TOAST 停止失败：' + String(error?.message ?? error).replace(/\s+/g, ' ').slice(0, 60)) } catch { }
+  }
+}
+
+function _queueView(st) {
+  const arr = Array.isArray(st?.queue) ? st.queue : []
+  const running = st?.running === true
+  const view = []
+  for (const it of arr) {
+    if (!it || !it.id) continue
+    const placement = String(it.placement || 'queued')
+    if (placement === 'context') continue
+    const text = _contentText({ content: it.content }) || '（非文本消息）'
+    view.push({ id: String(it.id), text: text.slice(0, 500), placement, canSteer: placement === 'queued' && running })
+  }
+  return view
+}
+
+function setDrawerQueue(nextView) {
+  const next = Array.isArray(nextView) ? nextView : []
+  const key = JSON.stringify(next)
+  if (key === drawerQueueKey) return
+  drawerQueueKey = key
+  drawerQueue = next
+  scheduleDrawerPush(0)
+}
+
+// 自动状态跟随：只读 sessionController.state（0 token），状态变化才通知 overlay。
+async function pollAutoStatus() {
+  if (autoStateInFlight) return
+  if (!overlayStatus().running) return
+  const cfg = readUiConfig()
+  applyOverlayConfig()
+  const sc = screenHostCtx?.get?.('sessionController')
+  const sessionId = ownerSession
+  const canRead = !!(sc && typeof sc.state === 'function' && sessionId)
+  if (!cfg.autoStatus) {
+    if (autoStateLastKey !== 'disabled') { autoStateLastKey = 'disabled'; sendOverlay('BUSY 0|0') }
+    if (!canRead) return
+  } else if (!canRead) return
+  autoStateInFlight = true
+  try {
+    const st = await sc.state({ sessionId }, new AbortController().signal)
+    setDrawerQueue(_queueView(st))
+    if (!cfg.autoStatus) return
+    const running = st?.running === true
+    const q = Array.isArray(st?.queue) ? st.queue.length : 0
+    const key = `${running ? 1 : 0}|${q}`
+    if (key !== autoStateLastKey) {
+      autoStateLastKey = key
+      sendOverlay(`BUSY ${running ? 1 : 0}|${q}`)
+      scheduleDrawerPush(0)
+    }
+  } catch { /* 轮询失败静默，下一拍再试 */ } finally {
+    autoStateInFlight = false
+  }
+}
+
+function startAutoStatus() {
+  stopAutoStatus()
+  autoStateLastKey = ''
+  autoStateTimer = setInterval(() => { void pollAutoStatus() }, 600)
+  void pollAutoStatus()
+}
+
+function stopAutoStatus() {
+  if (autoStateTimer) { clearInterval(autoStateTimer); autoStateTimer = null }
+  autoStateLastKey = ''
+}
+
+const HOTKEY_NAMED_CODES = {
+  SPACE: ['Space', 0x20], TAB: ['Tab', 0x09], ENTER: ['Enter', 0x0D], ESC: ['Esc', 0x1B], ESCAPE: ['Esc', 0x1B],
+  BACKSPACE: ['Backspace', 0x08], DELETE: ['Delete', 0x2E], INSERT: ['Insert', 0x2D], HOME: ['Home', 0x24],
+  END: ['End', 0x23], PAGEUP: ['PageUp', 0x21], PAGEDOWN: ['PageDown', 0x22], UP: ['Up', 0x26],
+  DOWN: ['Down', 0x28], LEFT: ['Left', 0x25], RIGHT: ['Right', 0x27],
+}
+
+function parseHotkeyText(raw) {
+  const s = String(raw == null ? '' : raw).trim()
+  if (!s) return { off: true, canonical: 'off', mods: 0, vk: 0 }
+  const parts = s.split('+').map((x) => x.trim()).filter(Boolean)
+  if (parts.length < 2) return null
+  let bits = 0
+  for (let i = 0; i < parts.length - 1; i++) {
+    const m = parts[i].toLowerCase()
+    if (m === 'ctrl' || m === 'control') bits |= 0x0002
+    else if (m === 'alt') bits |= 0x0001
+    else if (m === 'shift') bits |= 0x0004
+    else if (m === 'win' || m === 'super') bits |= 0x0008
+    else return null
+  }
+  if ((bits & 0x000F) === 0) return null
+  const key = parts[parts.length - 1].toUpperCase().replace(/\s+/g, '')
+  let vk = 0, canonKey = ''
+  if (/^[A-Z0-9]$/.test(key)) { vk = key.charCodeAt(0); canonKey = key }
+  else if (/^F([1-9]|1[0-2])$/.test(key)) { vk = 0x70 + Number(key.slice(1)) - 1; canonKey = key }
+  else if (HOTKEY_NAMED_CODES[key]) { vk = HOTKEY_NAMED_CODES[key][1]; canonKey = HOTKEY_NAMED_CODES[key][0] }
+  if (!vk) return null
+  const mods = bits | 0x4000
+  const labels = []
+  if (bits & 0x0002) labels.push('Ctrl')
+  if (bits & 0x0001) labels.push('Alt')
+  if (bits & 0x0004) labels.push('Shift')
+  if (bits & 0x0008) labels.push('Win')
+  return { off: false, canonical: `${labels.join('+')}+${canonKey}`, mods, vk }
+}
+
+function readHotkeyField(value, fallback) {
+  if (value === undefined || value === null) return fallback
+  const raw = String(value).trim()
+  if (!raw) return ''
+  const p = parseHotkeyText(raw)
+  return p && !p.off ? p.canonical : fallback
+}
+
+function cfgValue(value, fallback) {
+  try { if (value && typeof value.get === 'function') value = value.get() } catch { }
+  return value === undefined || value === null ? fallback : value
+}
+
+function normalizeDrawerLabel(value) {
+  const s = String(value ?? '').replace(/\s+/g, ' ').trim()
+  const chars = Array.from(s)
+  return chars.length >= 2 ? chars.slice(0, 6).join('') : '主会话'
+}
+
+function readUiConfig() {
+  const c = screenConfig
+  const glow = cfgValue(c?.glow, 'soft')
+  const fontSize = cfgValue(c?.fontSize, 'standard')
+  return {
+    autoStart: cfgValue(c?.autoStart, true) === true,
+    showCompanion: cfgValue(c?.showCompanion, true) === true,
+    showInCapture: cfgValue(c?.showInCapture, false) === true,
+    drawerTheme: ['auto', 'light', 'dark'].includes(cfgValue(c?.drawerTheme, 'auto')) ? cfgValue(c?.drawerTheme, 'auto') : 'auto',
+    drawerLabel: normalizeDrawerLabel(cfgValue(c?.drawerLabel, '主会话')),
+    hotkeysEnabled: cfgValue(c?.hotkeysEnabled, true) === true,
+    hotkeyInput: readHotkeyField(cfgValue(c?.hotkeyInput, 'Ctrl+Alt+Space'), 'Ctrl+Alt+Space'),
+    hotkeyVoice: readHotkeyField(cfgValue(c?.hotkeyVoice, 'Ctrl+Alt+V'), 'Ctrl+Alt+V'),
+    hotkeyStop: readHotkeyField(cfgValue(c?.hotkeyStop, 'Ctrl+Alt+S'), 'Ctrl+Alt+S'),
+    autoStatus: cfgValue(c?.autoStatus, true) === true,
+    fullscreenYield: cfgValue(c?.fullscreenYield, true) === true,
+    topmostReassert: cfgValue(c?.topmostReassert, true) === true,
+    takeoverGuard: cfgValue(c?.takeoverGuard, true) === true,
+    trayStatus: cfgValue(c?.trayStatus, true) === true,
+    lookGlow: cfgValue(c?.lookGlow, true) === true,
+    pawStyle: ['sakura', 'sparkle', 'heart', 'blossom'].includes(cfgValue(c?.pawStyle, 'sakura')) ? cfgValue(c?.pawStyle, 'sakura') : 'sakura',
+    bubbleMaterial: ['cloud', 'sakura', 'paper', 'mint'].includes(cfgValue(c?.bubbleMaterial, 'cloud')) ? cfgValue(c?.bubbleMaterial, 'cloud') : 'cloud',
+    bubbleOpacity: Math.max(40, Math.min(100, Math.round(Number(cfgValue(c?.bubbleOpacity, 100)) || 100))),
+    lookGlowTheme: ['classic', 'sakura', 'ocean', 'aurora'].includes(cfgValue(c?.lookGlowTheme, 'classic')) ? cfgValue(c?.lookGlowTheme, 'classic') : 'classic',
+    lookGlowWidth: ['slim', 'mid', 'thick', 'ultra'].includes(cfgValue(c?.lookGlowWidth, 'thick')) ? cfgValue(c?.lookGlowWidth, 'thick') : 'thick',
+    lookGlowSpeed: ['slow', 'calm', 'brisk'].includes(cfgValue(c?.lookGlowSpeed, 'calm')) ? cfgValue(c?.lookGlowSpeed, 'calm') : 'calm',
+    lookGlowStrength: ['soft', 'standard', 'bright'].includes(cfgValue(c?.lookGlowStrength, 'standard')) ? cfgValue(c?.lookGlowStrength, 'standard') : 'standard',
+    glow: ['off', 'soft', 'strong'].includes(glow) ? glow : 'soft',
+    companionColor: ['original', 'ocean', 'lavender', 'peach', 'amber', 'sakura', 'cloud', 'mint', 'butter', 'cocoa'].includes(cfgValue(c?.companionColor, 'original')) ? cfgValue(c?.companionColor, 'original') : 'original',
+    companionShape: ['blob', 'star', 'cloud', 'cat', 'ghost', 'pig'].includes(cfgValue(c?.companionShape, 'blob')) ? cfgValue(c?.companionShape, 'blob') : 'blob',
+    companionScale: (() => { const v = Number(cfgValue(c?.companionScale, 1)); return Number.isFinite(v) ? Math.max(0.7, Math.min(1.4, Math.round(v * 100) / 100)) : 1 })(),
+    reduceMotion: cfgValue(c?.reduceMotion, false) === true,
+    fontSize: fontSize === 'large' ? 'large' : 'standard',
+    resetPositionToken: String(cfgValue(c?.resetPositionToken, '') || ''),
+    voiceEnabled: cfgValue(c?.voiceEnabled, false) === true,
+    voiceAutoSpeak: cfgValue(c?.voiceAutoSpeak, true) === true,
+    voiceMode: cfgValue(c?.voiceMode, 'button') === 'realtime' ? 'realtime' : 'button',
+    voiceWake: cfgValue(c?.voiceWake, false) === true,
+    voiceInterruptKeyword: String(cfgValue(c?.voiceInterruptKeyword, '小助手') ?? '小助手').trim(),
+  }
+}
+
+function applyOverlayConfig(force = false) {
+  if (!overlayStatus().running) return
+  const c = readUiConfig()
+  const hkInput = c.hotkeysEnabled ? (c.hotkeyInput || 'off') : 'off'
+  const hkVoice = c.hotkeysEnabled ? (c.hotkeyVoice || 'off') : 'off'
+  const hkStop = c.hotkeysEnabled ? (c.hotkeyStop || 'off') : 'off'
+  const key = `${c.showCompanion ? 1 : 0}|${c.showInCapture ? 1 : 0}|${c.glow}|${c.companionColor}|${c.companionShape}|${c.reduceMotion ? 1 : 0}|${c.fontSize}|${hkInput}|${hkVoice}|${hkStop}|${c.fullscreenYield ? 1 : 0}|${c.topmostReassert ? 1 : 0}|${c.trayStatus ? 1 : 0}|${c.lookGlow ? 1 : 0}|${c.pawStyle}|${c.bubbleMaterial}|${c.bubbleOpacity}|${c.lookGlowTheme}|${c.lookGlowWidth}|${c.lookGlowSpeed}|${c.lookGlowStrength}|${c.companionScale}`
+  if (force || key !== lastOverlayConfigKey) {
+    lastOverlayConfigKey = key
+    sendOverlay(`CONFIG show=${c.showCompanion ? 1 : 0} showincap=${c.showInCapture ? 1 : 0} glow=${c.glow} color=${c.companionColor} shape=${c.companionShape} reduce=${c.reduceMotion ? 1 : 0} font=${c.fontSize === 'large' ? 115 : 100} hinput=${hkInput} hvoice=${hkVoice} hstop=${hkStop} fullscreen=${c.fullscreenYield ? 1 : 0} topmost=${c.topmostReassert ? 1 : 0} tray=${c.trayStatus ? 1 : 0} lookglow=${c.lookGlow ? 1 : 0} pawstyle=${c.pawStyle} bubblemat=${c.bubbleMaterial} bubblealpha=${c.bubbleOpacity} looktheme=${c.lookGlowTheme} lookwidth=${c.lookGlowWidth} lookspeed=${c.lookGlowSpeed} lookpower=${c.lookGlowStrength} csize=${c.companionScale}`)
+  }
+  if (c.resetPositionToken && c.resetPositionToken !== lastResetToken) {
+    lastResetToken = c.resetPositionToken
+    sendOverlay('RESET_POSITION')
+  }
+}
+
+let overlayRestartTimer = null
+let overlayRestartAttempts = 0
+
+function scheduleOverlayRestart() {
+  try {
+    if (overlayRestartTimer) return
+    if (!readUiConfig().autoStart) return
+    if (overlayRestartAttempts >= 3) return
+    const delay = [1000, 5000, 30000][overlayRestartAttempts] || 30000
+    overlayRestartAttempts += 1
+    noteError('overlayRestart', 'overlay 退出，' + delay + 'ms 后第 ' + overlayRestartAttempts + ' 次自动重启')
+    overlayRestartTimer = setTimeout(async () => {
+      overlayRestartTimer = null
+      try {
+        if (overlayStatus().running) { overlayRestartAttempts = 0; return }
+        await ensureAutoOverlay()
+        if (overlayStatus().running) {
+          overlayRestartAttempts = 0
+          try { sendOverlay('STATUS ok|圆团已自动恢复') } catch { }
+        } else if (overlayRestartAttempts < 3) {
+          scheduleOverlayRestart()
+        } else {
+          const msg = 'overlay 连续 3 次自动重启仍失败：' + (overlayStatus().lastError || 'unknown')
+          noteError('overlayRestart', msg)
+          try { setOverlayLastError(msg) } catch { }
+        }
+      } catch (error) { noteError('overlayRestart', error) }
+    }, delay)
+    if (overlayRestartTimer && typeof overlayRestartTimer.unref === 'function') overlayRestartTimer.unref()
+  } catch (error) { noteError('scheduleOverlayRestart', error) }
+}
+
+async function ensureAutoOverlay() {
+  try {
+    if (!readUiConfig().autoStart) return
+    if (overlayStatus().running) { applyOverlayConfig(); startAutoStatus(); return }
+    await startOverlay({ log: false, onEvent: (line) => handleOverlayEvent(line, null), onExit: () => scheduleOverlayRestart() })
+    overlayRestartAttempts = 0
+    lastOverlayConfigKey = ''
+    startAutoStatus()
+    applyOverlayConfig(true)
+    scheduleChatPush(200)
+  } catch (error) { noteError('ensureAutoOverlay', error) /* 自动启动失败不阻塞 DSH */ }
+}
+
+export function apply(ctx, config) {
+  screenHostCtx = ctx
+  screenConfig = config ?? null
+  ownerSession = configuredOwner()
+  lastResetToken = readUiConfig().resetPositionToken
+  let disposeQuestionGate = null, disposeApprovalGate = null
+  try {
+    disposeQuestionGate = ctx.on('user-questions/request', (request, next) => onQuestionRequest(request, next), { prepend: true })
+  } catch { disposeQuestionGate = null }
+  try {
+    disposeApprovalGate = ctx.on('approval/request', (request, next) => onApprovalRequest(request, next), { prepend: true })
+  } catch { disposeApprovalGate = null }
+  ctx.effect(() => {
+    const disposeLook = ctx.tools.register(TOOL)
+    const disposeHud = ctx.tools.register(HUD)
+    const disposeCheck = ctx.tools.register(CHECK_TOOL)
+    const disposeSetup = ctx.tools.register(SETUP_TOOL)
+    const disposeVoice = ctx.tools.register(VOICE_TOOL)
+    const disposeBackground = ctx.tools.register(BACKGROUND_TOOL)
+    const disposeSessionEvents = ctx.on('session/event', (session, event) => {
+      if (!event) return
+      const sid = String(session?.id || '')
+      if (backgroundTasks.has(sid)) handleBackgroundEvent(sid, event)
+      if (!ownerSession || sid !== ownerSession) return
+      const t = String(event.type || '')
+      if (t === 'turn/end' && streamFollow.owner === ownerSession && streamFollow.text) {
+        streamFollow.text = ''
+      }
+      if (t === 'assistant/message' && voiceInitiatedTurn) {
+        const reply = _contentText(event.data?.message)
+        if (reply) voiceReplyText = reply
+      }
+      if (transcript.owner !== sid) {
+        void startTranscriptLoad()
+      } else if (transcript.loading) {
+        transcript.pending.push(event)
+      } else if ((Number(event.seq) || 0) > transcript.seq) {
+        const seq = Number(event.seq) || 0
+        transcript.seq = Math.max(transcript.seq, seq)
+        if (applyTranscriptEvent(transcript.items, event)) {
+          transcript.rev = (Number(transcript.rev) || 0) + 1
+          scheduleDrawerPush()
+        }
+      }
+      if (t === 'permission/preset') {
+        const preset = String(event.data?.preset ?? '').trim()
+        if (preset && preset !== permissionCurrent) { permissionCurrent = preset; scheduleDrawerPush(0) }
+      }
+      if (t === 'permission/preset' || t === 'sandbox/mode' || t === 'approval/policy') {
+        void syncPermissionFromState()
+      }
+      if (t === 'user/message' || t === 'assistant/message' || t === 'tool/call' || t === 'tool/result'
+        || t === 'turn/start' || t === 'turn/end' || t === 'assistant/attempt') scheduleChatPush()
+      if (t === 'turn/end' && voiceInitiatedTurn) {
+        voiceInitiatedTurn = false
+        const reply = voiceReplyText
+        voiceReplyText = ''
+        if (readUiConfig().voiceAutoSpeak && reply) void speakVoiceNow(reply)
+      }
+    })
+    const disposeSettings = ctx.on('settings/document-updated', (ns) => {
+      if (ns !== 'screen-act' && ns !== '@local/screen-act') return
+      syncOwnerFromConfig()
+      applyOverlayConfig()
+      syncVoiceWake()
+      if (overlayStatus().running) void pollAutoStatus()
+      scheduleDrawerPush(0)
+    })
+    let disposeInputGate = null
+    try {
+      // v0.33 抢输入让路：cua_run_code 前看系统最近输入（由 overlay GetLastInputInfo 报来）。
+      // 用户还在动 → 先等一小会；仍不静 → deny，气泡提示“你接管鼠标啦”，让模型重看屏再继续。
+      disposeInputGate = ctx.on('tools/pre-execute', async (exec, next) => {
+        try {
+          const toolName = String(exec?.name || '')
+          const caller = String(exec?.agent?.id || '')
+          const ownedCall = !ownerSession || !caller || caller === ownerSession
+          // v0.33.1 看屏光分色：原生 read_image（或在 PTC 里 inspect()）→ 琥珀金，和本地 OCR 薄荷绿区分。
+          if ((toolName === 'read_image' || toolName === 'inspect') && ownedCall) {
+            if (overlayStatus().running) { try { sendOverlay(`LOOK NATIVE ${READ_IMAGE_GLOW_TTL_MS}`) } catch { } }
+            return next()
+          }
+          if (toolName !== 'cua_run_code') return next()
+          if (ownerSession && caller && caller !== ownerSession) return next()
+          if (!overlayStatus().running) return next()
+          if (!readUiConfig().takeoverGuard) return next()
+          const quietMs = 600
+          const maxWaitMs = 1200
+          const started = Date.now()
+          while (true) {
+            const idle = currentUserInputIdleMs()
+            if (idle === null || idle >= quietMs) break
+            if (Date.now() - started >= maxWaitMs) {
+              announceUserTakeover()
+              return {
+                kind: 'deny',
+                reason: `用户正在使用鼠标/键盘（最近 ${Math.round(idle)}ms 内有输入）。screen-act 已让路并冒泡提示“你接管鼠标啦，我先停手，等你～”。不要再重试 cua_run_code；先等用户停手或发话，之后用 screen_look 重新看屏再继续。`,
+              }
+            }
+            if (exec?.signal?.aborted) return { kind: 'cancel' }
+            await new Promise((resolve) => setTimeout(resolve, 100))
+          }
+          try {
+            const argsText = JSON.stringify(exec?.arguments ?? '')
+            if (/\binspect\s*\(/.test(argsText)) sendOverlay(`LOOK NATIVE ${READ_IMAGE_GLOW_TTL_MS}`)
+          } catch { }
+          return next()
+        } catch { try { return await next() } catch { return { kind: 'allow' } } }
+      })
+    } catch { disposeInputGate = null }
+    let disposeCuaDrawerYield = null
+    try {
+      // CUA 要移动光标操作时，打开的悬浮会话框可能盖住光标/目标：cua_run_code 执行期间先收起悬浮会话框，结束恢复。
+      disposeCuaDrawerYield = ctx.on('tools/execute', async (exec, next) => {
+        let hid = false
+        try {
+          if (String(exec?.name || '') === 'cua_run_code' && drawerOpenState && overlayStatus().running) {
+            hid = !!sendOverlay('DRAWER 0')
+          }
+        } catch { }
+        try { return await next() } finally {
+          if (hid && !drawerOpenState) { try { sendOverlay('DRAWER 1') } catch { } }
+        }
+      })
+    } catch { disposeCuaDrawerYield = null }
+    return () => {
+      disposeLook()
+      disposeHud()
+      disposeCheck()
+      disposeVoice()
+      disposeBackground()
+      disposeSessionEvents?.()
+      disposeSettings?.()
+      try { disposeInputGate?.() } catch { }
+      try { disposeCuaDrawerYield?.() } catch { }
+      try { disposeQuestionGate?.() } catch { }
+      try { disposeApprovalGate?.() } catch { }
+      _disposeOpenGates()
+      try { streamFollow.abort?.abort?.() } catch { }
+      streamFollow.running = false
+      streamFollow.gen = (Number(streamFollow.gen) || 0) + 1
+      streamFollow.text = ''
+      if (drawerPushTimer) { clearTimeout(drawerPushTimer); drawerPushTimer = null }
+      if (chatPushTimer) { clearTimeout(chatPushTimer); chatPushTimer = null }
+      if (overlayRestartTimer) { clearTimeout(overlayRestartTimer); overlayRestartTimer = null }
+      overlayRestartAttempts = 0
+      stopOwnerWatch()
+      stopAutoStatus()
+      stopVoiceSpeech()
+      stopVoiceWake()
+      screenHostCtx = null
+      screenConfig = null
+      void stopOverlay()
+      void close()
+    }
+  })
+  startOwnerWatch()
+  if (readUiConfig().autoStart) void ensureAutoOverlay()
+  void verifyOwnerStillExists()
+  scheduleChatPush(30)
+  void refreshPermissionCatalog()
+  void syncPermissionFromState()
+  syncVoiceWake()
+  mountScreenActRoute(ctx, '/screen-act/sessions', async (req, res) => {
+    syncOwnerFromConfig()
+    const list = await getVisibleSessions()
+    if (!list.ok) { sendJson(res, 500, { ok: false, error: list.error }); return }
+    const hit = ownerSession ? list.items.find((s) => s.sessionId === ownerSession) : null
+    sendJson(res, 200, {
+      ok: true,
+      ownerSessionId: ownerSession,
+      ownerTitle: hit?.title || '',
+      ownerValid: !ownerSession || !!hit,
+      items: list.items,
+    })
+  })
+  mountScreenActRoute(ctx, '/screen-act/selfcheck', async (req, res) => {
+    syncOwnerFromConfig()
+    sendJson(res, 200, await runSelfCheck(null))
+  })
+  mountScreenActRoute(ctx, '/screen-act/setup', async (req, res) => {
+    syncOwnerFromConfig()
+    sendJson(res, 200, await runSetup(null))
+  })
+  mountScreenActRoute(ctx, '/screen-act/setup-progress', async (req, res) => {
+    sendJson(res, 200, { ok: true, progress: setupProgress })
+  })
+  mountScreenActRoute(ctx, '/screen-act/diagnostics', async (req, res) => {
+    try { sendJson(res, 200, await exportDiagnostics()) } catch (error) { noteError('exportDiagnostics', error); sendJson(res, 500, { ok: false, error: String(error?.message || error) }) }
+  })
+  mountScreenActRoute(ctx, '/screen-act/hotkeys', async (req, res) => {
+    sendJson(res, 200, { ok: true, reports: hotkeyReports })
+  })
+  try { scheduleAutoSelfCheck() } catch { }
+}
+
+// 只给测试用：直接驱动 overlay 事件处理（真机由 Ctrl+Alt+Space 输入条发 SUBMIT）。
+export const __overlayTest = { handleOverlayEvent, submitOverlayText, stopFromOverlay, pollAutoStatus, onQuestionRequest, cuaAuthNotices, queueView: _queueView, zipStore, exportDiagnostics }
+
+const HUD = {
+  name: 'screen_hud',
+  description:
+    '操作可视化（透明叠加层，点击穿透、不抢焦点）：猫爪只用于「提示/演示」，不代替点击。' +
+    'start 启动常驻 overlay(约 200ms)；hint 让猫爪滑到目标点并显示一行小字（如「点：保存」），表示"点这里"的提示，不会点击（point 是兼容别名）；提示期间四周会亮起紫罗兰色“提示模式”边光；猫爪、涟漪和小字约 1.5 秒后自动消失，可用 holdMs 延长（最大 60000），不用手动 clear；' +
+          '真正要替用户点击完成时不要用猫爪：直接用 cua_run_code 的 window.click 等原生电脑操控，DSH 会自动显示蓝色窗口边框 + 虚拟指针（自动电脑操作动画）；用户要求完成实际任务（打开/关闭浏览器、点击、填表等）时，用 cua_run_code 的截图 + screen_look 找坐标 + window.click 真操作，不要只给 hint；' +
+    'status 在右下角显示当前步骤（可配 icon：spin/ok/warn/chat/hand）；clear 清掉光标与状态；stop 关闭进程。' +
+    'say 让屏幕右下角的圆团伙伴冒一个气泡说话（可配 mood 与 emoji）；mood 只换表情；hide/show 隐藏或显示圆团。' +
+    '启动后用户可以按 Ctrl+Alt+Space 弹出一行输入条：Enter 把这句话以 steer 方式发到当前会话（用户可在我干活时插话），Esc 关闭。' +
+    '按 Ctrl+Alt+S 会全停（cancel 当前轮 + 清掉排队消息）；Ctrl+Alt+Space/V/S 都可在设置→小助手设置→全局热键里修改或留空关闭。圆团可拖动（位置会记住，没有双击归位）；悬停 180ms 在圆团上方冒同一只气泡：「说句话 ›」（空闲）或「正在处理… 停」（忙时）——整只气泡可点。输入条贴着圆团并跟着拖动。' +
+    'start 后自动读 sessionController.state：running 时嘴边气泡显示「正在处理…」，空闲自动隐去。' +
+    '坐标：screenX/screenY 是屏幕物理像素；也可以给 shot + shotX/shotY + window（窗口标题片段），插件用 UIA 窗口矩形换算成屏幕坐标。' +
+    'drawer 控制圆团旁的悬浮会话框：text 给 open / close / toggle（默认 toggle）。悬浮会话框显示 owner 会话最近的消息；点圆团也能展开或收起。',
+  parameters: {
+    type: 'object',
+    properties: {
+      action: {
+        type: 'string',
+        enum: ['start', 'stop', 'hint', 'point', 'status', 'clear', 'ripple', 'say', 'mood', 'hide', 'show', 'drawer', 'glow'],
+        description: 'start/stop 管进程；hint 是猫爪提示（不点击，point 为兼容别名）/ripple/status/clear 是绘制指令；say/mood/hide/show 管圆团伙伴；drawer 打开/收起悬浮会话框（text: open/close/toggle）；glow 点亮看屏光 ms 毫秒（测试/演示用；日常不用手动点亮——screen_look→ocr、read_image/inspect→native、hint/point→hint 都是自动的；mode：ocr=本地 OCR / native=原生看图 / hint=提示模式 / takeover=接管警示红）。',
+      },
+      x: { type: 'number', description: 'hint/point/ripple：屏幕物理 X（或配合 shot 时的截图像素 X）。' },
+      y: { type: 'number', description: 'hint/point/ripple：屏幕物理 Y（或配合 shot 时的截图像素 Y）。' },
+      shot: { type: 'string', description: '可选：CUA 截图路径，配合 window 把截图坐标换算成屏幕坐标。' },
+      window: { type: 'string', description: '可选：窗口标题的一部分（换算坐标时需要）。' },
+      label: { type: 'string', description: 'hint/point 的小字，例如「点：保存」。' },
+      holdMs: { type: 'number', description: '可选：hint/point 停留毫秒数，默认 1500，最大 60000；用于演示或让人看清猫爪。' },
+      text: { type: 'string', description: 'status 的状态文本，例如「正在操作 Edge · 第 2/4 步」。' },
+      icon: { type: 'string', description: '可选，status 的图标：spin / ok / warn / chat / hand（默认 spin）。' },
+      mood: { type: 'string', description: '可选，say/mood 用：neutral / happy / thinking / joyful / surprised / grateful。' },
+      emoji: { type: 'string', description: '可选，say 气泡里的小表情：happy / think / shy / idea / wave / cheer，或 - 表示不要。' },
+      ms: { type: 'number', description: '可选，glow 用：看屏光持续毫秒数，默认 15000（上限 60000）。' },
+      mode: { type: 'string', enum: ['ocr', 'native', 'hint', 'takeover'], description: '可选，仅 glow 用：ocr = 本地 OCR（默认），native = 原生看图，hint = 提示模式边光，takeover = 接管警示红（都随「看屏光配色」设置）。' },
+    },
+    required: ['action'],
+    additionalProperties: false,
+  },
+  output: {
+    schema: {},
+    render: (_args, value) => [{ type: 'text', text: String(value?.text ?? value) }],
+  },
+  timeoutMs: 60_000,
+  isConcurrencySafe: () => true,
+  async execute(args, exec) {
+    const action = String(args?.action ?? '')
+    const callerId = exec?.agent?.id ? String(exec.agent.id) : ''
+    if (callerId && !ownerSession) await claimOwnerIfNeeded(callerId)
+    if (callerId && ownerSession === callerId) ownerAgent = exec.agent
+    if (callerId && ownerSession && callerId !== ownerSession) {
+      return { ok: false, text: `桌面圆团已接入另一个会话${await describeOwner()}，本次 screen_hud 没有执行，也没有改动接入关系。请到 设置 → 小助手设置 → 接入的会话 里更换或解除接入。` }
+    }
+    const onOverlayEvent = (line) => handleOverlayEvent(line, exec)
+    if (action === 'glow') {
+      if (!readUiConfig().lookGlow) return { ok: false, text: '看屏光已在设置里关闭（设置 → 小助手设置 → 界面与显示 → 看屏光）。' }
+      const ms = Math.max(0, Math.min(60000, Number.isFinite(Number(args?.ms)) ? Number(args.ms) : 15000))
+      const mode = ['native', 'hint', 'takeover'].includes(args?.mode) ? args.mode : 'ocr'
+      const sent = sendOverlay(`LOOK ${mode.toUpperCase()} ` + Math.round(ms))
+      const glowNames = { classic: ['薄荷绿', '琥珀金', '紫罗兰', '警示红'], sakura: ['樱粉', '奶油黄', '薄荷青', '警示红'], ocean: ['海盐蓝', '珊瑚橙', '柠檬金', '警示红'], aurora: ['青绿', '紫罗兰', '樱粉', '警示红'] }[readUiConfig().lookGlowTheme] || ['薄荷绿', '琥珀金', '紫罗兰', '警示红']
+      const modeLabel = mode === 'native' ? '原生看图（' + glowNames[1] + '）' : mode === 'hint' ? '提示模式（' + glowNames[2] + '）' : mode === 'takeover' ? '接管警示（' + glowNames[3] + '）' : '本地 OCR（' + glowNames[0] + '）'
+      return { ok: sent, text: sent ? `${modeLabel}看屏光已点亮 ${Math.round(ms / 100) / 10} 秒` : 'overlay 没在运行' }
+    }
+    if (action === 'drawer') {
+      const rawText = String(args?.text ?? '').trim()
+      const v = rawText.toLowerCase()
+      const cmd = v === 'open' || v === '1' ? '1' : v === 'close' || v === '0' ? '0' : 'toggle'
+      const sent = sendOverlay('DRAWER ' + cmd)
+      if (sent) scheduleChatPush(30)
+      return { ok: sent, text: sent ? '悬浮会话框已' + (cmd === '1' ? '展开' : cmd === '0' ? '收起' : '切换') : 'overlay 没在运行' }
+    }
+    if (action === 'start') {
+      const r = await startOverlay({ log: false, onEvent: onOverlayEvent })
+      const s = overlayStatus()
+      lastOverlayConfigKey = ''
+      applyOverlayConfig(true)
+      startAutoStatus()
+      scheduleChatPush(30)
+      return { ok: true, started: r.started, pid: s.pid, text: `overlay 已启动（pid ${s.pid}${r.started ? '' : '，复用'}）。点击穿透、不抢焦点。按 Ctrl+Alt+Space 可以给我发话，Ctrl+Alt+S 停（都能在小助手设置→全局热键里改或关闭）；悬停圆团出现按钮。自动状态跟随已开。` }
+    }
+    if (action === 'stop') {
+      stopAutoStatus()
+      lastOverlayConfigKey = ''
+      await stopOverlay()
+      return { ok: true, text: 'overlay 已停止，进程已退出。' }
+    }
+    const running = overlayStatus().running
+    if (!running) {
+      await startOverlay({ log: false, onEvent: onOverlayEvent })
+      lastOverlayConfigKey = ''
+      applyOverlayConfig(true)
+      startAutoStatus()
+      scheduleChatPush(30)
+    }
+    if (action === 'hint' || action === 'point' || action === 'ripple') {
+      let sx = Number(args?.x)
+      let sy = Number(args?.y)
+      if (!Number.isFinite(sx) || !Number.isFinite(sy)) return { ok: false, text: 'hint/point/ripple 需要 x 和 y' }
+      let via = 'screen'
+      if (typeof args?.shot === 'string' && typeof args?.window === 'string') {
+        const conv = await shotToScreen(args.shot, sx, sy, args.window)
+        sx = conv.x
+        sy = conv.y
+        via = `shot→screen（scale ${conv.scaleX.toFixed(2)}）`
+      }
+      const label = typeof args?.label === 'string' ? args.label.replace(/\s+/g, ' ').slice(0, 20) : ''
+      const holdWanted = Number(args?.holdMs)
+      const holdMs = Number.isFinite(holdWanted) && holdWanted > 0 ? Math.max(500, Math.min(60000, Math.round(holdWanted))) : 0
+      const cmd = action === 'ripple' ? `RIPPLE ${sx} ${sy}` : holdMs > 0 ? `POINTHOLD ${holdMs} ${sx} ${sy}${label ? ` ${label}` : ''}` : `POINT ${sx} ${sy}${label ? ` ${label}` : ''}`
+      // 提示模式：同一停留时长点亮一圈紫罗兰边光，和 OCR / 原生看图的光色区分。
+      if (action !== 'ripple') sendOverlay('LOOK HINT ' + Math.min(60000, holdMs > 0 ? holdMs : 1500))
+      const sent = sendOverlay(cmd)
+      const what = action === 'hint' ? '猫爪提示（不点击）' : action === 'point' ? '猫爪提示（不点击，point）' : 'ripple'
+      return { ok: sent, x: sx, y: sy, via, text: sent ? `${what} → (${sx},${sy}) [${via}]${label ? ` 标签「${label}」` : ''}${holdMs > 0 ? ` 停留 ${holdMs}ms` : ''}` : 'overlay 没在运行，指令未发送' }
+    }
+    if (action === 'status') {
+      const text = typeof args?.text === 'string' ? args.text.replace(/\s+/g, ' ').slice(0, 60) : ''
+      const icon = typeof args?.icon === 'string' && ['spin', 'ok', 'warn', 'chat', 'hand'].includes(args.icon) ? args.icon : ''
+      const sent = sendOverlay(text ? `STATUS ${icon ? `${icon}|` : ''}${text}` : 'STATUS ')
+      return { ok: sent, text: sent ? `状态条：${text || '(清空)'}` : 'overlay 没在运行' }
+    }
+    if (action === 'say') {
+      const text = typeof args?.text === 'string' ? args.text.replace(/\s+/g, ' ').slice(0, 120) : ''
+      if (!text) return { ok: false, text: 'say 需要 text' }
+      const mood = typeof args?.mood === 'string' ? args.mood.replace(/[^a-z]/g, '').slice(0, 20) || '-' : '-'
+      const emoji = typeof args?.emoji === 'string' ? (args.emoji === '-' ? '-' : args.emoji.replace(/[^a-z]/g, '').slice(0, 10) || '-') : '-'
+      const sent = sendOverlay(`SAY ${mood}|${emoji}|${text}`)
+      return { ok: sent, text: sent ? `圆团说：${text}` : 'overlay 没在运行' }
+    }
+    if (action === 'mood') {
+      const mood = typeof args?.mood === 'string' ? args.mood.replace(/[^a-z]/g, '').slice(0, 20) : ''
+      const sent = sendOverlay(`MOOD ${mood}`)
+      return { ok: sent, text: sent ? `圆团表情：${mood || '(不变)'}` : 'overlay 没在运行' }
+    }
+    if (action === 'hide') {
+      const sent = sendOverlay('HIDE')
+      return { ok: sent, text: sent ? '圆团已隐藏' : 'overlay 没在运行' }
+    }
+    if (action === 'show') {
+      const sent = sendOverlay('SHOW')
+      return { ok: sent, text: sent ? '圆团已显示' : 'overlay 没在运行' }
+    }
+    if (action === 'clear') {
+      const sent = sendOverlay('CLEAR')
+      return { ok: sent, text: sent ? '已清掉光标与状态' : 'overlay 没在运行' }
+    }
+    return { ok: false, text: `未知 action：${action}` }
+  },
+}
+
+const CHECK_TOOL = {
+  name: 'screen_act_check',
+  description:
+    '检查 screen-act 的运行环境（只读，不改配置）：平台、DSH Host 接口、已接入的会话、桌面圆团 overlay、本地 OCR 自检、官方 CUA 是否可用，以及当前模型有没有声明支持图片输入。' +
+    '发现「模型没有声明图片输入」时，本地 OCR 仍可用，但原生看图与 OCR 不可靠时的自动补看会用不了。',
+  parameters: { type: 'object', properties: {}, additionalProperties: false },
+  output: { schema: {}, render: (_args, value) => [{ type: 'text', text: String(value?.text ?? value) }] },
+  timeoutMs: 60_000,
+  isConcurrencySafe: () => true,
+  async execute(_args, exec) {
+    return runSelfCheck(exec)
+  },
+}
+
+const SETUP_TOOL = {
+  name: 'screen_act_setup',
+  description:
+    '一键部署 screen-act 的运行环境：自动接入当前会话、启动桌面圆团 overlay（必要时打开随 DSH 启动）、预热本地 OCR（第一次会自动下载约 30MB 模型），最后做一次自检。若当前模型没有声明图片输入，会给出修法：DSH 设置 → 模型 → 展开该模型 → Input types 勾上 Image（保留 Text）→ Apply（DeepSeek 写 inputModalities，pi-ai 写 input: [text, image]）。装好插件后调用一次即可，不用先去设置页点自检。',
+  parameters: { type: 'object', properties: {}, additionalProperties: false },
+  output: { schema: {}, render: (_args, value) => [{ type: 'text', text: String(value?.text ?? value) }] },
+  timeoutMs: 300_000,
+  isConcurrencySafe: () => true,
+  async execute(_args, exec) {
+    return runSetup(exec)
+  },
+}
+
+const VOICE_TOOL = {
+  name: 'screen_act_voice',
+  description:
+    '语音入口（复用 DSH 官方语音输入/朗读服务）：speak 让圆团朗读 text；listen 开始一次语音输入——' +
+    '说完静音约 1 秒自动停，转写成文字发到当前 owner 会话（与打字发送同一条路径）；stop 停止正在进行的朗读；' +
+    'status 查看语音状态；selftest 做一次 TTS→STT 往返自检（会花少量云端语音额度）。用户也可按 Ctrl+Alt+V 触发 listen。默认不占麦克风。',
+  parameters: {
+    type: 'object',
+    properties: {
+      action: { type: 'string', enum: ['speak', 'listen', 'listen-test', 'listen-test-local', 'stop', 'status', 'selftest', 'prepare-local'] },
+      text: { type: 'string', description: 'speak 要朗读的文字' },
+    },
+    required: ['action'],
+    additionalProperties: false,
+  },
+  output: { schema: {}, render: (_args, value) => [{ type: 'text', text: String(value?.text ?? value) }] },
+  timeoutMs: 60_000,
+  async execute(args) {
+    const a = String(args?.action ?? '')
+    if (a === 'speak') {
+      const r = await speakVoiceNow(args?.text)
+      return { ok: r.ok, text: r.ok ? `开始朗读（${r.chars} 字）` : String(r.error || '朗读失败') }
+    }
+    if (a === 'listen') return await startVoiceListen()
+    if (a === 'listen-test') return await startVoiceListen(true)
+    if (a === 'listen-test-local') return await startVoiceListen(true, false, 'sensevoice-local')
+    if (a === 'stop') { stopVoiceSpeech(); syncVoiceWake(); return { ok: true, text: '朗读已停' } }
+    if (a === 'selftest') {
+      try {
+        const tts = screenHostCtx?.get?.('textToSpeech')
+        if (!tts) return { ok: false, text: '没有 textToSpeech 服务' }
+        const raw = String(args?.text || '').trim()
+        const localMode = raw.startsWith('local:')
+        const sampleText = localMode ? raw.slice(6).trim() : raw
+        const sample = sampleText || '这是屏幕助手语音自检，你好。'
+        const spec = tts.resolve({ text: sample })
+        const chunks = []
+        for await (const c of tts.synthesize(spec, new AbortController().signal)) chunks.push(Buffer.from(c))
+        let rate = 24000
+        try { rate = spec.provider.info.audio.sampleRate || rate } catch { }
+        const pcm = Buffer.concat(chunks)
+        const wav = wavFromPcm(rate === 16000 ? pcm : resamplePcm16(pcm, rate, 16000), 16000)
+        const tAsr = Date.now()
+        const text = await transcribeWavBuffer(wav, localMode ? 'sensevoice-local' : '', localMode ? 'zh' : '')
+        const asrMs = Date.now() - tAsr
+        return { ok: true, text: `往返自检${localMode ? '（本地）' : ''}：${JSON.stringify(text)}（识别 ${asrMs}ms，${lastAsrProvider}，合成 ${chunks.reduce((n, c) => n + c.length, 0)} 字节 PCM）` }
+      } catch (error) { return { ok: false, text: '往返自检失败：' + String(error?.message ?? error) } }
+    }
+    if (a === 'prepare-local') {
+      const stt = screenHostCtx?.get?.('speechToText')
+      if (!stt) return { ok: false, text: '没有 speechToText 服务' }
+      try { stt.prepare('sensevoice-local'); return { ok: true, text: '已开始准备本地 SenseVoice（在后台下载/加载，不会马上好）' } }
+      catch (error) { return { ok: false, text: String(error?.message ?? error) } }
+    }
+    if (a === 'status') {
+      return {
+        ok: true,
+        text: JSON.stringify({
+          captureBusy: voiceCaptureBusy, speaking: Boolean(voiceSpeakChild), voiceInitiatedTurn,
+          drawerOpen: drawerOpenState,
+          wakeListening: voiceWakeLoopActive, wakeReady: voiceWakeReady,
+          wakeKws: Boolean(voiceKws), wakeKwsAec: voiceKwsAec, wakeKeyword: voiceKwsKeyword,
+          wakeLastHeard: voiceWakeLastHeard, wakeLastError: voiceWakeLastError,
+          wakeLastRec: voiceWakeLastRec,
+          lastTiming: voiceLastTiming,
+          speechSelection: (() => { try { return screenHostCtx?.get?.('speechToText')?.snapshot?.()?.selection || null } catch { return null } })(),
+          lastText: voiceLastText, config: (() => { const c = readUiConfig(); return { voiceEnabled: c.voiceEnabled, voiceAutoSpeak: c.voiceAutoSpeak, voiceMode: c.voiceMode, voiceWake: c.voiceWake, keyword: c.voiceInterruptKeyword } })(),
+        }),
+      }
+    }
+    return { ok: false, text: '未知 action：' + a }
+  },
+}
+
+const BACKGROUND_TOOL = {
+  name: 'screen_act_background',
+  description:
+    '双轨：把耗时/独立的后台任务派到一个新建的普通 DSH 会话里执行，不占用当前对话，也不修改 owner。' +
+    'action=start：text 传任务，立即返回 backgroundId 和 sessionId；list：查看所有后台任务；' +
+    'result：id 传 backgroundId 或 sessionId，取回该任务最后一段 assistant 正文；cancel：id 传 backgroundId 或 sessionId，取消执行。' +
+    '后台会话会出现在主窗口侧栏，是真正的 DSH 会话；结果不会自动插进当前对话，用 result 取。',
+  parameters: {
+    type: 'object',
+    properties: {
+      action: { type: 'string', enum: ['start', 'list', 'result', 'cancel'] },
+      text: { type: 'string', description: 'start 的任务内容' },
+      id: { type: 'string', description: 'backgroundId 或 sessionId（result / cancel 用）' },
+    },
+    required: ['action'],
+    additionalProperties: false,
+  },
+  output: { schema: {}, render: (_args, value) => [{ type: 'text', text: String(value?.text ?? value) }] },
+  timeoutMs: 60_000,
+  async execute(args) {
+    const a = String(args?.action ?? '')
+    if (a === 'start') return await startBackgroundTask(args?.text)
+    if (a === 'list') {
+      const list = [...backgroundTasks.values()]
+      return { ok: true, text: list.length ? list.map((t) => `${t.id} · ${t.status} · ${shortSessionId(t.sessionId)} · ${t.task.slice(0, 80)}`).join('\n') : '没有后台任务' }
+    }
+    if (a === 'result' || a === 'cancel') {
+      const rec = _findBackground(args?.id)
+      if (!rec) return { ok: false, text: '找不到这个后台任务：' + String(args?.id ?? '') }
+      if (a === 'cancel') {
+        try {
+          const sc = screenHostCtx?.get?.('sessionController')
+          await sc.cancel({ sessionId: rec.sessionId })
+          return { ok: true, text: `已请求取消 ${rec.id}` }
+        } catch (error) { return { ok: false, text: '取消失败：' + String(error?.message ?? error).slice(0, 160) } }
+      }
+      return { ok: true, backgroundId: rec.id, sessionId: rec.sessionId, status: rec.status, text: `${rec.id} · ${rec.status}\n${rec.lastText || '（还没有输出）'}` }
+    }
+    return { ok: false, text: '未知 action：' + a }
+  },
+}

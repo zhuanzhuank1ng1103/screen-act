@@ -1,4 +1,4 @@
-// screen-act v0.59.0 · docs split + source split
+// screen-act v0.60.0 · voice-kws on-demand + CI/tests
 /**
  * screen-act · Host 插件
  *
@@ -12,17 +12,87 @@ import { analyzeShotForBlank, captureGdiFallback } from './lib/gdi-capture.mjs'
 import { startOverlay, stopOverlay, sendOverlay, overlayStatus, shotToScreen, checkRuntimeDeps, setOverlayLastError } from './lib/overlay.mjs'
 import { zipStore } from './lib/diag-zip.mjs'
 import { recordVoice, playWav } from './lib/voice.mjs'
-import { startKeywordEngine } from './lib/voice/kws/engine.mjs'
-import { recordWithSilero } from './lib/voice/kws/vad-record.mjs'
 import { readFile, writeFile, unlink } from 'node:fs/promises'
 import { existsSync, readdirSync, readFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { homedir, release, tmpdir } from 'node:os'
 import { randomUUID } from 'node:crypto'
 import { execFileSync, spawn } from 'node:child_process'
 import z from '@deepseek-ai/schemastery'
 
 export const inject = ['tools']
+
+// ---- v0.60：语音唤醒栈（45MB）不再随 npm 包发；首次启用语音时按需下载 ----
+const VOICE_KWS_BUNDLED_DIR = join(dirname(fileURLToPath(import.meta.url)), 'voice-kws')
+const VOICE_KWS_ASSET_URL = 'https://github.com/zhuanzhuank1ng1103/screen-act/releases/download/v0.59.0/voice-kws-v1.zip'
+let voiceKwsModulesCache = null
+let voiceKwsDownloadPromise = null
+let voiceKwsDownloadPct = -1
+let voiceKwsStarting = false
+
+function voiceKwsLocalDir() {
+  const userDir = join(process.env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local'), 'screen-act', 'voice-kws')
+  for (const d of [VOICE_KWS_BUNDLED_DIR, process.env.SCREEN_ACT_VOICE_KWS_DIR || '', userDir]) {
+    if (d && existsSync(join(d, 'engine.mjs'))) return d
+  }
+  return ''
+}
+
+async function loadVoiceKwsModules() {
+  const dir = voiceKwsLocalDir()
+  if (!dir) throw new Error('voice-kws 未安装：启用语音会自动下载，或设 SCREEN_ACT_VOICE_KWS_DIR')
+  if (voiceKwsModulesCache && voiceKwsModulesCache.dir === dir) return voiceKwsModulesCache
+  const [eng, vad] = await Promise.all([
+    import(pathToFileURL(join(dir, 'engine.mjs')).href),
+    import(pathToFileURL(join(dir, 'vad-record.mjs')).href),
+  ])
+  voiceKwsModulesCache = { dir, startKeywordEngine: eng.startKeywordEngine, recordWithSilero: vad.recordWithSilero }
+  return voiceKwsModulesCache
+}
+
+async function ensureVoiceKws() {
+  const have = voiceKwsLocalDir()
+  if (have) return have
+  if (voiceKwsDownloadPromise) return voiceKwsDownloadPromise
+  voiceKwsDownloadPromise = (async () => {
+    const dest = join(process.env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local'), 'screen-act', 'voice-kws')
+    const zip = join(tmpdir(), 'screen-act-voice-kws-v1-' + process.pid + '.zip')
+    try { sendOverlay('STATUS spin|首次使用语音：正在下载语音组件…') } catch { }
+    let res
+    try { res = await fetch(VOICE_KWS_ASSET_URL, { redirect: 'follow' }) } catch (error) { throw new Error('联网失败：' + String(error?.message || error).slice(0, 120)) }
+    if (!res.ok || !res.body) throw new Error('下载失败 HTTP ' + res.status)
+    const total = Number(res.headers.get('content-length') || 0)
+    const reader = res.body.getReader()
+    const chunks = []
+    let got = 0
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      chunks.push(Buffer.from(value))
+      got += value.length
+      const pct = total ? Math.min(99, Math.round(got / total * 100)) : -1
+      if (pct !== voiceKwsDownloadPct) { voiceKwsDownloadPct = pct; try { sendOverlay('STATUS spin|正在下载语音组件… ' + (pct >= 0 ? pct + '%' : '')) } catch { } }
+    }
+    await writeFile(zip, Buffer.concat(chunks))
+    mkdirSync(dest, { recursive: true })
+    await new Promise((resolve, reject) => {
+      // 用 Windows 自带 bsdtar 解 zip（从 Node spawn 的 powershell 可能加载不了 Expand-Archive 模块）
+      const p = spawn('tar', ['-xf', zip, '-C', dest], { windowsHide: true })
+      p.on('error', reject)
+      p.on('exit', (code) => code === 0 ? resolve() : reject(new Error('解压失败 code=' + code)))
+    })
+    try { await unlink(zip) } catch { }
+    const dir = voiceKwsLocalDir()
+    if (!dir) throw new Error('解压完仍找不到 voice-kws')
+    voiceKwsModulesCache = null
+    try { sendOverlay('STATUS ok|语音组件已就绪') } catch { }
+    return dir
+  })().catch((error) => { try { sendOverlay('STATUS warn|语音组件下载失败：' + String(error?.message || error).slice(0, 70)) } catch { }; throw error }).finally(() => { voiceKwsDownloadPromise = null })
+  return voiceKwsDownloadPromise
+}
+
+
 const PLUGIN_VERSION = (() => { try { return String(JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version || '') } catch { return '' } })()
 const recentErrors = []
 function noteError(where, error) { try { recentErrors.push({ at: new Date().toISOString(), where, message: String((error && error.message) || error).slice(0, 500) }); if (recentErrors.length > 25) recentErrors.shift() } catch { } }
@@ -448,6 +518,14 @@ async function finalizeScreenLookResult(result, args, exec) {
   }
 
   if (result.nativeVision?.used) return result
+  // 低置信度时给用户一句不打断流程的轻提示（节流，避免连续刷屏）
+  try {
+    const _now = Date.now()
+    if (!globalThis.__screenActLowHintAt || _now - globalThis.__screenActLowHintAt > 5000) {
+      globalThis.__screenActLowHintAt = _now
+      sendOverlay('SAY neutral|think|这次没看清，换一种方式补看～')
+    }
+  } catch { }
   const shot = args.shot
   const head = `\n\n⚠ OCR 这次不可靠：${why}。`
   const route = await nativeVisionRoute(exec)
@@ -2190,9 +2268,11 @@ async function startVoiceListen(dryRun = false, interrupt = false, forceProvider
   if (voiceWakeAt) { timing.wakeToStartMs = tStart - voiceWakeAt; voiceWakeAt = 0 }
   try {
     if (!dryRun) { try { sendOverlay('DRAWER 1') } catch { } }
+    try { await ensureVoiceKws() } catch (error) { throw new Error('语音组件下载失败（首次需要联网约 20MB）：' + String(error?.message || error).slice(0, 160)) }
     sendVoiceUi('listening')
     sendOverlay('VOICELEVEL 0')
     const tRecStart = Date.now()
+    const { recordWithSilero } = await loadVoiceKwsModules()
     const rec = await recordWithSilero({
       maxSeconds: 30, noSpeechMs: 5000,
       onChild: (c) => { voiceListenChild = c },
@@ -2298,6 +2378,7 @@ function stopVoiceWake() {
 
 function syncVoiceWake() {
   const cfg = readUiConfig()
+  if (cfg.voiceEnabled && !voiceKwsLocalDir()) { void ensureVoiceKws().catch((error) => { noteError('voiceKwsDownload', error) }) }
   const want = cfg.voiceMode === 'realtime' && cfg.voiceEnabled && !voiceCaptureBusy && !voiceWakeProcessing
   if (!want) {
     if (voiceKws || voiceWakeLoopActive) stopVoiceWake()
@@ -2310,13 +2391,17 @@ function syncVoiceWake() {
     stopVoiceWake()
   }
   if (Date.now() - voiceKwsErrorAt < 4000) return
-  startRealtimeKws(cfg)
+  if (voiceKwsStarting) return
+  voiceKwsStarting = true
+  void startRealtimeKws(cfg).finally(() => { voiceKwsStarting = false })
 }
 
-function startRealtimeKws(cfg) {
+async function startRealtimeKws(cfg) {
   const keyword = String(cfg.voiceInterruptKeyword || '小助手').trim() || '小助手'
   let engine = null
   try {
+    await ensureVoiceKws()
+    const { startKeywordEngine } = await loadVoiceKwsModules()
     engine = startKeywordEngine({
       keyword,
       onHit: () => {
@@ -3007,7 +3092,7 @@ export function apply(ctx, config) {
 }
 
 // 只给测试用：直接驱动 overlay 事件处理（真机由 Ctrl+Alt+Space 输入条发 SUBMIT）。
-export const __overlayTest = { handleOverlayEvent, submitOverlayText, stopFromOverlay, pollAutoStatus, onQuestionRequest, cuaAuthNotices, queueView: _queueView, zipStore, exportDiagnostics }
+export const __overlayTest = { handleOverlayEvent, submitOverlayText, stopFromOverlay, pollAutoStatus, onQuestionRequest, cuaAuthNotices, queueView: _queueView, zipStore, exportDiagnostics, ensureVoiceKws, voiceKwsLocalDir, loadVoiceKwsModules }
 
 const HUD = {
   name: 'screen_hud',

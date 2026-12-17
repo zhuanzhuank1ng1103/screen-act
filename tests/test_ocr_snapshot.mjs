@@ -13,8 +13,15 @@ const CASES = [
 
 for (const c of CASES) {
   test('OCR snapshot ' + c.file + ' (key lines ±3px)', async (t) => {
-    if (await ocrModelBytes() < 30000000) { t.skip('OCR 模型未下载（先一键部署）'); return }
+    if (await ocrModelBytes() < 30000000) {
+      if (process.env.SCREEN_ACT_REQUIRE_OCR_MODEL === '1') assert.fail('OCR 模型未下载：CI 需先 node scripts/warm-ocr.mjs')
+      t.skip('OCR 模型未下载（先一键部署）'); return
+    }
+    const _t0 = Date.now()
     const r = await look(join(here, 'fixtures', c.file), {})
+    const _ms = Date.now() - _t0
+    const _max = Number(process.env.SCREEN_ACT_OCR_MAX_MS || 15000)
+    assert.ok(_ms < _max, 'OCR 耗时 ' + _ms + 'ms 超过门槛 ' + _max + 'ms（可用 SCREEN_ACT_OCR_MAX_MS 放宽/收紧）')
     const lines = r.lines || []
     const text = lines.map((l) => l.text).join(' ')
     assert.ok(/SCREEN/.test(text), '应识别出 SCREEN: ' + text)
@@ -31,7 +38,10 @@ for (const c of CASES) {
 }
 
 test('OCR coordinates scale proportionally (900 → 1350 = ×1.5)', async (t) => {
-  if (await ocrModelBytes() < 30000000) { t.skip('OCR 模型未下载（先一键部署）'); return }
+  if (await ocrModelBytes() < 30000000) {
+      if (process.env.SCREEN_ACT_REQUIRE_OCR_MODEL === '1') assert.fail('OCR 模型未下载：CI 需先 node scripts/warm-ocr.mjs')
+      t.skip('OCR 模型未下载（先一键部署）'); return
+    }
   const a = await look(join(here, 'fixtures', 'ocr-900.png'), {})
   const b = await look(join(here, 'fixtures', 'ocr-1350.png'), {})
   const sa = (a.lines || []).find((l) => l.text === 'SCREEN')

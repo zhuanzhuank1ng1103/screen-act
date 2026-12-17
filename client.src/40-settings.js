@@ -186,10 +186,10 @@
         h('span', { className: 'sa-chip-k' }, label), h('b', null, val))
 
       const voiceCard = h('section', { className: 'sa-card', id: 'sa-voice' },
-        sectionHead('01', '语音', '决定小助手怎么听、怎么说。语音识别使用 DSH 自带的语音服务，不用时会放开麦克风。'),
+        sectionHead('01', '语音（实验功能 · 默认关闭）', '语音还在打磨，默认关闭；要用再到下面打开。打开后首次会下载约 20MB 的语音组件（有进度）；识别用 DSH 自带的语音服务，不用时不占麦。'),
         h(Row, {
-          label: '启用语音输入',
-          desc: '打开后可以用语音说话：点悬浮会话框里的话筒，或按语音热键开始听；说完会自动停下并发送给当前会话。',
+          label: '启用语音输入（实验功能）',
+          desc: '打开后可以用语音说话：点悬浮会话框里的话筒，或按语音热键开始听；说完会自动停下并发送给当前会话。首次打开会下载语音组件（约 20MB）。',
           disabled,
           control: h('input', { type: 'checkbox', className: 'sa-check', 'aria-label': '启用语音输入', checked: value.voiceEnabled !== false, disabled, onChange: e => setField('voiceEnabled', e.target.checked) }),
         }),
@@ -782,7 +782,7 @@
         h('div', null,
           h('p', { className: 'sa-footer' }, '单击圆团可以展开或收起悬浮会话框；悬浮会话框会显示当前会话的思考、工具调用、文字回答和后台任务。'),
           h('p', { className: 'sa-footer' }, '屏幕上的猫爪只是位置提示，不会代替你点击；真正的点击由电脑操控的蓝色指针完成。'),
-          h('p', { className: 'sa-footer sa-version' }, 'screen-act 0.59.0 · 设置立即保存并生效'),
+          h('p', { className: 'sa-footer sa-version' }, 'screen-act 0.60.0 · 设置立即保存并生效'),
         ),
       )
     }

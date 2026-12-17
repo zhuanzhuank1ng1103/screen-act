@@ -1,5 +1,15 @@
 # 更新日志
 
+## 0.60.0 — 下一阶段规划 1-9：发布门禁 / CI / 协议与 schema 测试 / 语音按需 / 瘦身
+- **0.59.0 收尾**：打 tag v0.59.0 + GitHub Release（0.56–0.59 用户视角 notes）；CHANGELOG 的「仅本地未发布」已改。
+- **2 发布门**：`prepublishOnly = npm run build:client && npm test`；新增 `tests/test_client_build.mjs`（client.src 拼回逐字节 == client.js）。
+- **3 CI**：`.github/workflows/test.yml`（windows-latest / Node 24 / pnpm 11 / 缓存&预热 OCR 模型 / `SCREEN_ACT_REQUIRE_OCR_MODEL=1` 缺模型直接 fail / `node scripts/check-syntax.mjs` / pnpm test）。
+- **4 两条测试**：HELLO 解析抽成纯函数 `parseOverlayHello`/`checkOverlayHandshake`（`tests/test_overlay_protocol.mjs`）；`tests/test_config_schema.mjs` 遍历 Config.dict 35 字段断言都有默认值 + 关键字段 voiceEnabled=false / companionScale=1。
+- **5 语音 45MB 按需下载**：`lib/voice/kws` → 顶层 `voice-kws/`（不在 npm files）；index.js 去掉顶层 import 改 `loadVoiceKwsModules()`（动态 import）；`ensureVoiceKws()` 首次 voiceEnabled 或实时唤醒时从 GitHub Release 资产 `voice-kws-v1.zip`（21.6MB）下载到 `%LOCALAPPDATA%\screen-act\voice-kws`（进度 status、失败提示；`SCREEN_ACT_VOICE_KWS_DIR` 可离线覆盖）；解压用 Windows 自带 tar。
+- **6 files 精简**：去 tests、client.src（README.dev/docs 保留，避免 npm 页面死链）。npm pack --dry-run：**236 files / 7.66MB / 12.1MB unpacked**（原 364 / 30MB / 59.9MB）。
+- **8 文档与规范**：`CONTRIBUTING.md`、`.github/ISSUE_TEMPLATE/bug_report.yml`（系统版本 / DPI 与显示器 / 诊断包 / 复现步骤）、`scripts/check-syntax.mjs`（46 文件通过）；设置页语音区标「实验功能 · 默认关闭」。
+- **9 可选三项**：预览图 64 张 PNG→WebP（276KB→139KB，client.js 431KB→248KB）；OCR 低置信度时圆团轻气泡「这次没看清，换一种方式补看～」（5s 节流）；OCR 快照加宽松耗时门槛 15s（SCREEN_ACT_OCR_MAX_MS 可覆盖）。
+- 验证：npm test 15/15；check-syntax 46 文件 0 失败；重载 screen_act_check 全过；npm pack 不含 voice-kws/tests/client.src。
 ## 0.59.0 — 最后一批：README 分两版 + 源文件按职责拆分
 - **11 README 分两版**：README.md → 给朋友的一页版（三步安装、怎么说、四种常见故障：热键冲突/截图空白/圆团不显示/模型下载失败、诊断包、开发者版链接）；原详细 README → README.dev.md 开发者版（架构、原理、全功能、边界）。package.json files 加 README.dev.md 与 tests。
 - **10 按职责拆大文件**：
@@ -7,7 +17,7 @@
   - client.js → client.src/ 五个部件（00-head / 10-previews / 20-state / 30-styles / 40-settings）+ scripts/build-client.mjs（npm run build:client）拼回；验证重建结果与拆分前逐字节一致。
   - index.js → lib/diag-zip.mjs（ZIP 写入器）+ lib/descriptions.mjs（screen_look 工具说明），index.js 改 import。
 - 过程事故与恢复：重构 index.js 时切片写错丢尾部、无备份 → 用截断前半（含 0.56–0.58 改动）+ 0.55.5 开源副本尾部重建并重放尾部修改；重建后 import/自检/诊断导出/测试均通过。
-- 验证：npm test 8/8；ensureBuilt 编译通过（overlay-c514d8386e62.exe）；重载 screen_act_check 全过；版本 0.59.0 仅本地未发布。
+- 验证：npm test 8/8；ensureBuilt 编译通过（overlay-c514d8386e62.exe）；重载 screen_act_check 全过；版本 0.59.0 已发布（npm latest + GitHub tag v0.59.0 + Release）。
 ## 0.58.0 — 第三批：overlay 崩溃自愈 + 行协议版本握手
 - **06 overlay 子进程异常退出自愈**：startOverlay 新增 onExit 回调（只有真正意外退出才触发，主动 stop 不算）；index.js 加 scheduleOverlayRestart：退避 1s → 5s → 30s，最多 3 次，成功清零并发 STATUS ok「圆团已自动恢复」；3 次都失败就停手，setOverlayLastError('overlay 连续 3 次自动重启仍失败：…') + 记 error log（screen_act_check 看得到）；dispose 清定时器。重启后 ensureAutoOverlay 会 applyOverlayConfig(true)+startAutoStatus 重放配色/开关等状态，位置由 Overlay 自己的保存文件恢复。
 - **08 overlay 行协议版本握手**：Overlay.cs 加 PROTOCOL_VERSION=1；OnShown 启动先输出 HELLO 1 再 READY；overlay.mjs startOverlay 解析 HELLO 校验，不匹配或没有 HELLO → kill + reject 明确错误（旧 exe 残留/版本不一致），不会静默「圆团不动了」。以后改协议两边同时 +1。

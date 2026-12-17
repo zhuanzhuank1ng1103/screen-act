@@ -1,0 +1,34 @@
+name: 问题反馈
+description: screen-act 用不了 / 不对 / 想吐槽
+title: "[bug] "
+labels: []
+body:
+  - type: input
+    id: system
+    attributes:
+      label: 系统版本
+      description: Windows 版本（如 Win11 26100）、DSH 版本、screen-act 版本
+      placeholder: Windows 11 26100 · DSH 0.3.0-rc.2 · screen-act 0.59.0
+    validations:
+      required: true
+  - type: textarea
+    id: displays
+    attributes:
+      label: DPI 与显示器
+      description: 显示器数量、缩放比例（如 150%）、是否混合 DPI
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: 诊断包
+      description: 设置 → 小助手设置 → 环境自检 → 导出诊断包，把 zip 路径或文件拖进来
+    validations:
+      required: false
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      description: 你做了什么、看到什么、期望什么
+    validations:
+      required: true

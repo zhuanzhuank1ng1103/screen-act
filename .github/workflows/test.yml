@@ -1,0 +1,35 @@
+name: test
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: windows-latest
+    env:
+      SCREEN_ACT_REQUIRE_OCR_MODEL: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Cache RapidOCR models (v3.10.0)
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.LOCALAPPDATA }}\rapidocr-node\models\v3.10.0
+          key: rapidocr-models-v3.10.0
+      - name: Warm OCR models
+        shell: pwsh
+        run: node scripts/warm-ocr.mjs
+      - name: Syntax check
+        run: node scripts/check-syntax.mjs
+      - name: Test
+        run: pnpm test
