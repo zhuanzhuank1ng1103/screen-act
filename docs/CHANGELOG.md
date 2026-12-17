@@ -1,5 +1,11 @@
 # 更新日志
 
+## 0.55.2 — 修 size 滑块 schema + 流光内边距 + 模型操作逻辑/场景/省 token 文档
+- **滑块终于能保存的根因**：0.55.0/0.55.1 在 Config 的 z.object 里没有真正加进 companionScale（替换时缩进不匹配静默失败）。scope.set 被 host 校验拒绝 → resolve false 被吞，配置永远不写入（cordis.patch.yml 里也没有）。补上 `z.number().default(1).volatile()`；脚本审计 setField 的 31 个字段全部在 schema 内。
+- **设置面板流光遮住顶部文字**：.sa-settings 的 padding 从 2px 0 26px → 20px 24px 26px，左上角 SCREEN-ACT / 小助手设置 / 副标题不再被流光压到。
+- **工具描述（模型操作逻辑）**：screen_look 描述写清「什么时候自动亮什么光」：screen_look→本地 OCR 光；read_image/inspect→原生看图光；screen_hud hint/point→提示模式光；用户抢鼠标/抢操作→警示红；并补充 6 个和官方 CUA 搭配的场景（填表/登录、跨应用搬内容、文件管理、装软件改设置、处理弹窗、多步流程差分确认）。
+- screen_hud.glow 新增 takeover mode（演示/测试用）。
+- README/DETAIL：加「还能这样用」场景、「省 token 在哪」、看屏光自动触发表。
 ## 0.55.1 — 修小伙伴大小滑块拖不动
 - 现象：设置页能看到「小伙伴大小」滑条，但拖不动、配置没写入（cordis.patch.yml 无 companionScale）。
 - 根因：range 的 value 直接绑定 snapshot 的 companionScale（受控），拖动 onChange→scope.set 异步；snapshot 返回前 value 还是旧值，thumbnail 每一帧被 React 拉回原位。

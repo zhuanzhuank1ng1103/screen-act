@@ -58,6 +58,8 @@ export const Config = z.object({
   // 圆团配色：original = 初代绿（保留）。本体、各表情和光晕一起变色，眼睛/泪滴不变。
   companionColor: z.union(['original', 'ocean', 'lavender', 'peach', 'amber', 'sakura', 'cloud', 'mint', 'butter', 'cocoa']).default('original').volatile(),
   companionShape: z.union(['blob', 'star', 'cloud', 'cat', 'ghost', 'pig']).default('blob').volatile(),
+  // 小伙伴整体大小：0.7–1.4 倍（100% = 默认 96px），设置页滑块用。
+  companionScale: z.number().default(1).volatile(),
   reduceMotion: z.boolean().default(false).volatile(),
   fontSize: z.union(['standard', 'large']).default('standard').volatile(),
   // 「重置位置」按钮用的一次性令牌：值变了 → host 给 overlay 发 RESET_POSITION
@@ -111,7 +113,7 @@ const sentChatAssets = new Set()
 let chatSharpPromise = null
 
 const TOOL_DESCRIPTION =
-    '识屏（本地 RapidOCR，0 API token）：对一张 CUA 窗口截图做 OCR，返回每行文字及其中心点的截图像素坐标。看屏光分色：本地 OCR 与原生看图各用一种颜色（默认薄荷绿 / 琥珀金，可在设置→小助手设置→前端元素→看屏光配色里换主题，两色语义不变）。官方 CUA 操作某窗口的钴蓝边框不归这里。' +
+    '识屏（本地 RapidOCR，0 API token）：对一张 CUA 窗口截图做 OCR，返回每行文字及其中心点的截图像素坐标。屏幕四周的看屏光由你的动作自动亮起（不用手动调）：调用 screen_look → 本地 OCR 光（默认薄荷绿）；用 read_image 或 inspect 看图 → 原生看图光（琥珀金）；screen_hud 的 hint / point → 提示模式光（紫罗兰）；用户抢鼠标/抢操作、插件让路 → 警示红（自动，不用你触发）。颜色随「看屏光配色」主题变，语义不变。官方 CUA 操作窗口的钴蓝窗框不归 screen-act。' +
   '建议流程：在 cua_run_code 里 const shot = await win.getScreenshot()；' +
   '能收图的模型（deepseek4.1-flash / 1017 / 1214）可以先 inspect(shot) 用原生视觉看懂整屏；' +
   '要精确点击某个文字时，再调用 screen_look({shot: shot.path, key: win.windowId}) 拿它的中心点 (x,y)，' +
@@ -133,7 +135,7 @@ const TOOL_DESCRIPTION =
   + '控件模式：elements:true + window:"窗口标题的一部分" 走系统辅助功能（UIA）拿到「有名字的控件 + 矩形」，' +
   '图标按钮（关闭/刷新/侧栏）那些 OCR 读不到的，这里通常有名字和精确坐标；坐标已换算成这张截图的像素空间。' +
   'CUA 截图整张空白/透明时，会自动用本地 GDI 重截 window 指定的窗口（没给 window 就用前台窗）再 OCR，结果里会标 gdiFallback：坐标基于新的 GDI 图，若与 CUA 截图尺寸/位置不同，点之前先核对。' +
-    ' 完成任务用 screen_look，不是只提示：当用户让你在电脑上做事（打开/关闭浏览器、点某个按钮、填表……），在 cua_run_code 里 await win.getScreenshot() → screen_look({shot, targets:[…]}) 拿坐标 → await win.click([x,y])（官方 CUA 真正点）→ 重新截图 + screen_look 的 expect/expectGone 确认结果，循环到完成。screen_hud 的 hint 只用于用户想看「指哪里」的演示，不要用 hint 代替点击。'
+    ' 完成任务用 screen_look，不是只提示：当用户让你在电脑上做事（打开/关闭浏览器、点某个按钮、填表……），在 cua_run_code 里 await win.getScreenshot() → screen_look({shot, targets:[…]}) 拿坐标 → await win.click([x,y])（官方 CUA 真正点）→ 重新截图 + screen_look 的 expect/expectGone 确认结果，循环到完成。screen_hud 的 hint 只用于用户想看「指哪里」的演示，不要用 hint 代替点击。常见的搭配场景（screen-act 看屏定位 + 官方 CUA 真正操作）：① 网页/App 填表或登录：getScreenshot→screen_look targets 找输入框→win.click→win.typeText→expect 验证；② 跨应用搬内容：在一个窗口 screen_look 读字，到另一个窗口输入；③ 资源管理器找文件/重命名/删除（点前核对文字与 UIA 名称）；④ 装软件/改设置：勾协议、点下一步、确认走了哪一步；⑤ 处理弹窗报错：读弹窗文字→点确定→expectGone 确认消失；⑥ 任何多步流程：每步操作后 getScreenshot + screen_look({key:win.windowId}) 只报变化，确认再继续，失败重试。需要「指给用户看」时才用 screen_hud hint，不要拿 hint 代替真操作。'
 
 const TOOL = {
   name: 'screen_look',
@@ -2894,7 +2896,7 @@ const HUD = {
       action: {
         type: 'string',
         enum: ['start', 'stop', 'hint', 'point', 'status', 'clear', 'ripple', 'say', 'mood', 'hide', 'show', 'drawer', 'glow'],
-        description: 'start/stop 管进程；hint 是猫爪提示（不点击，point 为兼容别名）/ripple/status/clear 是绘制指令；say/mood/hide/show 管圆团伙伴；drawer 打开/收起悬浮会话框（text: open/close/toggle）；glow 点亮看屏光 ms 毫秒（mode：ocr=本地 OCR / native=原生看图，颜色随设置里的看屏光配色；测试/演示）。',
+        description: 'start/stop 管进程；hint 是猫爪提示（不点击，point 为兼容别名）/ripple/status/clear 是绘制指令；say/mood/hide/show 管圆团伙伴；drawer 打开/收起悬浮会话框（text: open/close/toggle）；glow 点亮看屏光 ms 毫秒（测试/演示用；日常不用手动点亮——screen_look→ocr、read_image/inspect→native、hint/point→hint 都是自动的；mode：ocr=本地 OCR / native=原生看图 / hint=提示模式 / takeover=接管警示红）。',
       },
       x: { type: 'number', description: 'hint/point/ripple：屏幕物理 X（或配合 shot 时的截图像素 X）。' },
       y: { type: 'number', description: 'hint/point/ripple：屏幕物理 Y（或配合 shot 时的截图像素 Y）。' },
@@ -2907,7 +2909,7 @@ const HUD = {
       mood: { type: 'string', description: '可选，say/mood 用：neutral / happy / thinking / joyful / surprised / grateful。' },
       emoji: { type: 'string', description: '可选，say 气泡里的小表情：happy / think / shy / idea / wave / cheer，或 - 表示不要。' },
       ms: { type: 'number', description: '可选，glow 用：看屏光持续毫秒数，默认 15000（上限 60000）。' },
-      mode: { type: 'string', enum: ['ocr', 'native', 'hint'], description: '可选，仅 glow 用：ocr = 本地 OCR（默认），native = 原生看图（这两种颜色随「看屏光配色」设置）；hint = 随当前主题的提示模式边光。' },
+      mode: { type: 'string', enum: ['ocr', 'native', 'hint', 'takeover'], description: '可选，仅 glow 用：ocr = 本地 OCR（默认），native = 原生看图，hint = 提示模式边光，takeover = 接管警示红（都随「看屏光配色」设置）。' },
     },
     required: ['action'],
     additionalProperties: false,
@@ -2930,10 +2932,10 @@ const HUD = {
     if (action === 'glow') {
       if (!readUiConfig().lookGlow) return { ok: false, text: '看屏光已在设置里关闭（设置 → 小助手设置 → 界面与显示 → 看屏光）。' }
       const ms = Math.max(0, Math.min(60000, Number.isFinite(Number(args?.ms)) ? Number(args.ms) : 15000))
-      const mode = args?.mode === 'native' ? 'native' : args?.mode === 'hint' ? 'hint' : 'ocr'
+      const mode = ['native', 'hint', 'takeover'].includes(args?.mode) ? args.mode : 'ocr'
       const sent = sendOverlay(`LOOK ${mode.toUpperCase()} ` + Math.round(ms))
-      const glowNames = { classic: ['薄荷绿', '琥珀金', '紫罗兰'], sakura: ['樱粉', '奶油黄', '薄荷青'], ocean: ['海盐蓝', '珊瑚橙', '柠檬金'], aurora: ['青绿', '紫罗兰', '樱粉'] }[readUiConfig().lookGlowTheme] || ['薄荷绿', '琥珀金', '紫罗兰']
-      const modeLabel = mode === 'native' ? '原生看图（' + glowNames[1] + '）' : mode === 'hint' ? '提示模式（' + glowNames[2] + '）' : '本地 OCR（' + glowNames[0] + '）'
+      const glowNames = { classic: ['薄荷绿', '琥珀金', '紫罗兰', '警示红'], sakura: ['樱粉', '奶油黄', '薄荷青', '警示红'], ocean: ['海盐蓝', '珊瑚橙', '柠檬金', '警示红'], aurora: ['青绿', '紫罗兰', '樱粉', '警示红'] }[readUiConfig().lookGlowTheme] || ['薄荷绿', '琥珀金', '紫罗兰', '警示红']
+      const modeLabel = mode === 'native' ? '原生看图（' + glowNames[1] + '）' : mode === 'hint' ? '提示模式（' + glowNames[2] + '）' : mode === 'takeover' ? '接管警示（' + glowNames[3] + '）' : '本地 OCR（' + glowNames[0] + '）'
       return { ok: sent, text: sent ? `${modeLabel}看屏光已点亮 ${Math.round(ms / 100) / 10} 秒` : 'overlay 没在运行' }
     }
     if (action === 'drawer') {

@@ -74,7 +74,7 @@ window.__ModuleLoader__.load({
     }
 
     const CSS = `
-.sa-settings{display:flex;flex-direction:column;gap:14px;color:var(--dsw-alias-label-primary);font-size:13px;line-height:1.55;padding:2px 0 26px;max-width:880px}
+.sa-settings{display:flex;flex-direction:column;gap:14px;color:var(--dsw-alias-label-primary);font-size:13px;line-height:1.55;padding:20px 24px 26px;max-width:880px}
 .sa-hero{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap}
 .sa-eyebrow{font-size:10.5px;font-weight:600;letter-spacing:.12em;color:var(--dsw-alias-label-tertiary,var(--dsw-alias-label-secondary));margin-bottom:3px}
 .sa-title{font-size:20px;font-weight:650;line-height:1.3;margin:0}
@@ -882,7 +882,7 @@ window.__ModuleLoader__.load({
         h('div', null,
           h('p', { className: 'sa-footer' }, '单击圆团可以展开或收起悬浮会话框；悬浮会话框会显示当前会话的思考、工具调用、文字回答和后台任务。'),
           h('p', { className: 'sa-footer' }, '屏幕上的猫爪只是位置提示，不会代替你点击；真正的点击由电脑操控的蓝色指针完成。'),
-          h('p', { className: 'sa-footer sa-version' }, 'screen-act 0.55.1 · 设置立即保存并生效'),
+          h('p', { className: 'sa-footer sa-version' }, 'screen-act 0.55.2 · 设置立即保存并生效'),
         ),
       )
     }
