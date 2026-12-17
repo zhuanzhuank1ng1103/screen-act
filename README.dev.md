@@ -184,7 +184,7 @@ screen-act 不只是用来提示的。**它负责看，官方 CUA 负责做**—
 - 依赖 Windows x64 与 DSH 桌面版；靠屏幕上的文字，字太小、被遮挡、DRM 黑屏都可能读不到
 - OCR 省的是 token，但「该点哪里」仍要靠模型判断——它不会替你思考，只是把画面喂得更省
 
-> 语音（实验）首次开启时会下载约 21.6MB 的语音组件到 `%LOCALAPPDATA%\screen-act\voice-kws`（可用 `SCREEN_ACT_VOICE_KWS_DIR` 指向离线目录）；npm 包里不再带 45MB 的语音唤醒栈。
+> 语音（实验）首次开启时会下载约 21.6MB 的语音组件到 `%LOCALAPPDATA%\screen-act\voice-kws`（可用 `SCREEN_ACT_VOICE_KWS_DIR` 指向离线目录，或用 `SCREEN_ACT_VOICE_KWS_URL` 指向镜像；下载后校验字节数 22,680,321 与 SHA-256，失败重试一次）；npm 包里不再带 45MB 的语音唤醒栈。
 
 ## 给喜欢动手的人
 
@@ -212,9 +212,17 @@ screen_hud({ action: 'hint', x: 640, y: 360, label: '点：保存' })
 
 `screen_look` 的参数按需用：`targets` 只查目标、`marks: true` 给候选画框编号、`expect` / `expectGone` 验证操作结果、`key` 只报屏幕变化、`elements: true, window` 用系统 UIA 找没文字的图标控件、`crop` / `grid` 看局部。
 
-回归：`npm test`（`tests/test_coords.mjs` 坐标换算单测；`tests/test_ocr_snapshot.mjs` 两张合成截图的 OCR 关键行/坐标 ±3px 快照）。
+回归：`npm test`（17 条：坐标换算、两张合成截图的 OCR 关键行/坐标 ±3px 快照、client 构建一致、HELLO 协议、Config schema、voice-kws manifest）。
 
 圆团 overlay 若意外退出会自动按 1s → 5s → 30s 退避重启（最多 3 次，成功后重放配色/看屏光状态，位置自动恢复）；3 次仍失败会停手并在自检里给出原因。启动用 `HELLO` 行协议版本握手，防止旧进程收不到新指令。
+
+## 开发与发布（0.61）
+
+- 测试：`npm test`（17 条）；语法：`node scripts/check-syntax.mjs`；CI 在 `.github/workflows/test.yml`。
+- **字体**：`lib/overlay/assets/fonts/MiSans-Medium.ttf` 已子集化为 GB2312 + ASCII/Latin-1 + 常用标点（1.60MB，原 7.51MB）。重生成：`python scripts/subset-font.py`（需要 `pip install fonttools`；自动取 GB2312 全量 7.9k 字码）。GDI+ 不认 woff2，别转 woff2。
+- **语音组件**：源码在顶层 `voice-kws/`（不进 npm files），资产发布在独立的 **voice-kws-v1** Release（prerelease，仅资产）。`index.js` 的 `VOICE_KWS_ASSET` 记录 version / bytes / sha256 / URL；版本变化时同步改 `voice-kws/voice-kws.json` → 重新压 zip → 更新常量。`SCREEN_ACT_VOICE_KWS_URL` 可覆盖下载地址，`SCREEN_ACT_VOICE_KWS_DIR` 可离线指定目录。
+- **发布包**：`files` 现在只带 3 个脚本（build-client / check-syntax / warm-ocr）；其它 build-* 素材脚本依赖 sharp，只留仓库。`scripts/subset-font.py` 也不进包。
+- **节奏**：1–2 周一版，小修先累积；一次性的小修不要立刻发；每次发版按 CONTRIBUTING 的七步走，并在真机用干净目录验证一次语音下载。
 
 ## 它是怎么做到的（技术一览）
 
@@ -235,8 +243,8 @@ screen_hud({ action: 'hint', x: 640, y: 360, label: '点：保存' })
 ## 许可
 
 - 本项目代码以 **MIT** 许可发布，见 [LICENSE](LICENSE)。
-- 第三方素材（字体、图标、参考）的许可见 [lib/overlay/LICENSE-assets.txt](lib/overlay/LICENSE-assets.txt)、[lib/voice/kws/NOTICE.md](lib/voice/kws/NOTICE.md) 与 `lib/overlay/assets/licenses/`。
-- 语音关键词模型与运行库遵循 `lib/voice/kws/LICENSE` 随附的许可原文。
+- 第三方素材（字体、图标、参考）的许可见 [lib/overlay/LICENSE-assets.txt](lib/overlay/LICENSE-assets.txt)、[voice-kws/NOTICE.md](lib/voice/kws/NOTICE.md) 与 `lib/overlay/assets/licenses/`。
+- 语音关键词模型与运行库遵循 `voice-kws/LICENSE` 随附的许可原文。
 
 ---
 

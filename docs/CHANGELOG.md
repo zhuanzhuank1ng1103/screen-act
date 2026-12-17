@@ -1,5 +1,18 @@
 # 更新日志
 
+## 0.61.0 — 语音组件可校验可重下 + 字体子集化（12.1 → 5.85MB）
+- **语音下载加固（建议 1）**：
+  - `VOICE_KWS_ASSET` 清单：version 1 / bytes 22,680,321 / sha256 `845e60d4…` / 独立 URL；下载后按字节数 + SHA-256 校验，不过关就删掉半截 zip 并重试一次（最多 2 次）。
+  - `SCREEN_ACT_VOICE_KWS_URL` 可覆盖地址（镜像/内网）；解压先进临时目录，成功后再替换到 `%LOCALAPPDATA%\screen-act\voice-kws`，失败清理临时目录与 zip。
+  - `tar` 不存在（Win10 1803 之前）→ 用 PowerShell 的 `.NET ZipFile` 回退（不用 Expand-Archive：从 Node spawn 的 powershell 加载不了该模块）。
+  - 状态：`voiceKwsState()` → `/screen-act/voice-kws` 路由；`screen_act_check` 新增「语音组件」项；诊断包 `voiceKws` 字段 + README.txt 一行；设置 → 语音 增加状态行与「重新下载」按钮（下载中每 800ms 刷新进度）；错误进 recentErrors。
+  - **语音资产解耦（建议 4）**：独立 `voice-kws-v1` Release（prerelease，只放资产，不是插件版）；URL 不再绑 v0.59.0；zip 内新增 `voice-kws/voice-kws.json`（version 1）。
+- **MiSans 字体子集化（建议 2）**：`MiSans-Medium.ttf` 7.51MB → 1.60MB（GB2312 全量 + ASCII/Latin-1 + 常用标点/fullwidth）；`scripts/subset-font.py` 可重生成（需 fonttools）；GDI+ PrivateFontCollection 画中文/英文验证通过。npm pack：211 files / 压缩 3.46MB / 解包 5.85MB（0.60 是 237 / 7.66 / 12.1）。
+- **包内小清理（建议 5）**：`files` 的 `scripts` 只留 build-client / check-syntax / warm-ocr，20 个 build-* 素材脚本不再进 npm；README 故障表补「语音一直下不下来」+ COMPAT 链接；修 `lib/voice/kws` 旧链接。
+- **文档（建议 3/6）**：新增 `docs/COMPAT.md`（本机 Win11 26200 / 单屏 2560×1600 @150% 实测；Win10、双屏、混合缩放明确未测）；CONTRIBUTING 加发版节奏（1–2 周一版、小修累积）。
+- 测试：新增 `tests/test_voice_manifest.mjs`（manifest + 校验函数）→ npm test 17/17。
+- 状态：本地 0.61.0（未发布）。
+
 ## 0.60.0 — 下一阶段规划 1-9：发布门禁 / CI / 协议与 schema 测试 / 语音按需 / 瘦身
 - **0.59.0 收尾**：打 tag v0.59.0 + GitHub Release（0.56–0.59 用户视角 notes）；CHANGELOG 的「仅本地未发布」已改。
 - **2 发布门**：`prepublishOnly = npm run build:client && npm test`；新增 `tests/test_client_build.mjs`（client.src 拼回逐字节 == client.js）。

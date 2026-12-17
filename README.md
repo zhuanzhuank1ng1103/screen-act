@@ -6,7 +6,7 @@ screen-act 给 DeepSeek Harness（DSH）加上桌面感官：本地 OCR 读屏�
 
 ## 三步装上
 
-需要：Windows x64 · DSH 桌面版 0.3+ · .NET Framework 4.x（Win10/11 自带）· WebView2 Runtime（Win11 自带，部分 Win10 / 精简系统要补）。
+需要：Windows x64 · DSH 桌面版 0.3+ · .NET Framework 4.x（Win10/11 自带）· WebView2 Runtime（Win11 自带，部分 Win10 / 精简系统要补）。测过的环境见 [docs/COMPAT.md](docs/COMPAT.md)。
 
 1. DSH → 左侧「插件」→「添加插件」→ 搜 **`dsh-screen-act`** → 安装、启用
 2. 新会话里说 **「一键部署 screen-act」** —— 它自动接入当前会话、拉起圆团、下载约 30 MB 的 OCR 模型（有进度）、做一次自检，并告诉你还缺什么
@@ -33,6 +33,7 @@ screen-act 给 DeepSeek Harness（DSH）加上桌面感官：本地 OCR 读屏�
 | **热键冲突**（按了没反应） | 设置 → 小助手设置 → 全局热键：换一个组合键或留空关闭；看「环境自检 → 全局热键」的占用提示 |
 | **截图空白 / 识别不到** | 确认窗口没最小化；看环境自检是否 ✔；把窗口切回前台再让 AI 看一次；还不行试试让 AI 放大区域（`region`） |
 | **圆团不显示** | 设置 → 小助手设置 → 环境自检 点「一键部署」；看「圆团运行依赖」是否缺 .NET / WebView2（缺了会显示下载地址） |
+| **语音一直下不下来** | 检查网络后到 设置 → 语音 →「语音组件」点「重新下载」（会校验 SHA-256，失败自动重试一次）；也可用环境变量 `SCREEN_ACT_VOICE_KWS_DIR` 指向离线 voice-kws 目录，或用 `SCREEN_ACT_VOICE_KWS_URL` 指向镜像 zip |
 | **模型下载失败** | 网络通了再点一次「一键部署」（会自动重试一次）；也可以用环境变量 `RAPIDOCR_MODEL_DIR` 指向离线模型目录 |
 
 ## 坏了？发一个诊断包

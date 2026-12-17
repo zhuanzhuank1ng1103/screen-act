@@ -1,6 +1,6 @@
 {
   "name": "dsh-screen-act",
-  "version": "0.60.0",
+  "version": "0.61.0",
   "type": "module",
   "description": "screen-act — desktop perception and presence for DeepSeek Harness: local OCR coordinates, a four-colour look light, paw-guided hints that never click (real actions go through the official CUA), a companion in many forms and colours, and a floating conversation panel.",
   "engines": {
@@ -16,7 +16,9 @@
     "index.js",
     "client.js",
     "lib",
-    "scripts",
+    "scripts/build-client.mjs",
+    "scripts/check-syntax.mjs",
+    "scripts/warm-ocr.mjs",
     "cordis.patch.yml",
     "locale/*.json",
     "docs",
@@ -50,7 +52,7 @@
   },
   "homepage": "https://github.com/zhuanzhuank1ng1103/screen-act#readme",
   "scripts": {
-    "test": "node --test tests/test_coords.mjs tests/test_ocr_snapshot.mjs tests/test_client_build.mjs tests/test_overlay_protocol.mjs tests/test_config_schema.mjs",
+    "test": "node --test tests/test_coords.mjs tests/test_ocr_snapshot.mjs tests/test_client_build.mjs tests/test_overlay_protocol.mjs tests/test_config_schema.mjs tests/test_voice_manifest.mjs",
     "build:client": "node scripts/build-client.mjs",
     "prepublishOnly": "npm run build:client && npm test",
     "check": "node scripts/check-syntax.mjs"
