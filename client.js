@@ -856,7 +856,8 @@ window.__ModuleLoader__.load({
         })(),
       )
 
-      return h('section', { className: 'sa-settings sa-glowframe' + (value.reduceMotion ? ' still' : ''), 'aria-label': '小助手设置', style: gvars },
+      const glowFrameOn = value.lookGlow !== false
+      return h('section', { className: 'sa-settings' + (glowFrameOn ? ' sa-glowframe' + (value.reduceMotion ? ' still' : '') : ''), 'aria-label': '小助手设置', style: glowFrameOn ? gvars : undefined },
         h('style', null, CSS),
         !writable && snap.status !== 'loading'
           ? h('p', { className: 'sa-warn', role: 'status' }, '当前配置暂不可编辑（只读状态）。')
