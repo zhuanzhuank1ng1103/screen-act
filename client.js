@@ -227,6 +227,25 @@ window.__ModuleLoader__.load({
         if (!scaleRef.current || document.activeElement !== scaleRef.current) setScaleUi(v)
       }, [value.companionScale])
 
+      // 大小滑块：单飞（single-flight）。上一次写入回来前只记最新值，回来立刻发最新值，拖动越快也不会堆积中间值。
+      const scaleWantedRef = React.useRef(null)
+      const scaleInflightRef = React.useRef(false)
+      const pushScale = (v) => {
+        scaleWantedRef.current = v
+        if (scaleInflightRef.current) return
+        const go = () => {
+          const next = scaleWantedRef.current
+          if (next == null) return
+          scaleWantedRef.current = null
+          scaleInflightRef.current = true
+          Promise.resolve(setField('companionScale', next)).finally(() => {
+            scaleInflightRef.current = false
+            if (scaleWantedRef.current != null) go()
+          })
+        }
+        go()
+      }
+
       const loadSessions = React.useCallback(async () => {
         setSessions((prev) => ({ ...prev, loading: true, error: '' }))
         try {
@@ -280,7 +299,7 @@ window.__ModuleLoader__.load({
         if (disabled) return
         const scope = scopeRef.scope
         if (!scope) { setError('配置服务不可用'); return }
-        Promise.resolve(scope.set(field, next)).catch((err) => {
+        return Promise.resolve(scope.set(field, next)).catch((err) => {
           setError(String(err && err.message ? err.message : err))
         })
       }
@@ -519,7 +538,7 @@ window.__ModuleLoader__.load({
               type: 'range', min: 0.7, max: 1.4, step: 0.05,
               value: scaleUi, 'aria-label': '小伙伴大小',
               disabled,
-              onChange: e => { const v = Number(e.target.value); setScaleUi(v); setField('companionScale', v) },
+              onChange: e => { const v = Number(e.target.value); setScaleUi(v); pushScale(v) },
               style: { width: '150px' },
             }),
             h('span', { className: 'sa-desc', style: { minWidth: '40px' } }, Math.round(scaleUi * 100) + '%'),
