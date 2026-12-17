@@ -10,6 +10,7 @@
 - **8 文档与规范**：`CONTRIBUTING.md`、`.github/ISSUE_TEMPLATE/bug_report.yml`（系统版本 / DPI 与显示器 / 诊断包 / 复现步骤）、`scripts/check-syntax.mjs`（46 文件通过）；设置页语音区标「实验功能 · 默认关闭」。
 - **9 可选三项**：预览图 64 张 PNG→WebP（276KB→139KB，client.js 431KB→248KB）；OCR 低置信度时圆团轻气泡「这次没看清，换一种方式补看～」（5s 节流）；OCR 快照加宽松耗时门槛 15s（SCREEN_ACT_OCR_MAX_MS 可覆盖）。
 - 验证：npm test 15/15；check-syntax 46 文件 0 失败；重载 screen_act_check 全过；npm pack 不含 voice-kws/tests/client.src。
+- 已发布：npm latest 0.60.0（237 files）· GitHub tag v0.60.0 · Release notes。CI 15/15 pass, 0 skipped。
 ## 0.59.0 — 最后一批：README 分两版 + 源文件按职责拆分
 - **11 README 分两版**：README.md → 给朋友的一页版（三步安装、怎么说、四种常见故障：热键冲突/截图空白/圆团不显示/模型下载失败、诊断包、开发者版链接）；原详细 README → README.dev.md 开发者版（架构、原理、全功能、边界）。package.json files 加 README.dev.md 与 tests。
 - **10 按职责拆大文件**：
