@@ -33,6 +33,18 @@ screen-act 为 DeepSeek Harness 加上一层桌面感知与互动：本地 OCR �
 
 ---
 
+
+### 0. 不只是演示：配合官方 CUA 把任务做完
+
+screen-act 的「眼睛」是 `screen_look`，「手」是官方 CUA（`cua_run_code` 里的 `window.click` / `typeText` 等）。用户要你**打开浏览器再关掉**、点按钮、填表——这是 screen-act + CUA 的正常协作任务，不是只能提示：
+
+1. `cua_run_code` 里 `const shot = await win.getScreenshot()` 拿截图
+2. `screen_look({ shot: shot.path, targets: ['关闭'] })` 拿坐标（`targets` 最快，`marks`/全量文字也可以）
+3. `await win.click([x, y])`（真正点击由官方 CUA 做）
+4. 重新截图 + `screen_look({ expectGone: [...] })` 验证，没成功就再来一轮
+
+`screen_hud` 的 `hint` 猫爪只用于「**演示 / 讲解**点哪里」；不要用 hint 代替真正的操作。
+
 ## 能感受到什么
 
 ### 1. 看屏：从「好像在这里」到「就在这里」

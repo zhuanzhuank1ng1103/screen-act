@@ -32,6 +32,17 @@ AI 会自己选合适的工具做事，你不需要记任何命令。
 
 > 也可以让 AI 调 `plugin_manager({ action: 'install_bundle', target: '<这个目录的绝对路径>' })` 来安装。
 
+## 不只是「指给你看」：和官方电脑操控一起，把事做完
+
+screen-act 不只是用来提示的。**它负责看，官方 CUA 负责做**——你说「打开浏览器，然后关掉它」，AI 会真的去点：
+
+1. 在 `cua_run_code` 里 `const shot = await win.getScreenshot()` 拿当前截图
+2. `screen_look({ shot: shot.path, targets: ['关闭'] })` 找到「关闭」按钮的中心坐标
+3. `await win.click([x, y])` —— **真正点击的是官方 CUA**
+4. 再截图并 `screen_look({ expectGone: ['…'] })` 确认结果，循环到做完
+
+猫爪（`screen_hud` 的 `hint`）只是你想让它**演示「点哪里」**时才用的；要完成任务，就让 AI 直接看屏 → 操作 → 验证。你只要用自然语言提要求。
+
 ## 亮点与创意
 
 ### 🌈 看屏光：用颜色告诉你「AI 此刻在怎么看」

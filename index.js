@@ -129,7 +129,8 @@ const TOOL_DESCRIPTION =
   + '取景网格：grid:true 把截图切成编号格子（A1..D3）画在图上，你 inspect 后说「把 B2 放大」，再用 crop 传 B2 的矩形即可。'
   + '控件模式：elements:true + window:"窗口标题的一部分" 走系统辅助功能（UIA）拿到「有名字的控件 + 矩形」，' +
   '图标按钮（关闭/刷新/侧栏）那些 OCR 读不到的，这里通常有名字和精确坐标；坐标已换算成这张截图的像素空间。' +
-  'CUA 截图整张空白/透明时，会自动用本地 GDI 重截 window 指定的窗口（没给 window 就用前台窗）再 OCR，结果里会标 gdiFallback：坐标基于新的 GDI 图，若与 CUA 截图尺寸/位置不同，点之前先核对。'
+  'CUA 截图整张空白/透明时，会自动用本地 GDI 重截 window 指定的窗口（没给 window 就用前台窗）再 OCR，结果里会标 gdiFallback：坐标基于新的 GDI 图，若与 CUA 截图尺寸/位置不同，点之前先核对。' +
+    ' 完成任务用 screen_look，不是只提示：当用户让你在电脑上做事（打开/关闭浏览器、点某个按钮、填表……），在 cua_run_code 里 await win.getScreenshot() → screen_look({shot, targets:[…]}) 拿坐标 → await win.click([x,y])（官方 CUA 真正点）→ 重新截图 + screen_look 的 expect/expectGone 确认结果，循环到完成。screen_hud 的 hint 只用于用户想看「指哪里」的演示，不要用 hint 代替点击。'
 
 const TOOL = {
   name: 'screen_look',
@@ -2730,7 +2731,7 @@ const HUD = {
   description:
     '操作可视化（透明叠加层，点击穿透、不抢焦点）：猫爪只用于「提示/演示」，不代替点击。' +
     'start 启动常驻 overlay(约 200ms)；hint 让猫爪滑到目标点并显示一行小字（如「点：保存」），表示"点这里"的提示，不会点击（point 是兼容别名）；提示期间四周会亮起紫罗兰色“提示模式”边光；猫爪、涟漪和小字约 1.5 秒后自动消失，可用 holdMs 延长（最大 60000），不用手动 clear；' +
-    '真正要替用户点击完成时不要用猫爪：直接用 cua_run_code 的 window.click 等原生电脑操控，DSH 会自动显示蓝色窗口边框 + 虚拟指针（自动电脑操作动画）；' +
+          '真正要替用户点击完成时不要用猫爪：直接用 cua_run_code 的 window.click 等原生电脑操控，DSH 会自动显示蓝色窗口边框 + 虚拟指针（自动电脑操作动画）；用户要求完成实际任务（打开/关闭浏览器、点击、填表等）时，用 cua_run_code 的截图 + screen_look 找坐标 + window.click 真操作，不要只给 hint；' +
     'status 在右下角显示当前步骤（可配 icon：spin/ok/warn/chat/hand）；clear 清掉光标与状态；stop 关闭进程。' +
     'say 让屏幕右下角的圆团伙伴冒一个气泡说话（可配 mood 与 emoji）；mood 只换表情；hide/show 隐藏或显示圆团。' +
     '启动后用户可以按 Ctrl+Alt+Space 弹出一行输入条：Enter 把这句话以 steer 方式发到当前会话（用户可在我干活时插话），Esc 关闭。' +

@@ -1,5 +1,11 @@
 # 更新日志
 
+## 0.52.0 — 说清楚：screen-act 和官方 CUA 一起把任务做完（不只是提示）
+- 用户问：别人装了插件后，模型知不知道要配合 cua_run_code 完成用户任务（例如打开浏览器再关闭），而不是只做提示。
+- TOOL_DESCRIPTION（screen_look）末尾加「完成任务用 screen_look，不是只提示」：cua_run_code 中 getScreenshot → screen_look targets 拿坐标 → win.click 真点 → 重新截图 + expect/expectGone 验证循环；hint 仅演示用。
+- screen_hud 描述加「用户要求完成实际任务时用 cua_run_code 的截图 + screen_look + window.click 真操作，不要只给 hint」。
+- README 新增「不只是『指给你看』：和官方电脑操控一起，把事做完」（含打开/关闭浏览器例子）；DETAIL 加「不只是演示：配合官方 CUA 把任务做完」。
+- 版本 0.52.0。node --check；同步推送。
 ## 0.51.0 — 一键部署环境（screen_act_setup + 设置页「一键部署环境」）
 - 新工具 screen_act_setup（runSetup）：① 自动把当前会话接入（claimOwnerIfNeeded）② overlay 未运行时，必要时打开 autoStart 并 ensureAutoOverlay，最多等 4s ③ probeLocalOcr 预热本地 OCR（首次会自动下载约 30MB 模型）④ runSelfCheck 汇总，并列出还需手动处理的 CUA / 模型看图等；返回带步骤的文本。
 - 设置页「环境自检」卡片新增 **一键部署环境** 按钮 → GET /screen-act/setup → 显示步骤文本并刷新自检列表；副标题改为“第一次使用点一键部署环境……”。
