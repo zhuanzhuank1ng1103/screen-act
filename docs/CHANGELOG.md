@@ -1,5 +1,9 @@
 # 更新日志
 
+## 0.55.3 — 大小改手动输入（撤销预览路由）+ 两个自检按钮统一奶白
+- **按用户要求撤销 0.55.2 的预览路由**：删掉 /screen-act/scale-preview 端点、companionScalePreview、client 的 rAF 预览请求；不注册新的路由。
+- 「小伙伴大小」由 range 滑块改为 **number 手动输入**：百分比 70–140（默认 100）；说明里写清上下限，输入合法值即保存，失焦/回车时夹到 70–140。保留本地 state 与单飞写入。
+- **环境自检左「一键部署」**：品牌色填充在深色主题下发白不可读 → **与右边「重新检查」同款奶白卡片、同字体同色**；仍是左边部署（副文案「第一次用点这个…」）右边只读检查。
 ## 0.55.2 — 修 size 滑块 schema + 流光内边距 + 模型操作逻辑/场景/省 token 文档
 - **滑块终于能保存的根因**：0.55.0/0.55.1 在 Config 的 z.object 里没有真正加进 companionScale（替换时缩进不匹配静默失败）。scope.set 被 host 校验拒绝 → resolve false 被吞，配置永远不写入（cordis.patch.yml 里也没有）。补上 `z.number().default(1).volatile()`；脚本审计 setField 的 31 个字段全部在 schema 内。
 - **设置面板流光遮住顶部文字**：.sa-settings 的 padding 从 2px 0 26px → 20px 24px 26px，左上角 SCREEN-ACT / 小助手设置 / 副标题不再被流光压到。
@@ -8,7 +12,7 @@
 - README/DETAIL：加「还能这样用」场景、「省 token 在哪」、看屏光自动触发表；README 增加角色分工、看→想→做→再看流程、适合/不适合与几条实在的不足和代价。
 - **滑块快速来回拉有延迟**：setField 返回 Promise；滑块改单飞（single-flight）发送——上一次写入回来前只记最新值，回来后立刻发最新值，不再把中间值排队。
 - **环境自检按钮再设计**：两个小 sa-btn 改成两张操作卡：左 品牌色「一键部署」+ 副文案「第一次用点这个 · 自动接入会话、拉起圆团、预热 OCR」；右 奶白卡「重新检查」+「平时排查 · 只读体检，不改设置」。
-- **快速预览端点（跟手）**：新增 `GET /screen-act/scale-preview?v=`：host 设置 companionScalePreview 并立刻 applyOverlayConfig(true) 推 CONFIG csize（不等 DSH 配置保存往返）；client 拖动时用 requestAnimationFrame 每帧最多发一次预览；保存仍走单飞；settings 更新里保存值追上预览就清掉覆盖。
+- **快速预览端点（跟手）**：（0.55.3 已按用户要求撤销，见下）新增 `GET /screen-act/scale-preview?v=`：host 设置 companionScalePreview 并立刻 applyOverlayConfig(true) 推 CONFIG csize（不等 DSH 配置保存往返）；client 拖动时用 requestAnimationFrame 每帧最多发一次预览；保存仍走单飞；settings 更新里保存值追上预览就清掉覆盖。
 - **部署/自检讲清怎么让模型支持图像**：visionHelp 步骤改为精确的 设置 → 模型 → 展开该模型 → Input types 勾 Image（保留 Text）→ Apply；DeepSeek 写 inputModalities，pi-ai 写 input: [text, image]。runSetup 文本会输出这些步骤；screen_act_setup 描述同步；README/DETAIL 加「让模型支持图片」。
 
 ## 0.55.1 — 修小伙伴大小滑块拖不动

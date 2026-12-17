@@ -2621,7 +2621,6 @@ function normalizeDrawerLabel(value) {
   return chars.length >= 2 ? chars.slice(0, 6).join('') : '主会话'
 }
 
-let companionScalePreview = null
 function readUiConfig() {
   const c = screenConfig
   const glow = cfgValue(c?.glow, 'soft')
@@ -2652,7 +2651,7 @@ function readUiConfig() {
     glow: ['off', 'soft', 'strong'].includes(glow) ? glow : 'soft',
     companionColor: ['original', 'ocean', 'lavender', 'peach', 'amber', 'sakura', 'cloud', 'mint', 'butter', 'cocoa'].includes(cfgValue(c?.companionColor, 'original')) ? cfgValue(c?.companionColor, 'original') : 'original',
     companionShape: ['blob', 'star', 'cloud', 'cat', 'ghost', 'pig'].includes(cfgValue(c?.companionShape, 'blob')) ? cfgValue(c?.companionShape, 'blob') : 'blob',
-    companionScale: companionScalePreview != null ? companionScalePreview : (() => { const v = Number(cfgValue(c?.companionScale, 1)); return Number.isFinite(v) ? Math.max(0.7, Math.min(1.4, Math.round(v * 100) / 100)) : 1 })(),
+    companionScale: (() => { const v = Number(cfgValue(c?.companionScale, 1)); return Number.isFinite(v) ? Math.max(0.7, Math.min(1.4, Math.round(v * 100) / 100)) : 1 })(),
     reduceMotion: cfgValue(c?.reduceMotion, false) === true,
     fontSize: fontSize === 'large' ? 'large' : 'standard',
     resetPositionToken: String(cfgValue(c?.resetPositionToken, '') || ''),
@@ -2756,10 +2755,6 @@ export function apply(ctx, config) {
     const disposeSettings = ctx.on('settings/document-updated', (ns) => {
       if (ns !== 'screen-act' && ns !== '@local/screen-act') return
       syncOwnerFromConfig()
-      if (companionScalePreview != null) {
-        const sv = Number(cfgValue(screenConfig?.companionScale, NaN))
-        if (Number.isFinite(sv) && Math.abs(sv - companionScalePreview) < 0.001) companionScalePreview = null
-      }
       applyOverlayConfig()
       syncVoiceWake()
       if (overlayStatus().running) void pollAutoStatus()
@@ -2870,16 +2865,6 @@ export function apply(ctx, config) {
       ownerValid: !ownerSession || !!hit,
       items: list.items,
     })
-  })
-  mountScreenActRoute(ctx, '/screen-act/scale-preview', async (req, res) => {
-    try {
-      const u = new URL(req.url || '/', 'http://localhost')
-      const v = Number(u.searchParams.get('v'))
-      if (!Number.isFinite(v)) { sendJson(res, 400, { ok: false, error: 'bad v' }); return }
-      companionScalePreview = Math.max(0.7, Math.min(1.4, Math.round(v *100)/100))
-      applyOverlayConfig(true)
-      sendJson(res, 200, { ok: true, value: companionScalePreview })
-    } catch (e) { sendJson(res, 500, { ok: false, error: String(e?.message || e) }) }
   })
   mountScreenActRoute(ctx, '/screen-act/selfcheck', async (req, res) => {
     syncOwnerFromConfig()

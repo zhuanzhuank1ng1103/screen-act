@@ -111,9 +111,6 @@ window.__ModuleLoader__.load({
 .sa-check-btn:disabled{opacity:.55;cursor:default}
 .sa-check-btn-title{font-size:12.5px;font-weight:650;line-height:1.4;letter-spacing:.1px}
 .sa-check-btn-sub{font-size:10.5px;line-height:1.45;color:#7B6957}
-.sa-check-btn-primary{border-color:var(--dsw-alias-brand-primary);background:var(--dsw-alias-brand-primary);color:#fff}
-.sa-check-btn-primary:hover:not(:disabled){border-color:var(--dsw-alias-brand-primary);filter:brightness(1.06)}
-.sa-check-btn-primary .sa-check-btn-sub{color:rgba(255,255,255,.8)}
 .sa-btn-primary:hover:not(:disabled){background:var(--dsw-alias-brand-primary);filter:brightness(1.06)}
 .sa-note{color:var(--dsw-alias-label-secondary);font-size:12px;margin:0}
 .sa-hint{padding-top:8px;margin-top:1px;border-top:1px dashed var(--dsw-alias-border-l1)}
@@ -228,21 +225,12 @@ window.__ModuleLoader__.load({
       const writable = snap.status === 'ready' && snap.writable !== false
       const disabled = !writable
       const [scaleUi, setScaleUi] = React.useState(1)
+      const [scaleText, setScaleText] = React.useState('100')
       const scaleRef = React.useRef(null)
       React.useEffect(() => {
         const v = Number(value.companionScale) || 1
-        if (!scaleRef.current || document.activeElement !== scaleRef.current) setScaleUi(v)
+        if (!scaleRef.current || document.activeElement !== scaleRef.current) { setScaleUi(v); setScaleText(String(Math.round(v * 100))) }
       }, [value.companionScale])
-
-      // 拖动时每帧最多一次：直接让 host 把 csize 立刻推给 overlay（不等配置保存往返），跟手。
-      const scalePreviewFrameRef = React.useRef(0)
-      const queueScalePreview = (v) => {
-        if (scalePreviewFrameRef.current) cancelAnimationFrame(scalePreviewFrameRef.current)
-        scalePreviewFrameRef.current = requestAnimationFrame(() => {
-          scalePreviewFrameRef.current = 0
-          try { fetch('/screen-act/scale-preview?v=' + encodeURIComponent(String(v)), { cache: 'no-store' }).catch(() => { }) } catch { }
-        })
-      }
 
       // 大小滑块：单飞（single-flight）。上一次写入回来前只记最新值，回来立刻发最新值，拖动越快也不会堆积中间值。
       const scaleWantedRef = React.useRef(null)
@@ -423,7 +411,7 @@ window.__ModuleLoader__.load({
       const checkCard = h('section', { className: 'sa-card', id: 'sa-check' },
         sectionHead('03', '环境自检', '第一次用，点左边「一键部署」；平时排查，点右边「重新检查」。'),
         h('div', { className: 'sa-check-actions' },
-          h('button', { type: 'button', className: 'sa-check-btn sa-check-btn-primary', disabled: setupUi.loading, onClick: runSetupUi, title: '自动接入当前会话、拉起圆团、预热本地 OCR（首次约下载 30MB 模型）' },
+          h('button', { type: 'button', className: 'sa-check-btn', disabled: setupUi.loading, onClick: runSetupUi, title: '自动接入当前会话、拉起圆团、预热本地 OCR（首次约下载 30MB 模型）' },
             h('span', { className: 'sa-check-btn-title' }, setupUi.loading ? '正在部署…' : '一键部署'),
             h('span', { className: 'sa-check-btn-sub' }, '第一次用点这个 · 自动接入会话、拉起圆团、预热 OCR'),
           ),
@@ -552,18 +540,35 @@ window.__ModuleLoader__.load({
         h('p', { className: 'sa-desc' }, 'v1 与 v2 的形象都可以换配色和光效；换色只改形象本体与光晕，眼睛、泪滴以及思考、开心、惊讶等状态表情都保持原样。'),
         h(Row, {
           label: '小伙伴大小',
-          desc: '调整桌面上圆团的大小：70%–140%（默认 100%）。',
+          desc: '调整桌面上圆团的大小。手动输入百分比，范围 70–140（默认 100）。',
           disabled,
-          control: h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px' } },
+          control: h('div', { style: { display: 'flex', alignItems: 'center', gap: '6px' } },
             h('input', {
               ref: scaleRef,
-              type: 'range', min: 0.7, max: 1.4, step: 0.05,
-              value: scaleUi, 'aria-label': '小伙伴大小',
+              type: 'number', min: 70, max: 140, step: 5, inputMode: 'numeric',
+              value: scaleText, 'aria-label': '小伙伴大小（70 到 140 百分比）',
               disabled,
-              onChange: e => { const v = Number(e.target.value); setScaleUi(v); queueScalePreview(v); pushScale(v) },
-              style: { width: '150px' },
+              onChange: e => {
+                const t = e.target.value
+                setScaleText(t)
+                const n = Number(t)
+                if (t.trim() !== '' && Number.isFinite(n) && n >= 70 && n <= 140) {
+                  const v = Math.round(n) / 100
+                  setScaleUi(v)
+                  pushScale(v)
+                }
+              },
+              onBlur: e => {
+                const n = Number(e.target.value)
+                const pct = (e.target.value.trim() !== '' && Number.isFinite(n)) ? Math.min(140, Math.max(70, Math.round(n))) : Math.round(scaleUi * 100)
+                setScaleText(String(pct))
+                setScaleUi(pct / 100)
+                pushScale(pct / 100)
+              },
+              onKeyDown: e => { if (e.key === 'Enter') e.currentTarget.blur() },
+              style: { width: '68px' },
             }),
-            h('span', { className: 'sa-desc', style: { minWidth: '40px' } }, Math.round(scaleUi * 100) + '%'),
+            h('span', { className: 'sa-desc' }, '% · 范围 70–140'),
           ),
         }),
         h(Row, {
@@ -923,7 +928,7 @@ window.__ModuleLoader__.load({
         h('div', null,
           h('p', { className: 'sa-footer' }, '单击圆团可以展开或收起悬浮会话框；悬浮会话框会显示当前会话的思考、工具调用、文字回答和后台任务。'),
           h('p', { className: 'sa-footer' }, '屏幕上的猫爪只是位置提示，不会代替你点击；真正的点击由电脑操控的蓝色指针完成。'),
-          h('p', { className: 'sa-footer sa-version' }, 'screen-act 0.55.2 · 设置立即保存并生效'),
+          h('p', { className: 'sa-footer sa-version' }, 'screen-act 0.55.3 · 设置立即保存并生效'),
         ),
       )
     }
