@@ -1,5 +1,10 @@
 # 更新日志
 
+## 0.55.1 — 修小伙伴大小滑块拖不动
+- 现象：设置页能看到「小伙伴大小」滑条，但拖不动、配置没写入（cordis.patch.yml 无 companionScale）。
+- 根因：range 的 value 直接绑定 snapshot 的 companionScale（受控），拖动 onChange→scope.set 异步；snapshot 返回前 value 还是旧值，thumbnail 每一帧被 React 拉回原位。
+- 修：本组件加 scaleUi 本地 state + ref；onChange 立即 setScaleUi(v) 并 setField，snapshot 更新只在输入框未聚焦时同步。
+- **看屏光流光位置**：按用户最终选择挪到**整个「小助手设置」面板**的边框（根 section.sa-settings + sa-glowframe + gvars）；不再只在「看屏光配色」小框或「小助手的形象」卡片。四色依次流动不变。README/DETAIL 同步。版本 0.55.1。
 ## 0.55.0 — 设置页大修 + 抢操作红色警示光 + 提示滑动涟漪
 
 ### 新增

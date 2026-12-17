@@ -220,6 +220,12 @@ window.__ModuleLoader__.load({
       const value = { ...DEFAULTS, ...(snap.value || {}) }
       const writable = snap.status === 'ready' && snap.writable !== false
       const disabled = !writable
+      const [scaleUi, setScaleUi] = React.useState(1)
+      const scaleRef = React.useRef(null)
+      React.useEffect(() => {
+        const v = Number(value.companionScale) || 1
+        if (!scaleRef.current || document.activeElement !== scaleRef.current) setScaleUi(v)
+      }, [value.companionScale])
 
       const loadSessions = React.useCallback(async () => {
         setSessions((prev) => ({ ...prev, loading: true, error: '' }))
@@ -434,7 +440,7 @@ window.__ModuleLoader__.load({
       const shape = COMPANION_SHAPES.find((s) => s.id === value.companionShape) || COMPANION_SHAPES[0]
       const shapePalettePreview = (COMPANION_PREVIEWS[shape.id] || COMPANION_PREVIEWS.blob || {})
       const lookPreview = shapePalettePreview[palette.id] || COMPANION_PREVIEWS.blob.original
-      const lookCard = h('section', { className: 'sa-card sa-glowframe' + (value.reduceMotion ? ' still' : ''), id: 'sa-look', style: gvars },
+      const lookCard = h('section', { className: 'sa-card', id: 'sa-look' },
         sectionHead('04', '小助手的形象', '它最早是一颗带小泪滴的绿色圆团。现在有六位小伙伴、十套配色——最初的样子，一直留在第一格，随时可以回来。'),
         h('div', {
           className: 'sa-look-stage' + (value.reduceMotion ? ' quiet' : ''),
@@ -509,13 +515,14 @@ window.__ModuleLoader__.load({
           disabled,
           control: h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px' } },
             h('input', {
+              ref: scaleRef,
               type: 'range', min: 0.7, max: 1.4, step: 0.05,
-              value: Number(value.companionScale) || 1, 'aria-label': '小伙伴大小',
+              value: scaleUi, 'aria-label': '小伙伴大小',
               disabled,
-              onChange: e => setField('companionScale', Number(e.target.value)),
+              onChange: e => { const v = Number(e.target.value); setScaleUi(v); setField('companionScale', v) },
               style: { width: '150px' },
             }),
-            h('span', { className: 'sa-desc', style: { minWidth: '40px' } }, Math.round((Number(value.companionScale) || 1) * 100) + '%'),
+            h('span', { className: 'sa-desc', style: { minWidth: '40px' } }, Math.round(scaleUi * 100) + '%'),
           ),
         }),
         h(Row, {
@@ -786,7 +793,7 @@ window.__ModuleLoader__.load({
           return h(React.Fragment, null,
             h(Row, {
               label: '看屏光配色',
-              desc: '看屏光用颜色告诉你 AI 在做什么：本地 OCR、原生看图、猫爪提示，还有你抢鼠标/抢操作时的红色警示。选一套主题，四种颜色一起换；卡片边框的流光按它们依次各流一圈。',
+              desc: '看屏光用颜色告诉你 AI 在做什么：本地 OCR、原生看图、猫爪提示，还有你抢鼠标/抢操作时的红色警示。选一套主题，四种颜色一起换；整个设置面板的边框流光按它们依次各流一圈。',
               disabled,
               control: h('select', {
                 className: 'sa-select', 'aria-label': '看屏光配色', disabled,
@@ -849,7 +856,7 @@ window.__ModuleLoader__.load({
         })(),
       )
 
-      return h('section', { className: 'sa-settings', 'aria-label': '小助手设置' },
+      return h('section', { className: 'sa-settings sa-glowframe' + (value.reduceMotion ? ' still' : ''), 'aria-label': '小助手设置', style: gvars },
         h('style', null, CSS),
         !writable && snap.status !== 'loading'
           ? h('p', { className: 'sa-warn', role: 'status' }, '当前配置暂不可编辑（只读状态）。')
@@ -874,7 +881,7 @@ window.__ModuleLoader__.load({
         h('div', null,
           h('p', { className: 'sa-footer' }, '单击圆团可以展开或收起悬浮会话框；悬浮会话框会显示当前会话的思考、工具调用、文字回答和后台任务。'),
           h('p', { className: 'sa-footer' }, '屏幕上的猫爪只是位置提示，不会代替你点击；真正的点击由电脑操控的蓝色指针完成。'),
-          h('p', { className: 'sa-footer sa-version' }, 'screen-act 0.55.0 · 设置立即保存并生效'),
+          h('p', { className: 'sa-footer sa-version' }, 'screen-act 0.55.1 · 设置立即保存并生效'),
         ),
       )
     }
