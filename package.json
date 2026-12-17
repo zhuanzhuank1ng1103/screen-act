@@ -53,10 +53,5 @@
     "build:client": "node scripts/build-client.mjs",
     "prepublishOnly": "npm run build:client && npm test",
     "check": "node scripts/check-syntax.mjs"
-  },
-  "pnpm": {
-    "onlyBuiltDependencies": [
-      "onnxruntime-node"
-    ]
   }
 }
