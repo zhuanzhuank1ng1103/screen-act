@@ -407,8 +407,8 @@ window.__ModuleLoader__.load({
       const vkPct = vk && typeof vk.percent === 'number' && vk.percent >= 0 ? ' ' + vk.percent + '%' : ''
       const vkText = voiceKws.error ? ('语音组件状态读取失败：' + voiceKws.error)
         : !vk ? '语音组件状态读取中…'
-        : vk.installed ? ('语音组件：已安装' + (vk.version ? '（v' + vk.version + '）' : '') + (vk.bundled ? ' · 内置' : ' · ' + vk.dir))
         : vk.downloading ? ('语音组件：正在下载…' + vkPct)
+        : vk.installed ? ('语音组件：已安装' + (vk.version ? '（v' + vk.version + '）' : '') + (vk.bundled ? ' · 内置' : ' · ' + vk.dir) + (vk.lastError ? ' · 上次下载失败：' + vk.lastError : ''))
         : vk.lastError ? ('语音组件：未安装 · 上次失败：' + vk.lastError)
         : '语音组件：未安装（开启语音时自动下载，约 21.6MB）'
 
@@ -1014,7 +1014,7 @@ window.__ModuleLoader__.load({
         h('div', null,
           h('p', { className: 'sa-footer' }, '单击圆团可以展开或收起悬浮会话框；悬浮会话框会显示当前会话的思考、工具调用、文字回答和后台任务。'),
           h('p', { className: 'sa-footer' }, '屏幕上的猫爪只是位置提示，不会代替你点击；真正的点击由电脑操控的蓝色指针完成。'),
-          h('p', { className: 'sa-footer sa-version' }, 'screen-act 0.61.0 · 设置立即保存并生效'),
+          h('p', { className: 'sa-footer sa-version' }, 'screen-act 0.61.1 · 设置立即保存并生效'),
         ),
       )
     }
