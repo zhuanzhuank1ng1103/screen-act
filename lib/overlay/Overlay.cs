@@ -132,7 +132,8 @@ class Overlay : Form
     static FontFamily bubbleFamily;
 
     const float CURSOR_H = 58f;          // 猫爪光标高度（设备像素；paw-128.png 高清渲染再抗锯齿缩放）
-    const float COMP_SIZE = 96f;          // 圆团尺寸
+    const float COMP_SIZE = 96f;          // 圆团基准尺寸
+    float CSize { get { return COMP_SIZE * cfgCompanionScale; } }
     const float EMOJI_SIZE = 30f;
 
     Font fontLabel;
@@ -140,10 +141,11 @@ class Overlay : Form
 
     float curX, curY, fromX, fromY, tgtX, tgtY;
     DateTime animStart = DateTime.MinValue;
-    TimeSpan animDur = TimeSpan.FromMilliseconds(190);
+    TimeSpan animDur = TimeSpan.FromMilliseconds(360);
 
     DateTime rippleStart = DateTime.MinValue;
-    TimeSpan rippleDur = TimeSpan.FromMilliseconds(520);
+    TimeSpan rippleDur = TimeSpan.FromMilliseconds(620);
+    bool rippleAfterArrive = false;
     float ripX, ripY;
 
     string label = "";
@@ -257,6 +259,7 @@ class Overlay : Form
     string cfgGlow = "soft";
     string cfgCompanionColor = "original";
     string cfgCompanionShape = "blob";
+    float cfgCompanionScale = 1f;
     bool cfgShowInCapture = false;
     bool cfgReduceMotion = false;
     bool cfgFullscreenYield = true;
@@ -312,7 +315,7 @@ class Overlay : Form
                 var paw48 = Path.Combine(assetsDir, "paw-48.png");
                 LoadAsset(File.Exists(paw128) ? paw128 : (File.Exists(paw48) ? paw48 : Path.Combine(assetsDir, "paw-default.png")), "paw");
                 pawPeach = pawHard;
-                foreach (var pv in new[] { new KeyValuePair<string, string>("sakura", "paw-sakura.png"), new KeyValuePair<string, string>("cat", "hint-cat.png"), new KeyValuePair<string, string>("ghost", "hint-ghost.png"), new KeyValuePair<string, string>("cloud", "hint-cloud.png") })
+                foreach (var pv in new[] { new KeyValuePair<string, string>("sakura", "paw-sakura.png"), new KeyValuePair<string, string>("sparkle", "hint-sparkle.png"), new KeyValuePair<string, string>("heart", "hint-heart.png"), new KeyValuePair<string, string>("blossom", "hint-blossom.png") })
                 {
                     var pvPath = Path.Combine(assetsDir, pv.Value);
                     if (!File.Exists(pvPath)) continue;
@@ -1366,8 +1369,8 @@ class Overlay : Form
         inputBar.SetDrawerMode(false);
         int w = inputBar.Width, h = inputBar.Height;
         int x = (int)Math.Round(compCx - w / 2f);
-        int y = (int)Math.Round(compCy - COMP_SIZE / 2f - 14f - h);
-        if (y < wa.Top + 10) y = (int)Math.Round(compCy + COMP_SIZE / 2f + 14f);
+        int y = (int)Math.Round(compCy - CSize / 2f - 14f - h);
+        if (y < wa.Top + 10) y = (int)Math.Round(compCy + CSize / 2f + 14f);
         x = Math.Max(wa.Left + 10, Math.Min(x, wa.Right - w - 10));
         y = Math.Max(wa.Top + 10, Math.Min(y, wa.Bottom - h - 10));
         if (inputBar.Location.X != x || inputBar.Location.Y != y) inputBar.Location = new Point(x, y);
@@ -1407,7 +1410,7 @@ class Overlay : Form
             if (actionStrip.Visible) return;
             var wa = Screen.PrimaryScreen.WorkingArea;
             actionStrip.SetBusy(busy, busyQueue);
-            int x = (int)(compCx - COMP_SIZE / 2f - 14 - actionStrip.Width);
+            int x = (int)(compCx - CSize / 2f - 14 - actionStrip.Width);
             int y = (int)(compCy - actionStrip.Height / 2f);
             if (x < wa.Left + 8) x = wa.Left + 8;
             actionStrip.Location = new Point(x, y);
@@ -1468,6 +1471,7 @@ class Overlay : Form
                         else if (k == "tray") cfgTrayStatus = v == "1";
                         else if (k == "lookglow") cfgLookGlow = v == "1";
                         else if (k == "pawstyle") cfgPawStyle = v;
+                        else if (k == "csize") { float cs; if (float.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out cs)) cfgCompanionScale = Math.Max(0.7f, Math.Min(1.4f, cs)); }
                         else if (k == "bubblemat") cfgBubbleMaterial = v;
                         else if (k == "bubblealpha") { int ba; if (int.TryParse(v, out ba)) cfgBubbleOpacity = Math.Max(40, Math.Min(100, ba)); }
                         else if (k == "looktheme") cfgLookGlowTheme = v;
@@ -1509,17 +1513,14 @@ class Overlay : Form
                 {
                     if (!cfgLookGlow) { if (lookGlow != null) lookGlow.StopOcr(); return; }
                     var p = arg.Split(new[] { ' ' }, 2, StringSplitOptions.RemoveEmptyEntries);
-                    if (p.Length >= 1 && (string.Equals(p[0], "OCR", StringComparison.OrdinalIgnoreCase)
-                        || string.Equals(p[0], "NATIVE", StringComparison.OrdinalIgnoreCase)
-                        || string.Equals(p[0], "HINT", StringComparison.OrdinalIgnoreCase)))
+                    string lookMode = p.Length >= 1 ? p[0].ToUpperInvariant() : "";
+                    if (lookMode == "OCR" || lookMode == "NATIVE" || lookMode == "HINT" || lookMode == "TAKEOVER")
                     {
-                        bool hintMode = string.Equals(p[0], "HINT", StringComparison.OrdinalIgnoreCase);
-                        bool nativeMode = !hintMode && string.Equals(p[0], "NATIVE", StringComparison.OrdinalIgnoreCase);
                         int ms = 0;
                         if (p.Length >= 2) int.TryParse(p[1], out ms);
                         if (lookGlow != null)
                         {
-                            if (ms > 0) lookGlow.ShowLook(hintMode ? "hint" : (nativeMode ? "native" : "ocr"), ms);
+                            if (ms > 0) lookGlow.ShowLook(lookMode.ToLowerInvariant(), ms);
                             else lookGlow.StopOcr();
                         }
                     }
@@ -1637,11 +1638,11 @@ class Overlay : Form
                     if (!int.TryParse(p[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out hold)) return;
                     if (!float.TryParse(p[1], NumberStyles.Float, CultureInfo.InvariantCulture, out x)) return;
                     if (!float.TryParse(p[2], NumberStyles.Float, CultureInfo.InvariantCulture, out y)) return;
-                    if (!hasCursor) { curX = x; curY = y; }
+                    if (!hasCursor) { curX = compCx; curY = compCy; }
                     fromX = curX; fromY = curY;
                     tgtX = x; tgtY = y;
                     animStart = DateTime.Now;
-                    ripX = x; ripY = y; rippleStart = DateTime.Now;
+                    ripX = x; ripY = y; rippleStart = DateTime.MinValue; rippleAfterArrive = true;
                     label = p.Length > 3 ? p[3] : "";
                     labelStart = DateTime.Now;
                     labelLife = TimeSpan.FromMilliseconds(Math.Max(500, Math.Min(60000, hold)));
@@ -1656,11 +1657,11 @@ class Overlay : Form
                     float x, y;
                     if (!float.TryParse(p[0], NumberStyles.Float, CultureInfo.InvariantCulture, out x)) return;
                     if (!float.TryParse(p[1], NumberStyles.Float, CultureInfo.InvariantCulture, out y)) return;
-                    if (!hasCursor) { curX = x; curY = y; }
+                    if (!hasCursor) { curX = compCx; curY = compCy; }
                     fromX = curX; fromY = curY;
                     tgtX = x; tgtY = y;
                     animStart = DateTime.Now;
-                    ripX = x; ripY = y; rippleStart = DateTime.Now;
+                    ripX = x; ripY = y; rippleStart = DateTime.MinValue; rippleAfterArrive = true;
                     label = p.Length > 2 ? p[2] : "";
                     labelStart = DateTime.Now;
                     labelLife = TimeSpan.FromMilliseconds(1500);
@@ -1895,8 +1896,8 @@ class Overlay : Form
             if (Math.Sqrt(glideVelX * glideVelX + glideVelY * glideVelY) < 12)
             { glideVelX = 0; glideVelY = 0; }
         }
-        compCx = Math.Max(wa.Left + COMP_SIZE / 2 + 12, Math.Min(wa.Right - COMP_SIZE / 2 - 12, compCx));
-        compCy = Math.Max(wa.Top + COMP_SIZE / 2 + 12, Math.Min(wa.Bottom - COMP_SIZE / 2 - 12, compCy));
+        compCx = Math.Max(wa.Left + CSize / 2 + 12, Math.Min(wa.Right - CSize / 2 - 12, compCx));
+        compCy = Math.Max(wa.Top + CSize / 2 + 12, Math.Min(wa.Bottom - CSize / 2 - 12, compCy));
         if (inputBar != null && inputBar.Visible) PlaceInputBar(wa);
 
         bobLevel += ((dragging ? 0f : 1f) - bobLevel) * Math.Min(1f, dt * 10f);
@@ -1962,7 +1963,7 @@ class Overlay : Form
                 double bt = (now - bounceAt).TotalMilliseconds;
                 if (!cfgReduceMotion && bt >= 0 && bt < 160) dropScale = 1f + 0.03f * (float)Math.Sin(Math.PI * bt / 160.0);
                 float totalScale = dropScale * hoverScale;
-                float dw = COMP_SIZE * totalScale, dh = COMP_SIZE * totalScale;
+                float dw = CSize * totalScale, dh = CSize * totalScale;
                 g.InterpolationMode = InterpolationMode.HighQualityBicubic;
                 g.PixelOffsetMode = PixelOffsetMode.HighQuality;
                 g.SmoothingMode = SmoothingMode.AntiAlias;
@@ -2037,8 +2038,11 @@ class Overlay : Form
                 double ease = 1 - Math.Pow(1 - p, 3);
                 curX = (float)(fromX + (tgtX - fromX) * ease);
                 curY = (float)(fromY + (tgtY - fromY) * ease);
-                if (p >= 1.0) animStart = DateTime.MinValue;
+                if (p >= 1.0) { animStart = DateTime.MinValue; if (rippleAfterArrive) { rippleAfterArrive = false; rippleStart = now; } }
             }
+
+
+            DrawCursor(g);
 
             if (rippleStart != DateTime.MinValue)
             {
@@ -2047,16 +2051,14 @@ class Overlay : Form
                 else
                 {
                     g.SmoothingMode = SmoothingMode.AntiAlias;
-                    float r = 10f + (float)(25f * rp);
-                    using (var pen = new Pen(Color.FromArgb((int)(150 * (1 - rp)), 255, 156, 196), 2.4f))
+                    float r = 8f + (float)(34f * rp);
+                    using (var pen = new Pen(Color.FromArgb((int)(220 * (1 - rp)), 255, 156, 196), 2.8f))
                         g.DrawEllipse(pen, ripX - r, ripY - r, r * 2, r * 2);
                     float r2 = 5f + (float)(16f * rp);
-                    using (var pen = new Pen(Color.FromArgb((int)(205 * (1 - rp)), 255, 248, 251), 1.8f))
+                    using (var pen = new Pen(Color.FromArgb((int)(240 * (1 - rp)), 255, 248, 251), 2.1f))
                         g.DrawEllipse(pen, ripX - r2, ripY - r2, r2 * 2, r2 * 2);
                 }
             }
-
-            DrawCursor(g);
 
             if (label.Length > 0 && (now - labelStart).TotalMilliseconds < labelLife.TotalMilliseconds)
                 DrawPill(g, label, curX, curY);
@@ -2122,7 +2124,7 @@ class Overlay : Form
     {
         switch (cfgBubbleMaterial)
         {
-            case "sakura": return Color.FromArgb(255, 255, 246, 250);
+            case "sakura": return Color.FromArgb(255, 255, 232, 242);
             case "paper": return Color.FromArgb(255, 250, 243, 229);
             case "mint": return Color.FromArgb(255, 242, 253, 248);
             default: return Color.FromArgb(255, 254, 253);
@@ -2140,7 +2142,7 @@ class Overlay : Form
     {
         switch (cfgBubbleMaterial)
         {
-            case "sakura": return Color.FromArgb(242, 193, 213);
+            case "sakura": return Color.FromArgb(240, 158, 190);
             case "paper": return Color.FromArgb(223, 203, 172);
             case "mint": return Color.FromArgb(188, 225, 212);
             default: return Color.FromArgb(236, 216, 226);
@@ -2179,7 +2181,7 @@ class Overlay : Form
         float x = anchorX - w / 2f;
         if (x < 10) x = 10;
         if (x + w > vs.Width - 10) x = vs.Width - 10 - w;
-        float y = anchorY - COMP_SIZE / 2f - 20f - h;   // 气泡底在圆团上方
+        float y = anchorY - CSize / 2f - 20f - h;   // 气泡底在圆团上方
         if (y < 10) y = 10;
         float tailX = Math.Max(x + 20, Math.Min(x + w - 20, anchorX));
 
@@ -2273,7 +2275,7 @@ class Overlay : Form
             return;
         }
         double dx = sp.X - compCx, dy = sp.Y - compCy;
-        if (dx * dx + dy * dy < 60 * 60)
+        if (dx * dx + dy * dy < (60f * cfgCompanionScale) * (60f * cfgCompanionScale))
         {
             pressedOnCompanion = true;
             dragging = false;
@@ -2467,9 +2469,9 @@ class Overlay : Form
         float x = anchorX - w / 2f;
         if (x < wa.Left + 10) x = wa.Left + 10;
         if (x + w > wa.Right - 10) x = wa.Right - 10 - w;
-        float y = anchorY - COMP_SIZE / 2f - 12f - h;
+        float y = anchorY - CSize / 2f - 12f - h;
         bool above = true;
-        if (y < wa.Top + 10) { above = false; y = anchorY + COMP_SIZE / 2f + 12f; if (y + h > wa.Bottom - 10) y = Math.Max(wa.Top + 10, wa.Bottom - 10 - h); }
+        if (y < wa.Top + 10) { above = false; y = anchorY + CSize / 2f + 12f; if (y + h > wa.Bottom - 10) y = Math.Max(wa.Top + 10, wa.Bottom - 10 - h); }
         float tailX = Math.Max(x + 22, Math.Min(x + w - 22, anchorX));
 
         // 入场：160ms，scale 0.92→1，朝锚点方向滑 6px，origin 在尾巴尖
@@ -2826,7 +2828,7 @@ class Overlay : Form
         float H = Math.Min(620f, Math.Max(320f, wa.Height * 0.62f));
         bool toLeft = compCx > ((wa.Left + wa.Right) / 2f);
         float gap = 22f;
-        float x = toLeft ? compCx - COMP_SIZE / 2f - gap - W : compCx + COMP_SIZE / 2f + gap;
+        float x = toLeft ? compCx - CSize / 2f - gap - W : compCx + CSize / 2f + gap;
         x = Math.Max(wa.Left + 10f, Math.Min(wa.Right - W - 10f, x));
         float y = compCy - H * 0.55f;
         y = Math.Max(wa.Top + 10f, Math.Min(wa.Bottom - H - 10f, y));
@@ -3008,6 +3010,8 @@ class LookGlowForm : Form
     const int NATIVE_R = 255, NATIVE_G = 188, NATIVE_B = 84;
     // v0.43.2 提示模式：独立的紫罗兰边光，告诉用户“猫爪正在指路”。
     const int HINT_R = 194, HINT_G = 138, HINT_B = 255;
+    // v0.55: 用户抢鼠标/抢操作 → 警示红看屏光
+    const int TAKEOVER_R = 255, TAKEOVER_G = 77, TAKEOVER_B = 94;
     string glowTheme = "classic";
     string lastGlowMode = "ocr";
     int targetR = OCR_R, targetG = OCR_G, targetB = OCR_B;
@@ -3121,6 +3125,12 @@ class LookGlowForm : Form
 
     void SetGlowMode(string mode)
     {
+        if (string.Equals(mode, "takeover", StringComparison.OrdinalIgnoreCase))
+        {
+            lastGlowMode = "takeover";
+            targetR = TAKEOVER_R; targetG = TAKEOVER_G; targetB = TAKEOVER_B;
+            return;
+        }
         if (string.Equals(mode, "hint", StringComparison.OrdinalIgnoreCase))
         {
             lastGlowMode = "hint";

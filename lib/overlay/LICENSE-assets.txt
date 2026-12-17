@@ -40,7 +40,7 @@ screen-act overlay · 第三方素材与许可
    https://github.com/highlightjs/highlight.js
    许可原文：assets/LICENSE-highlight.txt
 
-7) 樱花肉垫猫爪、提示样式与陪伴形象（paw-sakura.*、paw-128/48.*、paw-shadow.*、hint-cat/ghost/cloud.*、
+7) 樱花肉垫猫爪、提示样式与陪伴形象（paw-sakura.*、paw-128/48.*、paw-shadow.*、hint-sparkle/heart/blossom.*、
    companion-cat-*/ghost-*/pig-*.svg/.png 与 client 内嵌 COMPANION_PREVIEWS）
    - 肉垫猫爪（四趾豆+主肉垫+奶白绒毛边）为 screen-act 基于自身 v0.33 爪印几何与
      渐变重绘的设计。造型灵感：Twemoji 🐾（1f43e，图形 CC-BY 4.0，
@@ -50,5 +50,5 @@ screen-act overlay · 第三方素材与许可
      Twemoji 1f47b 的轮廓灵感与 Fluent Emoji 3D Cat face（MIT），以及
      Laosing/cute-cat-avatars（MIT，Copyright (c) 2022 Drew Rattana，
      https://github.com/Laosing/cute-cat-avatars）的手绘大眼/腮红风格；未直接复制其插画。
-   - hint-cat / hint-ghost / hint-cloud 提示图取自同仓库自研的猫团（云朵白）/ 小幽灵 / 云朵（雾紫）素材，无额外第三方来源。
+   - hint-sparkle / hint-heart / hint-blossom 为原创 SVG（星芒 / 爱心 / 小花：渐变 + 暖色描边 + 柔影），无额外第三方来源。
    - 九套配色由既有 HSV 本体调色器（v1）与 v2 奶白专属浅色映射生成；六个 mood 由设计脚本导出。

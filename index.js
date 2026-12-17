@@ -29,9 +29,9 @@ export const Config = z.object({
   showCompanion: z.boolean().default(true).volatile(),
   // 默认隐藏于截图/远程画面；需要远程操控时可在 设置→小助手设置 打开。
   showInCapture: z.boolean().default(false).volatile(),
-  // auto = 跟随 DSH 的 ui-theme；light = 白色抽屉；dark = 深色抽屉。
+  // auto = 跟随 DSH 的 ui-theme；light = 白色悬浮会话框；dark = 深色悬浮会话框。
   drawerTheme: z.union(['auto', 'light', 'dark']).default('auto').volatile(),
-  // 抽屉顶部显示的短名：默认「主会话」。2–6 个字；完整会话名在抽屉标题悬停时可见。
+  // 悬浮会话框顶部显示的短名：默认「主会话」。2–6 个字；完整会话名在悬浮会话框标题悬停时可见。
   drawerLabel: z.string().default('主会话').volatile(),
   // 全局热键：留空（空字符串）= 关闭该热键。默认停止用当前空闲的 Ctrl+Alt+S。
   hotkeysEnabled: z.boolean().default(true).volatile(),
@@ -68,7 +68,7 @@ export const Config = z.object({
   // 语音：默认不占麦克风；按 Ctrl+Alt+V 才开录。语音发起的这一轮回复会朗读（可关）。
   voiceEnabled: z.boolean().default(true).volatile(),
   voiceAutoSpeak: z.boolean().default(true).volatile(),
-  // button = 点抽屉里的语音键；realtime = 本地流式 KWS 等唤醒词（默认“小助手”）
+  // button = 点悬浮会话框里的语音键；realtime = 本地流式 KWS 等唤醒词（默认“小助手”）
   voiceMode: z.union(['button', 'realtime']).default('button').volatile(),
   voiceWake: z.boolean().default(false).volatile(),
   voiceInterruptKeyword: z.string().default('小助手').volatile(),
@@ -626,8 +626,19 @@ async function getVisibleSessions() {
   let archived = null
   try {
     const wr = screenHostCtx?.get?.('workspaceRegistry') || screenHostCtx?.workspaceRegistry
-    if (wr && Array.isArray(wr.archivedSessionIds)) archived = new Set(wr.archivedSessionIds.map(String))
+    const ids = wr ? wr.archivedSessionIds : null
+    if (ids && typeof ids !== 'string') archived = new Set(Array.from(ids).map(String))
   } catch { }
+  if (!archived) {
+    try {
+      const home = process.env.DSH_HOME
+      if (home) {
+        const j = JSON.parse(readFileSync(join(home, 'storages', 'workspace.json'), 'utf8'))
+        const ids = j?.global?.archivedSessionIds
+        if (Array.isArray(ids)) archived = new Set(ids.map(String))
+      }
+    } catch { }
+  }
   const items = (Array.isArray(value?.items) ? value.items : [])
     .filter((s) => s && s.sessionId && (!archived || !archived.has(String(s.sessionId))))
     .map((s) => ({
@@ -682,7 +693,7 @@ function stopOwnerWatch() {
 }
 
 // ---------------------------------------------------------------------------
-// 对话抽屉：把 owner 会话的最近文字消息推给 overlay（纯本地，不调用模型）
+// 悬浮会话框：把 owner 会话的最近文字消息推给 overlay（纯本地，不调用模型）
 // ---------------------------------------------------------------------------
 function scheduleChatPush(delay = 160) {
   if (chatPushTimer) clearTimeout(chatPushTimer)
@@ -849,7 +860,7 @@ function _collectMedia(message) {
 }
 
 // ---------------------------------------------------------------------------
-// HTML 抽屉的数据：把 owner 会话的事件级轨迹整理成 DSH-Orb 那种块。
+// HTML 悬浮会话框的数据：把 owner 会话的事件级轨迹整理成 DSH-Orb 那种块。
 // kinds: user / assistant / thinking / tool (+ usage / args / result / timestamps)
 // ---------------------------------------------------------------------------
 function _clipText(v, n) {
@@ -1004,7 +1015,7 @@ async function _loadAttachmentThumb(ref) {
   scheduleDrawerPush(0)
 }
 
-// 发给抽屉前附上缩略图状态。图片本体走一次性的 CHATASSET（避免每次流式 push 都重发 base64）。
+// 发给悬浮会话框前附上缩略图状态。图片本体走一次性的 CHATASSET（避免每次流式 push 都重发 base64）。
 function _publicDrawerItem(it) {
   if (!Array.isArray(it.images) && !Array.isArray(it.files)) return it
   const out = { ...it }
@@ -1206,7 +1217,7 @@ function buildCuaAuthNotice(rawQ) {
   return { kind: isApp ? 'app' : isSystem ? 'system' : 'approval', title: title.slice(0, 200), detail: detail.slice(0, 600), appName: appName.slice(0, 80), at: Date.now() }
 }
 
-/** 放行 DSH 原生授权卡，同时给小助手抽屉挂一条只读的「等待授权」提醒（不参与回答）。 */
+/** 放行 DSH 原生授权卡，同时给小助手悬浮会话框挂一条只读的「等待授权」提醒（不参与回答）。 */
 function forwardCuaApproval(request, rawQ, next) {
   let nid = ''
   try {
@@ -1235,7 +1246,7 @@ function onQuestionRequest(request, next) {
   let questions = []
   try { questions = _sanitizeQuestionList(request?.questions) } catch { questions = [] }
   // CUA 的应用授权（cua-app-access）与系统键鼠授权（cua-system-input）是 DSH 原生审批卡：
-  // 不抽到小助手抽屉（那样抽屉没显示时 getApp 永远等不到授权），改为放行 + 只读提醒。
+  // 不抽到小助手悬浮会话框（那样悬浮会话框没显示时 getApp 永远等不到授权），改为放行 + 只读提醒。
   const rawApproval = Array.isArray(request?.questions)
     ? request.questions.find((q) => q && (q.id === 'cua-app-access' || q.id === 'cua-system-input' || q.intent?.kind === 'approval'))
     : null
@@ -1489,13 +1500,13 @@ function pushChatToOverlay() {
       sendOverlay(line)
     }
     sendOverlay('CHATEND')
-  } catch { /* 抽屉数据失败不影响其它 overlay 功能 */ }
+  } catch { /* 悬浮会话框数据失败不影响其它 overlay 功能 */ }
   finally { chatPushBusy = false }
 }
 
 // ---------------------------------------------------------------------------
 // 双轨：前台 owner 会话照常对话；复杂的后台任务交给新建的普通 DSH 会话跑。
-// 这里只做「派活 / 查状态 / 取回结果 / 取消」，不改变 owner、不会把后台事件串进抽屉。
+// 这里只做「派活 / 查状态 / 取回结果 / 取消」，不改变 owner、不会把后台事件串进悬浮会话框。
 // ---------------------------------------------------------------------------
 function _backgroundView(t) {
   return { id: t.id, sessionId: t.sessionId, status: t.status, task: t.task, lastText: t.lastText }
@@ -1663,7 +1674,7 @@ async function runSelfCheck(exec) {
   {
     const hc = readUiConfig()
     if (!hc.hotkeysEnabled) {
-      add('hotkeys', '全局热键', 'ok', '总开关关闭（不影响抽屉和圆团上的按钮）。')
+      add('hotkeys', '全局热键', 'ok', '总开关关闭（不影响悬浮会话框和圆团上的按钮）。')
     } else {
       const specs = { input: hc.hotkeyInput, voice: hc.hotkeyVoice, stop: hc.hotkeyStop }
       const names = { input: '打开对话', voice: '开始听写', stop: '全部停止' }
@@ -2436,6 +2447,7 @@ function announceUserTakeover() {
   lastUserTakeoverNoticeAt = now
   try { sendOverlay('SAY shy|wave|你接管鼠标啦，我先停手，等你～') } catch { }
   try { sendOverlay('STATUS hand|先等你忙完') } catch { }
+  try { if (readUiConfig().lookGlow) sendOverlay('LOOK TAKEOVER 2800') } catch { }
 }
 
 // 「停」：先 cancel 当前轮，再把队列里还没读的消息逐条删掉 —— 全停（用户选的语义）。
@@ -2622,7 +2634,7 @@ function readUiConfig() {
     takeoverGuard: cfgValue(c?.takeoverGuard, true) === true,
     trayStatus: cfgValue(c?.trayStatus, true) === true,
     lookGlow: cfgValue(c?.lookGlow, true) === true,
-    pawStyle: ['sakura', 'cat', 'ghost', 'cloud'].includes(cfgValue(c?.pawStyle, 'sakura')) ? cfgValue(c?.pawStyle, 'sakura') : 'sakura',
+    pawStyle: ['sakura', 'sparkle', 'heart', 'blossom'].includes(cfgValue(c?.pawStyle, 'sakura')) ? cfgValue(c?.pawStyle, 'sakura') : 'sakura',
     bubbleMaterial: ['cloud', 'sakura', 'paper', 'mint'].includes(cfgValue(c?.bubbleMaterial, 'cloud')) ? cfgValue(c?.bubbleMaterial, 'cloud') : 'cloud',
     bubbleOpacity: Math.max(40, Math.min(100, Math.round(Number(cfgValue(c?.bubbleOpacity, 100)) || 100))),
     lookGlowTheme: ['classic', 'sakura', 'ocean', 'aurora'].includes(cfgValue(c?.lookGlowTheme, 'classic')) ? cfgValue(c?.lookGlowTheme, 'classic') : 'classic',
@@ -2632,6 +2644,7 @@ function readUiConfig() {
     glow: ['off', 'soft', 'strong'].includes(glow) ? glow : 'soft',
     companionColor: ['original', 'ocean', 'lavender', 'peach', 'amber', 'sakura', 'cloud', 'mint', 'butter', 'cocoa'].includes(cfgValue(c?.companionColor, 'original')) ? cfgValue(c?.companionColor, 'original') : 'original',
     companionShape: ['blob', 'star', 'cloud', 'cat', 'ghost', 'pig'].includes(cfgValue(c?.companionShape, 'blob')) ? cfgValue(c?.companionShape, 'blob') : 'blob',
+    companionScale: (() => { const v = Number(cfgValue(c?.companionScale, 1)); return Number.isFinite(v) ? Math.max(0.7, Math.min(1.4, Math.round(v * 100) / 100)) : 1 })(),
     reduceMotion: cfgValue(c?.reduceMotion, false) === true,
     fontSize: fontSize === 'large' ? 'large' : 'standard',
     resetPositionToken: String(cfgValue(c?.resetPositionToken, '') || ''),
@@ -2649,10 +2662,10 @@ function applyOverlayConfig(force = false) {
   const hkInput = c.hotkeysEnabled ? (c.hotkeyInput || 'off') : 'off'
   const hkVoice = c.hotkeysEnabled ? (c.hotkeyVoice || 'off') : 'off'
   const hkStop = c.hotkeysEnabled ? (c.hotkeyStop || 'off') : 'off'
-  const key = `${c.showCompanion ? 1 : 0}|${c.showInCapture ? 1 : 0}|${c.glow}|${c.companionColor}|${c.companionShape}|${c.reduceMotion ? 1 : 0}|${c.fontSize}|${hkInput}|${hkVoice}|${hkStop}|${c.fullscreenYield ? 1 : 0}|${c.topmostReassert ? 1 : 0}|${c.trayStatus ? 1 : 0}|${c.lookGlow ? 1 : 0}|${c.pawStyle}|${c.bubbleMaterial}|${c.bubbleOpacity}|${c.lookGlowTheme}|${c.lookGlowWidth}|${c.lookGlowSpeed}|${c.lookGlowStrength}`
+  const key = `${c.showCompanion ? 1 : 0}|${c.showInCapture ? 1 : 0}|${c.glow}|${c.companionColor}|${c.companionShape}|${c.reduceMotion ? 1 : 0}|${c.fontSize}|${hkInput}|${hkVoice}|${hkStop}|${c.fullscreenYield ? 1 : 0}|${c.topmostReassert ? 1 : 0}|${c.trayStatus ? 1 : 0}|${c.lookGlow ? 1 : 0}|${c.pawStyle}|${c.bubbleMaterial}|${c.bubbleOpacity}|${c.lookGlowTheme}|${c.lookGlowWidth}|${c.lookGlowSpeed}|${c.lookGlowStrength}|${c.companionScale}`
   if (force || key !== lastOverlayConfigKey) {
     lastOverlayConfigKey = key
-    sendOverlay(`CONFIG show=${c.showCompanion ? 1 : 0} showincap=${c.showInCapture ? 1 : 0} glow=${c.glow} color=${c.companionColor} shape=${c.companionShape} reduce=${c.reduceMotion ? 1 : 0} font=${c.fontSize === 'large' ? 115 : 100} hinput=${hkInput} hvoice=${hkVoice} hstop=${hkStop} fullscreen=${c.fullscreenYield ? 1 : 0} topmost=${c.topmostReassert ? 1 : 0} tray=${c.trayStatus ? 1 : 0} lookglow=${c.lookGlow ? 1 : 0} pawstyle=${c.pawStyle} bubblemat=${c.bubbleMaterial} bubblealpha=${c.bubbleOpacity} looktheme=${c.lookGlowTheme} lookwidth=${c.lookGlowWidth} lookspeed=${c.lookGlowSpeed} lookpower=${c.lookGlowStrength}`)
+    sendOverlay(`CONFIG show=${c.showCompanion ? 1 : 0} showincap=${c.showInCapture ? 1 : 0} glow=${c.glow} color=${c.companionColor} shape=${c.companionShape} reduce=${c.reduceMotion ? 1 : 0} font=${c.fontSize === 'large' ? 115 : 100} hinput=${hkInput} hvoice=${hkVoice} hstop=${hkStop} fullscreen=${c.fullscreenYield ? 1 : 0} topmost=${c.topmostReassert ? 1 : 0} tray=${c.trayStatus ? 1 : 0} lookglow=${c.lookGlow ? 1 : 0} pawstyle=${c.pawStyle} bubblemat=${c.bubbleMaterial} bubblealpha=${c.bubbleOpacity} looktheme=${c.lookGlowTheme} lookwidth=${c.lookGlowWidth} lookspeed=${c.lookGlowSpeed} lookpower=${c.lookGlowStrength} csize=${c.companionScale}`)
   }
   if (c.resetPositionToken && c.resetPositionToken !== lastResetToken) {
     lastResetToken = c.resetPositionToken
@@ -2784,7 +2797,7 @@ export function apply(ctx, config) {
     } catch { disposeInputGate = null }
     let disposeCuaDrawerYield = null
     try {
-      // CUA 要移动光标操作时，打开的抽屉可能盖住光标/目标：cua_run_code 执行期间先收起抽屉，结束恢复。
+      // CUA 要移动光标操作时，打开的悬浮会话框可能盖住光标/目标：cua_run_code 执行期间先收起悬浮会话框，结束恢复。
       disposeCuaDrawerYield = ctx.on('tools/execute', async (exec, next) => {
         let hid = false
         try {
@@ -2874,14 +2887,14 @@ const HUD = {
     '按 Ctrl+Alt+S 会全停（cancel 当前轮 + 清掉排队消息）；Ctrl+Alt+Space/V/S 都可在设置→小助手设置→全局热键里修改或留空关闭。圆团可拖动（位置会记住，没有双击归位）；悬停 180ms 在圆团上方冒同一只气泡：「说句话 ›」（空闲）或「正在处理… 停」（忙时）——整只气泡可点。输入条贴着圆团并跟着拖动。' +
     'start 后自动读 sessionController.state：running 时嘴边气泡显示「正在处理…」，空闲自动隐去。' +
     '坐标：screenX/screenY 是屏幕物理像素；也可以给 shot + shotX/shotY + window（窗口标题片段），插件用 UIA 窗口矩形换算成屏幕坐标。' +
-    'drawer 控制圆团旁的对话抽屉：text 给 open / close / toggle（默认 toggle）。抽屉显示 owner 会话最近的消息；点圆团也能展开或收起。',
+    'drawer 控制圆团旁的悬浮会话框：text 给 open / close / toggle（默认 toggle）。悬浮会话框显示 owner 会话最近的消息；点圆团也能展开或收起。',
   parameters: {
     type: 'object',
     properties: {
       action: {
         type: 'string',
         enum: ['start', 'stop', 'hint', 'point', 'status', 'clear', 'ripple', 'say', 'mood', 'hide', 'show', 'drawer', 'glow'],
-        description: 'start/stop 管进程；hint 是猫爪提示（不点击，point 为兼容别名）/ripple/status/clear 是绘制指令；say/mood/hide/show 管圆团伙伴；drawer 打开/收起对话抽屉（text: open/close/toggle）；glow 点亮看屏光 ms 毫秒（mode：ocr=本地 OCR / native=原生看图，颜色随设置里的看屏光配色；测试/演示）。',
+        description: 'start/stop 管进程；hint 是猫爪提示（不点击，point 为兼容别名）/ripple/status/clear 是绘制指令；say/mood/hide/show 管圆团伙伴；drawer 打开/收起悬浮会话框（text: open/close/toggle）；glow 点亮看屏光 ms 毫秒（mode：ocr=本地 OCR / native=原生看图，颜色随设置里的看屏光配色；测试/演示）。',
       },
       x: { type: 'number', description: 'hint/point/ripple：屏幕物理 X（或配合 shot 时的截图像素 X）。' },
       y: { type: 'number', description: 'hint/point/ripple：屏幕物理 Y（或配合 shot 时的截图像素 Y）。' },
@@ -2929,7 +2942,7 @@ const HUD = {
       const cmd = v === 'open' || v === '1' ? '1' : v === 'close' || v === '0' ? '0' : 'toggle'
       const sent = sendOverlay('DRAWER ' + cmd)
       if (sent) scheduleChatPush(30)
-      return { ok: sent, text: sent ? '对话抽屉已' + (cmd === '1' ? '展开' : cmd === '0' ? '收起' : '切换') : 'overlay 没在运行' }
+      return { ok: sent, text: sent ? '悬浮会话框已' + (cmd === '1' ? '展开' : cmd === '0' ? '收起' : '切换') : 'overlay 没在运行' }
     }
     if (action === 'start') {
       const r = await startOverlay({ log: false, onEvent: onOverlayEvent })

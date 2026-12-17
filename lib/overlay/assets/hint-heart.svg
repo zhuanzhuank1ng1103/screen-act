@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+<defs>
+<linearGradient id="g" x1="0.2" y1="0" x2="0.8" y2="1"><stop offset="0" stop-color="#FFD3E3"/><stop offset="0.5" stop-color="#FF9CBE"/><stop offset="1" stop-color="#EF5C8C"/></linearGradient>
+<radialGradient id="sh" cx="0.3" cy="0.25" r="0.8"><stop offset="0" stop-color="#FFFFFF" stop-opacity="0.75"/><stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/></radialGradient>
+<filter id="soft" x="-30%" y="-30%" width="160%" height="170%"><feGaussianBlur stdDeviation="3.4"/></filter>
+<path id="heart" d="M64 112 C30 88 12 66 12 45 C12 27 26 15 42 15 C51 15 58 20 64 29 C70 20 77 15 86 15 C102 15 116 27 116 45 C116 66 98 88 64 112 Z"/>
+</defs>
+<use href="#heart" fill="#7A233D" opacity="0.24" transform="translate(2.6 4.2)" filter="url(#soft)"/>
+<use href="#heart" fill="url(#g)" stroke="#E05888" stroke-width="4.5" stroke-linejoin="round"/>
+<use href="#heart" fill="url(#sh)" opacity="0.6"/>
+<ellipse cx="43" cy="42" rx="13" ry="7" fill="#FFFFFF" opacity="0.55" transform="rotate(-30 43 42)"/>
+<ellipse cx="86" cy="32" rx="3.2" ry="5" fill="#FFFFFF" opacity="0.45" transform="rotate(20 86 32)"/>
+</svg>

@@ -1,5 +1,32 @@
 # 更新日志
 
+## 0.55.0 — 设置页大修 + 抢操作红色警示光 + 提示滑动涟漪
+
+### 新增
+- **抢操作红色看屏光**：用户抢鼠标/抢操作被让路（announceUserTakeover）→ 发 LOOK TAKEOVER 2800 → LookGlowForm 新增 takeover 模式，警示红 (255,77,94)。四套主题各加第4色「接管警示·警示红」；设置页图例/下拉/说明同步；看屏光各项介绍精简为短句。
+- **小伙伴大小**：Config companionScale（0.7–1.4，默认1，volatile）；设置页「小助手的形象」加 70–140% 滑块；CONFIG csize= → Overlay cfgCompanionScale/CSize，绘制尺寸、气泡锚点、输入条、动作条、抽屉位置、点击命中都按比例缩放。
+
+### 修
+- **看屏光流光的范围**：「看屏光配色」小框四周不再有独立流光；流光移到「小助手的形象」整张卡片（sa-card sa-glowframe + gvars）的边框。四色依次各流一圈（单色彗尾，×4 时长）。
+- **上一版 CSS 补丁的隐患**：恢复丢失的 .sa-glowframe 基础规则与 .sa-shape 基础规则；删掉残留的旧 ::before 行。
+- **提示猫爪**：以前首次 POINT 直接 fromX=x（瞬移）→ 现在从圆团位置滑向目标（animDur 190→360ms）；涟漪改为到达目标后才开始（620ms、半径/透明度加强），并画在猫爪上方；未到达/取消不再出错。
+- **v1/v2 形象卡**：恢复 .sa-shape 并改为居中列布局（圆角16px、图56px、文字居中对齐）。
+- **接入会话**：归档会话过滤加 DSH_HOME/storages/workspace.json → global.archivedSessionIds 兜底（防 workspaceRegistry 读取失败）。
+- **文案**：用户可见的「抽屉」→「悬浮会话框」；提示样式介绍缩短；「小翅膀猪」→「天使猪」；云朵白描述不再提小幽灵；九套→十套配色；环境自检按钮改为「一键部署」「重新检查」+一句说明；预览卡改圆角方形。
+## 0.54.6 — 设置页看屏光配色的流光：三色依次各自流一圈循环
+- 用户：不要三色混在一起，应展示当前主题三色分时各流一圈（薄荷绿→琥珀金→紫罗兰→循环），且效果与设置的厚度/速度/强度一致。
+- CSS：@property --sa-glow-tint (color)；sa-glow-cycle 总时长 = 每圈时长×3，前1/3用 c1 转 360°、中1/3 c2、后1/3 c3；conic 渐变改为单色渐变+渐隐彗尾（同一时刻只一种色）。
+- 参数映射：speed = 设定的一圈时长(6.5/4.5/3.0s)；厚度按实际 24/44/64/96px ÷20 → ring 1.2/2.2/3.2/4.8px，blur 5/8/12/18px；强度按实际 .72/1/1.25 比例 → op .40/.55/.69。
+- 验证：headless Edge + Web Animations 定格 1.5s/6.0s/10.5s 三张图分别薄荷绿/琥珀金/紫罗兰；截图 previews/glowframe-seq-1500/6000/10500.png。README/DETAIL/client 描述同步。版本 0.54.6 本地待发。
+## 0.54.5 — 提示样式换新：樱花猫爪 + 星芒 / 爱心 / 小花
+- 用户：三款提示样式（猫团·云朵白 / 小幽灵 / 云朵·雾紫）是从小伙伴形象拿来的，敷衍；只留默认樱花猫爪，做三款好看适用元素。
+- 新素材（原创 SVG，128px PNG）：hint-sparkle（金色四角星芒 + 小星）、hint-heart（粉红爱心 + 高光）、hint-blossom（五瓣白粉小花 + 金心）。
+- 代码：pawStyle 白名单 → sakura / sparkle / heart / blossom；Overlay PawVariants 换文件映射；client 选项、名字、说明、PAW_PREVIEWS（4 图 base64）重算；删除 hint-cat/ghost/cloud 6 个文件；README/DETAIL/LICENSE-assets 同步。
+- 设置页四宫格预览已用新预览图重算（sakura/sparkle/heart/blossom）。版本 0.54.5（本地待发）。
+## 0.54.4 — 樱花气泡材质现在真能看出变化
+- 反馈：前端元素 → 气泡材质改成「樱花」看起来没变色。
+- 查证：host 有发 bubblemat=、C# Apply 有解析、所有气泡绘制都走 BubbleFill/BubbleBorder/BubbleInk → 链路没问题；是樱花底色 (255,246,250) 与云白 (255,254,253) 只差 8 个绿通道，肉眼几乎不可见。
+- 修：樱花底色 → (255,232,242) #FFE8F2，描边 → (240,158,190) #F09EBE（ink 不变）。其余材质不动。版本 0.54.4，仅本地待发。
 ## 0.54.3 — 慢速说话不再被「半秒静音」拦腰切断
 - 现象：说话慢/中间换气时，它中途就开始识别；前面说快后面放慢也会被截断。
 - 根因：lib/voice/kws/vad-record.mjs 里 Silero VAD 的 minSilenceDuration=0.5 → 停顿 0.5 秒就判一句结束（vad.front()）。
