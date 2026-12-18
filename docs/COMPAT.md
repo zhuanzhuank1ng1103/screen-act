@@ -1,7 +1,19 @@
 # 兼容性测试矩阵
 
-> 最后更新：2026-12-18 · 对应 **0.61.0**
+> 最后更新：2026-12-18 · 对应 **0.61.2**
 > 只写真正跑过的；没测的明确写「未测」。欢迎用 Issue 模板补一行你的环境。
+
+## DSH 版本实测
+
+| 日期 | DSH 版本 | 机器 | 结果 |
+|---|---|---|---|
+| 2026-12-18 | 0.3.0-rc.2 | 本机（Windows 11 26200 · 单屏 2560×1600 @150%） | ✅ 完整自检全过（OCR / CUA / Host 接口 / overlay / 语音等），日常使用 |
+| 2026-12-18 | 0.3.0-rc.4（next） | 本机（Windows 11 26200 · 单屏 2560×1600 @150%） | ✅ 升级后 `screen_act_check` 全过（除「当前模型未声明图片输入」的提醒，与 DSH 版本无关）；真实回归见下「已测环境」 |
+| 2026-12-18 | 0.3.0-rc.4（next） | Lenovo Y7000（Windows 版本 / 缩放 / 显示器数未记录） | ✅ **基础实测**：插件可用，大部分能看到的功能正常；**未深入测试、未跑完整自检** |
+| — | 0.3.0-rc.3 | 临时 CLI web profile（隔离环境） | ◐ 仅加载验证：bundle 组合 / screen-act 路由 HTTP 200 / 自检 ok（其余 warn 是临时 profile 本来就缺的会话、模型路由等）；未在真机日常用 |
+
+> 声明的 `engines.dsh: ^0.3.0-rc.2` 覆盖 0.3.0-rc.2 ～ <0.4.0（含 rc.3 / rc.4 / 0.3.x）。
+> **实测强证据：本机 rc.2（完整）+ 本机 rc.4（升级后自检全过 + 真实回归）+ Lenovo Y7000 rc.4（基础）。** rc.3 仅隔离加载验证。
 
 ## 已测环境
 
@@ -12,8 +24,10 @@
 | 2026-12-18 | 同上 | 同上 | 语音组件：缺包 → 下载（21.6MB → 22,680,321 校验）→ `tar` 解压 → import 成功；overlay 强杀后 1s 自愈 | ✅ |
 | 2026-12-18 | 同上 | 同上 | 字体子集（GB2312，1.60MB）用 GDI+ `PrivateFontCollection` 加载并绘制中英文正常 | ✅ |
 | 2026-12-18 | 同上 | 同上 | 看屏坐标（DWM 真实边框 + DPI 换算）单测通过；GDI 空白截图兜底实机验证过 | ✅ |
+| 2026-12-18 | 同上（DSH **0.3.0-rc.4**） | 同上 | 升级 rc.4 后真实回归：`screen_act_check` 全过 · `screen_look` 75 行 / 2751ms · `targets` 2/2 命中 · `screen_hud`（status / say / hint）调用成功 · 设置 → 小助手设置正常打开，语音组件：已安装（v1）· 内置 · CUA 截图可用 | ✅ |
+| 2026-12-18 | 同上（DSH 0.3.0-rc.4 · **临时 DSH_HOME + 全新 web profile**） | 同上 | **干净环境安装**：npm 装 `dsh-screen-act@0.61.1`（CLI 需先在 profile 的 pnpm-workspace.yaml `allowBuilds: onnxruntime-node: true`；`dsh plugin add` 后要把 `dsh-screen-act` 加进 `dsh.profile.bundles`）→ `/screen-act/setup` HTTP 200（overlay 起、OCR 3 行 1281ms）→ selfcheck ok:true（6 项 warn 是临时 profile 预期） | ✅ |
 
-## 尚未实测（需要你或朋友的机器）
+## 尚未实测（需要其他机器）
 
 | 环境 | 为什么重要 | 状态 |
 |---|---|---|

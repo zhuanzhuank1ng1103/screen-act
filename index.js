@@ -1,4 +1,4 @@
-// screen-act v0.61.1 · voice-kws verify/redownload + font subset
+// screen-act v0.61.2 · DSH rc.4 compat + voice text test + CI smoke
 /**
  * screen-act · Host 插件
  *

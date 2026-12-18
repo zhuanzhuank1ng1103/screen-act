@@ -27,7 +27,7 @@ screen-act 为 DeepSeek Harness 加上一层桌面感知与互动：本地 OCR �
 | `screen_act_background` | 把长任务放到独立会话 |
 | `screen_act_voice` | 语音输入与朗读（可选） |
 
-**安装**：见 [README](../README.md#30-秒上手)。需要 Windows x64 + DeepSeek Harness 桌面版。最快是按包名装：DSH 插件 → 添加插件 → 输入 `dsh-screen-act`（npm，国内走 npmmirror）；装好后对 AI 说「一键部署 screen-act」。装好后在新会话说「一键部署 screen-act」（`screen_act_setup`）即可：自动接入会话、拉起圆团、预热本地 OCR（首次下载约 30 MB 模型）并报告还缺什么。
+**安装**：见 [README](../README.md#三步装上)。需要 Windows x64 + DeepSeek Harness 桌面版。最快是按包名装：DSH 插件 → 添加插件 → 输入 `dsh-screen-act`（npm，国内走 npmmirror）；装好后在新会话说「一键部署 screen-act」（`screen_act_setup`）即可：自动接入会话、拉起圆团、预热本地 OCR（首次下载约 30 MB 模型）并报告还缺什么。
 
 想了解动机、设计取舍与更多细节，继续往下看。
 
@@ -64,6 +64,8 @@ screen-act 的「眼睛」是 `screen_look`，「手」是官方 CUA（`cua_run_
 | 一小块看不清 | `crop` 放大 / `grid` 先看编号格 | 局部放大图或 A1..D3 取景图 |
 
 **它更像一把尺子，而不是另一双眼睛**：本地 RapidOCR 在电脑上完成文字识别与坐标计算，**0 API token**、不联网；精确的像素定位补齐原生视觉的短板。读文字之外的图标、照片、版式，交给原生视觉更合适。
+
+坐标按窗口在系统里的真实可见边框和窗口 DPI 换算（不是猜一个固定边框），不同缩放和多显示器下也对应得上。
 
 **读不到或读不准时，它会说实话并补看：**
 
@@ -118,7 +120,7 @@ screen-act 的「眼睛」是 `screen_look`，「手」是官方 CUA（`cua_run_
 - **小幽灵**：奶白的小幽灵，大一点的豆豆眼和小 ω 嘴，身体轻轻歪着飘在桌角
 - **猪团**：奶白软乎的小胖猪，粉粉的鼻头、小短手和浅蓝小翅膀，还有几颗小星星
 
-**十套配色**：初代绿、海盐蓝、雾紫、蜜桃、暖阳金、樱花粉、云朵白、薄荷青、奶油黄、可可棕；v1 与 v2 的六位形象都能同时换本体色和光晕（v2 用同色系浅色）。**六种状态表情**：平静、开心、思考、惊喜、惊讶、感激——跟着对话与任务自然变化。
+**十套配色**：初代绿、海盐蓝、雾紫、蜜桃、暖阳金、樱花粉、云朵白、薄荷青、奶油黄、可可棕；六位小伙伴都能同时换本体色和光晕（浅色系形象用同色系浅色）。**六种状态表情**：平静、开心、思考、惊喜、惊讶、感激——跟着对话与任务自然变化。
 
 设计上不做生硬的图标：轮廓有逐像素 alpha 的柔边，光晕随配色和状态变化；颜色、表情、形态共同表达情绪。**安静模式**会收住漂浮、回弹与悬停放大，但状态、文字和悬浮会话框照常工作。
 
@@ -128,7 +130,7 @@ screen-act 的「眼睛」是 `screen_look`，「手」是官方 CUA（`cua_run_
 
 ### 5. 悬浮会话框：在桌边接着说
 
-单击圆团（不拖动），或 `screen_hud({ action: 'drawer', text: 'open' })`，座侧会展开一张贴着边缘的对话小窗。
+单击圆团（不拖动），或 `screen_hud({ action: 'drawer', text: 'open' })`，桌边会展开一张贴着边缘的对话小窗。
 
 点输入框即可直接打字（窗口会主动到前台接住键盘；`Ctrl+Alt+Space` 也把焦点送进输入框）。顶栏右侧的红色方形按钮用于停止生成，只在正在处理时出现。
 
@@ -159,6 +161,8 @@ screen-act 的「眼睛」是 `screen_look`，「手」是官方 CUA（`cua_run_
 ## 怎么用
 
 第一次使用：打开 DSH 的 **设置 → 小助手设置**，点「环境自检」；或让模型调用 `screen_act_check`。它会检查本地 OCR、overlay、CUA、语音与看图能力。
+
+想一步到位：在「环境自检」点 **一键部署**（或让模型调用 `screen_act_setup`）——自动接入当前会话、拉起圆团、预热本地 OCR 模型（首次约 30 MB，有进度；失败自动重试一次），并做一次自检、列出还缺什么。模型缓存也可以用环境变量 `RAPIDOCR_MODEL_DIR` 指向离线目录。
 
 给模型一个起点：
 
@@ -201,28 +205,17 @@ CUA 的应用授权（cua-app-access）与系统键鼠授权（cua-system-input�
 - 热键被其他程序占用时，卡下会直接说明哪一个键失败、占用原因（1409）和建议换一个组合键或关闭占用程序；`screen_act_check` 也会报告
 - **前端元素**：猫爪提示样式默认是带四个小趾豆与主肉垫的樱花猫爪，另外三款是星芒 / 爱心 / 小花；设置页有可直接点选的缩略图预览；它只在你调用 screen_hud 的 hint / point 时出现（滑到目标、落涟漪、显示一句提示，约 1.5 秒后自动退场，可用 holdMs 延长；点到目标或目标窗口被关掉/切走会立刻收爪并停边光；只指路不点击），同时四周亮起当前主题的提示色边光（经典=紫罗兰）。气泡材质有云白（默认）/樱花/米纸/薄荷四种，气泡透明度 40–100%；看屏光配色有经典（薄荷绿+琥珀金+紫罗兰+警示红，默认）/樱花（樱粉+奶油黄+薄荷青+警示红）/海雾（海盐蓝+珊瑚橙+柠檬金+警示红）/极光（青绿+紫罗兰+樱粉+警示红），用四色分别表示本地 OCR、原生看图、提示模式与接管警示；另外有 **看屏光厚度**（细/中/厚/超厚）、**速度**（慢/舒缓/轻快）、**强度**（柔和/标准/明亮）三个调节项。整个「小助手设置」面板的边框有一圈四色流光：当前主题四色依次各流一圈再循环，速度/厚度/强度跟随设置当场变化。另有「小伙伴大小」滑块（70%–140%，默认 100%）。
 
-## v0.59.0：README 分两版 + 源码拆分
+## 自检与诊断
 
-- README.md 为给朋友的一页版；README.dev.md 为开发者版（架构/原理/全功能）。
-- 源码：Overlay.cs 拆出 Native / LookGlowForm / InputBar / ActionStrip 四个独立 .cs（共 5 个文件，ensureBuilt 编译全部）；client.js 由 client.src/ 五个部件经 scripts/build-client.mjs（npm run build:client）拼成；index.js 拆出 lib/diag-zip.mjs 与 lib/descriptions.mjs。
-
-## v0.58.0：overlay 崩溃自愈 + 行协议版本握手
-
-- **06 崩溃自愈**：`startOverlay({onExit})` 只对意外退出回调；index.js `scheduleOverlayRestart()` 退避 1s/5s/30s、最多 3 次，成功清零并发 STATUS ok「圆团已自动恢复」；3 次失败 setOverlayLastError 并记 error log（自检可看）。重启后 ensureAutoOverlay 重放 CONFIG（配色、看屏光开关等）并 startAutoStatus；位置从 Overlay 保存文件恢复。dispose 清 timer。
-- **08 协议握手**：`Overlay.cs` 的 `PROTOCOL_VERSION=1`，启动先发 `HELLO 1` 再 `READY`；JS 端校验失败（版本不符/没有 HELLO）就 kill + reject 明确错误。
-
-## v0.57.0：部署阶段下载 OCR 模型 + 系统级坐标换算 + 最小测试集
-
-- **02 预下载 OCR 模型**：`screen_act_setup`/设置页「一键部署」在部署阶段调用 `warmOcrModels()`（rapidocr-node `downloadModels`，ModelScope 源，约 31.8 MB，缓存 `%LOCALAPPDATA%\rapidocr-node\models\v3.10.0`）。设置页每 600ms 轮询 `/screen-act/setup-progress` 显示百分比；失败自动重试 1 次，仍失败给下一步；支持 `RAPIDOCR_MODEL_DIR` 指向离线目录。自检在模型未就绪时不再偷偷下载，而是提示去点「一键部署」。
-- **07 坐标换算**：`uia.ps1` 输出窗口 `hwnd`；新增 `lib/winmetrics.ps1` 调 `DwmGetWindowAttribute(DWMWA_EXTENDED_FRAME_BOUNDS)` + `GetDpiForWindow`；`shotToScreen` 用真实 frame bounds 和截图尺寸算缩放，不再假设 11px 隐形边框（拿不到时回退旧启发式）。坐标计算抽成纯函数 `shotPointToScreen()`。
-- **09 最小测试集**：`npm test` → 5 个坐标纯函数单测 + 3 个 OCR 快照（900×220 与 1350×330 合成图，SCREEN/123 坐标 ±3px 及等比缩放）。
-
-## 安装体检与诊断包（v0.56.0）
-
-- **首次启用自动自检**：每个版本第一次加载时自动跑一遍自检（OCR、圆团、CUA、热键、看图能力、依赖）；有要注意的项会在圆团状态条提醒「去设置里看下一步」。设置 → 小助手设置 → 环境自检 可随时「重新检查」。
+- **首次启用自动自检**：装好后第一次加载时会自动跑一遍自检（OCR、圆团、CUA、热键、看图能力、依赖）；有要注意的项会在圆团状态条提醒「去设置里看下一步」。设置 → 小助手设置 → 环境自检 可随时「重新检查」。
 - **运行依赖检查**：自检会查 .NET Framework 4.x（csc.exe）与 WebView2 Runtime；缺了给出下载地址与下一步。自检里单独列「圆团运行依赖」。
 - **导出诊断包**：环境自检卡片底部按钮 → 生成 zip（README.txt / diagnostics.json / overlay.log）到 `下载\screen-act-diagnostics`：版本、系统与显示器/DPI、overlay 进程与最近错误、依赖、自检结果。不含截图与 OCR 识别文字。
-- **语音默认关闭**：voiceEnabled 默认 false；要用语音在设置里手动打开。
+- **语音默认关闭**：语音是实验功能，要用时在设置里手动打开。
+
+## 稳当的小细节
+
+- **圆团会自己回来**：圆团意外退出后，会按 1 秒 → 5 秒 → 30 秒的间隔自动重启（最多 3 次）；恢复后提示「圆团已自动恢复」。连续 3 次失败会停手，并在自检里说明原因。
+- **旧进程不会装死**：圆团启动时会先报协议号；对不上就换掉重新启动，不会出现「还在跑但不认新指令」。
 
 ## 设计
 
@@ -246,5 +239,5 @@ screen-act 的桌面元素遵循三个原则：**安静、清楚、有温度。*
 
 - [README](../README.md) — 一页看懂 screen-act
 - [引擎对比与测试方法](BENCHMARK.md) — 速度、准确率与可复现实验
-- [版本变更](CHANGELOG.md) — 完整迭代记录
+- [更新日志](CHANGELOG.md) — 完整迭代记录
 - [第三方素材与许可](../lib/overlay/LICENSE-assets.txt)

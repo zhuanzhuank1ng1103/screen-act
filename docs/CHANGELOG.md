@@ -1,5 +1,12 @@
 # 更新日志
 
+## 0.61.2 — rc.4 回归记录 + 语音状态文案单测 + CI DSH 加载冒烟
+- **A**：COMPAT 补本机 **DSH 0.3.0-rc.4** 升级后的实测：selfcheck 全过；真实回归 screen_look 75 行 / 2751ms、targets 2/2、screen_hud(status/say/hint) 成功、设置 → 小助手设置正常打开（语音组件 v1 已安装）、CUA 截图可用。另记干净环境：临时 DSH_HOME + 全新 web profile 从 npm 装 0.61.1 → setup → selfcheck ok:true（6 项 warn 预期）。
+- **D**：rc.4 语音冒烟——speak / stop 正常；listen-test 5s 静音 → 没听到说话（VAD 正常）；selftest 本地 TTS→ASR 文本一致（1672ms）；测完把语音开关关回。
+- **E1**：新 `client.src/25-voice-kws-text.js` 纯函数 `voiceKwsStatusText(vk, error)`，40-settings.js 改调用它；新增 `tests/test_voice_status_text.mjs`（4 条：下载中优先于已安装、已安装带 lastError 等）→ `npm test` 21/21。
+- **E2**：新增 `scripts/dsh-smoke.mjs`（临时 DSH_HOME + 全新 web profile：装指定 DSH 版本 → add 本仓库 → dump-config → 起 web → `/screen-act/sessions` 200 + selfcheck）；workflow 新增 `dsh-smoke` job（matrix 0.3.0-rc.2 / 0.3.0-rc.4）→ 本地两端 smoke PASS。
+- 状态：本地 0.61.2，**未发布**。
+
 ## 0.61.1 — 修复：已安装语音组件时点「重新下载」看不到进度 / 失败被隐藏
 - client.src/40-settings.js：语音组件状态行把「下载中」判断排在「已安装」之前（原先已安装优先 → 重新下载时文字还是「已安装」，按钮禁用，看不到百分比）。
 - 已安装 + 上次失败时，状态行也显示「· 上次下载失败：…」（原先被「已安装」分支盖住）。

@@ -216,7 +216,7 @@ screen_hud({ action: 'hint', x: 640, y: 360, label: '点：保存' })
 
 圆团 overlay 若意外退出会自动按 1s → 5s → 30s 退避重启（最多 3 次，成功后重放配色/看屏光状态，位置自动恢复）；3 次仍失败会停手并在自检里给出原因。启动用 `HELLO` 行协议版本握手，防止旧进程收不到新指令。
 
-## 开发与发布（0.61）
+## 开发与发布
 
 - 测试：`npm test`（17 条）；语法：`node scripts/check-syntax.mjs`；CI 在 `.github/workflows/test.yml`。
 - **字体**：`lib/overlay/assets/fonts/MiSans-Medium.ttf` 已子集化为 GB2312 + ASCII/Latin-1 + 常用标点（1.60MB，原 7.51MB）。重生成：`python scripts/subset-font.py`（需要 `pip install fonttools`；自动取 GB2312 全量 7.9k 字码）。GDI+ 不认 woff2，别转 woff2。
