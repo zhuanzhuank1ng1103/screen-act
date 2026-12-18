@@ -5,7 +5,8 @@
 - **D**：rc.4 语音冒烟——speak / stop 正常；listen-test 5s 静音 → 没听到说话（VAD 正常）；selftest 本地 TTS→ASR 文本一致（1672ms）；测完把语音开关关回。
 - **E1**：新 `client.src/25-voice-kws-text.js` 纯函数 `voiceKwsStatusText(vk, error)`，40-settings.js 改调用它；新增 `tests/test_voice_status_text.mjs`（4 条：下载中优先于已安装、已安装带 lastError 等）→ `npm test` 21/21。
 - **E2**：新增 `scripts/dsh-smoke.mjs`（临时 DSH_HOME + 全新 web profile：装指定 DSH 版本 → add 本仓库 → dump-config → 起 web → `/screen-act/sessions` 200 + selfcheck）；workflow 新增 `dsh-smoke` job（matrix 0.3.0-rc.2 / 0.3.0-rc.4）→ 本地两端 smoke PASS。
-- 状态：本地 0.61.2，**未发布**。
+- **补充**：`tests/test_diag_zip.mjs`（zipStore 结构 / CRC32 单测）→ `npm test` 22/22；README 的 CLI 安装说明补 pnpm allowBuilds / bundle 启用；README.dev 的 NOTICE 旧链修复；CI 的 dsh-smoke 补 pnpm + repo 依赖安装与路由轮询（CI 前两次失败已修）。
+- 已发布：npm latest 0.61.2（212 files）· GitHub tag v0.61.2 · Release notes。CI 全绿（test + dsh-smoke rc.2 / rc.4）。
 
 ## 0.61.1 — 修复：已安装语音组件时点「重新下载」看不到进度 / 失败被隐藏
 - client.src/40-settings.js：语音组件状态行把「下载中」判断排在「已安装」之前（原先已安装优先 → 重新下载时文字还是「已安装」，按钮禁用，看不到百分比）。
