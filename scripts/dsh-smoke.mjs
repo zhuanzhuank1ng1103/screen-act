@@ -79,10 +79,23 @@ async function main() {
   if (!cookie) throw new Error('no cookie from token URL (status ' + landing.status + ')')
 
   const baseUrl = 'http://127.0.0.1:' + port
-  const sRes = await fetch(baseUrl + '/screen-act/sessions', { headers: { cookie } })
-  const sText = await sRes.text()
+  // 路由可能比 dsh web: URL 晚挂上（插件 apply 异步），轮询最多 60 秒
+  let sRes, sText = ''
+  const waitStart = Date.now()
+  for (;;) {
+    sRes = await fetch(baseUrl + '/screen-act/sessions', { headers: { cookie } })
+    sText = await sRes.text()
+    if (sRes.status === 200) break
+    if (Date.now() - waitStart > 60000) {
+      console.log('[smoke] sessions route still ' + sRes.status + ' after 60s')
+      console.log('[smoke] web stdout tail:\n' + out.slice(-2000))
+      console.log('[smoke] web stderr tail:\n' + err.slice(-2000))
+      throw new Error('screen-act route not OK (HTTP ' + sRes.status + ')')
+    }
+    await new Promise((r) => setTimeout(r, 1000))
+  }
   console.log('[smoke] /screen-act/sessions -> ' + sRes.status + ' ' + sText.slice(0, 200))
-  if (sRes.status !== 200 || !JSON.parse(sText).ok) throw new Error('screen-act route not OK')
+  if (!JSON.parse(sText).ok) throw new Error('screen-act route returned not ok')
 
   const cRes = await fetch(baseUrl + '/screen-act/selfcheck', { headers: { cookie } })
   const cText = await cRes.text()
