@@ -243,7 +243,7 @@ screen_hud({ action: 'hint', x: 640, y: 360, label: '点：保存' })
 ## 许可
 
 - 本项目代码以 **MIT** 许可发布，见 [LICENSE](LICENSE)。
-- 第三方素材（字体、图标、参考）的许可见 [lib/overlay/LICENSE-assets.txt](lib/overlay/LICENSE-assets.txt)、[voice-kws/NOTICE.md](lib/voice/kws/NOTICE.md) 与 `lib/overlay/assets/licenses/`。
+- 第三方素材（字体、图标、参考）的许可见 [lib/overlay/LICENSE-assets.txt](lib/overlay/LICENSE-assets.txt)、[voice-kws/NOTICE.md](voice-kws/NOTICE.md) 与 `lib/overlay/assets/licenses/`。
 - 语音关键词模型与运行库遵循 `voice-kws/LICENSE` 随附的许可原文。
 
 ---

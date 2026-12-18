@@ -12,7 +12,7 @@ screen-act 给 DeepSeek Harness（DSH）加上桌面感官：本地 OCR 读屏�
 2. 新会话里说 **「一键部署 screen-act」** —— 它自动接入当前会话、拉起圆团、下载约 30 MB 的 OCR 模型（有进度）、做一次自检，并告诉你还缺什么
 3. 试一句：**「看看屏幕上有什么，把『保存』指给我看」**
 
-命令行也可以：`dsh plugin --profile desktop add dsh-screen-act`
+命令行也可以：`dsh plugin --profile desktop add dsh-screen-act`（装完如果插件页没出现设置，确认 `dsh.profile.bundles` 里有 `dsh-screen-act`，或在插件页点一次启用；若 pnpm 提示 `onnxruntime-node` 的构建脚本被拦 `ERR_PNPM_IGNORED_BUILDS`，在该 profile 的 `pnpm-workspace.yaml` 里加 `allowBuilds` → `onnxruntime-node: true` 后重试）。
 
 > 语音还是**实验功能**（默认关闭）；要用到设置 → 语音里打开，首次会下载约 21.6MB 的语音组件。
 

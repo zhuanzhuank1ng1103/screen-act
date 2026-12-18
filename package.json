@@ -52,7 +52,7 @@
   },
   "homepage": "https://github.com/zhuanzhuank1ng1103/screen-act#readme",
   "scripts": {
-    "test": "node --test tests/test_coords.mjs tests/test_ocr_snapshot.mjs tests/test_client_build.mjs tests/test_overlay_protocol.mjs tests/test_config_schema.mjs tests/test_voice_manifest.mjs tests/test_voice_status_text.mjs",
+    "test": "node --test tests/test_coords.mjs tests/test_ocr_snapshot.mjs tests/test_client_build.mjs tests/test_overlay_protocol.mjs tests/test_config_schema.mjs tests/test_voice_manifest.mjs tests/test_voice_status_text.mjs tests/test_diag_zip.mjs",
     "build:client": "node scripts/build-client.mjs",
     "prepublishOnly": "npm run build:client && npm test",
     "check": "node scripts/check-syntax.mjs",
