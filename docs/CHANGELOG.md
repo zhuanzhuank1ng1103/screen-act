@@ -4,6 +4,8 @@
 
 ## 0.63.5 — 2026-12-20（本地候选）
 
+- G7 guidance（2026-12-20）：screen_look 加 DSH ToolGuidance（order TOOL_COMPUTER_USE, section screen-act: look-first）+ description 前缀「读字先 screen_look」。措辞明确：cua_run_code 返回后**下一回合**调用 screen_look 工具，不能在 cua_run_code 代码沙箱里调（那里没有该全局，ReferenceError）。试验：guidance 进了 prompt，模型第一次在 cua_run_code 里调用 → ReferenceError；修正后仍 0 次（WPF UIA 已能读字）→ 见《Agent 速度提升规划书》G7。
+
 - 称呼统一（2026-12-20）：用户可见的「小助手」统一为「小伙伴」——设置页「小伙伴设置」、`SCREEN-ACT · 桌面小伙伴`、形象/语音/热键/接入等提示、默认唤醒词 `voiceInterruptKeyword` = 小伙伴、voice-kws 默认关键词；README/DETAIL/COMPAT/COPY-GUIDE 同步；历史 CHANGELOG 不改写。
 
 - 设置页「重新检查」升级为「一键检查并修复」：新路由 `/screen-act/check-heal` 先自检；若有能自动补齐的项（圆团 overlay 未运行 / OCR 模型未下载）就自动跑部署流程（runSetup：拉起圆团、预热/下载 OCR）再重新自检，返回 healed 列表；设置页显示「已自动补齐：…」。不能自动修的照旧给提示；仍保留「一键部署」按钮。
