@@ -1,4 +1,4 @@
-// screen-act v0.63.2 · local-first desktop presence, aesthetics and stability batch
+// screen-act v0.63.3 · local-first desktop presence, aesthetics and stability batch
 /**
  * screen-act · Host 插件
  *
@@ -1471,7 +1471,7 @@ function forwardCuaApproval(request, rawQ, next) {
       sendOverlay('SAY -|think|' + bub)
     }
   } catch { }
-  const clear = () => { if (nid && cuaAuthNotices.delete(nid)) scheduleDrawerPush(0) }
+  const clear = () => { if (nid && cuaAuthNotices.delete(nid)) { lastUserDecisionAt = Date.now(); scheduleDrawerPush(0) } }
   let result
   try { result = next() } catch (error) { clear(); throw error }
   try {
@@ -2218,7 +2218,7 @@ async function runSelfCheck(exec) {
     const latched = ownerSession ? interruptGate.isLatched(ownerSession) : false
     const ts = takeoverTrace.status()
     add('t03-state', 'T03 状态（诊断）', 'ok',
-      `activeTurn=${!!at} latched=${latched} cuaExecInFlight=${cuaExecInFlight}`
+      `activeTurn=${!!at} latched=${latched} cuaExecInFlight=${cuaExecInFlight} cuaSystemInput=${cuaSystemInputActive}`
       + ` · 最近 REAL_INPUT=${ts.lastInputAt ?? '还没收到'}`
       + ` · 最近 latch=${ts.lastLatchAt ?? '还没触发'}`
       + ` · traces=${ts.traces}`
@@ -2503,9 +2503,17 @@ let lastVoiceUiState = 'idle'
 let lastUserInputIdleMs = null
 let lastUserInputIdleAt = 0
 let lastUserTakeoverNoticeAt = 0
-// T03：本轮被用户接管/全停的闩锁（纯状态机在 lib/interrupt-gate.mjs，可单测）
+// T03：显式全停的「本轮闩锁」（纯状态机在 lib/interrupt-gate.mjs，可单测）；用户接管不再闩锁整轮
 const interruptGate = createInterruptGate()
 let cuaExecInFlight = 0   // 正在执行的 cua_run_code 数量（tools/execute 前后包住）
+// T03 v2：每次执行中的 cua_run_code 的 AbortController（替换 exec.signal，只中止当次调用）
+const activeCuaCalls = new Set()
+// T03 v3：只有真正要发送“系统鼠标/键盘输入”的 CUA 操作才武装接管检测。
+// cua/operation-submit（useSystemInput 或 typeText/paste/scroll）+ cua/operation-prepare（input 就绪）
+// 配对成功后才算 system input active；只读屏/查树/后台窗口输入不算。
+let cuaSystemInputActive = 0
+let cuaSystemInputActiveAt = 0
+const cuaInputSubmits = []
 // v0.34：overlay 回传的热键注册结果（label/key -> { status, spec, code, at }），设置页与自检用。
 let hotkeyReports = {}
 
@@ -2977,28 +2985,23 @@ function handleOverlayEvent(line, exec) {
       const v = Number(line.slice(11).trim())
       if (Number.isFinite(v) && v >= 0) {
         lastUserInputIdleMs = v; lastUserInputIdleAt = Date.now()
-        // T03：只在 cua_run_code 真正执行中检测到用户刚动过键鼠，才置本轮闩锁 + 取消本轮。
-        // 模型只是在思考/等模型时，用户打字或移动鼠标不能封死整个 turn；真正要执行 CUA 时
-        // pre-execute 的 600ms 静默门仍会拦住并拒绝。
-        // 忽略「启动这一轮」的那次键击（含发送消息后的余下键击）：turn/start 后 2500ms 内的输入不算接管，
-        // 否则用户发消息打字的键击会让本轮 cua_run_code 立刻被自己挡掉。
-        const activeTurnNow = ownerSession ? interruptGate.activeTurn(ownerSession) : null
-        const turnAgeMs = activeTurnNow ? Date.now() - Number(activeTurnNow.at || 0) : 0
+        // T03 v3：只有「真正的系统鼠标/键盘输入正在用」时才接管 —— 由 cua/operation-submit 的
+        // useSystemInput / typeText|paste|scroll 与 cua/operation-prepare 的 input 武装。
+        // 只读屏/查树/后台窗口输入时，用户动鼠标不算接管。
+        // 处置是中止当前这一当次 cua_run_code（exec.signal 的 AbortController），不 cancel 整轮、不置整轮闩锁。
         const tsNow = takeoverTrace.status()
-        const realInputFresh = tsNow.lastInputAgeMs !== null && tsNow.lastInputAgeMs <= 600
-        const realInputAfterStart = realInputFresh && tsNow.lastInputAt && Date.parse(tsNow.lastInputAt) >= Number(activeTurnNow?.at || 0) + 1500
+        const lastInputWallMs = tsNow.lastInputAt ? Date.parse(tsNow.lastInputAt) : 0
+        const inputAfterArmed = lastInputWallMs > cuaSystemInputActiveAt
         // P15：等用户点审批/授权/提问时，移动鼠标是正常操作，不是“接管”。
-        // 刚答完的 1.5 秒内同理（否则点完「允许」的余动会把刚恢复的执行又 latch）。
+        // 刚答完的 1.5 秒内同理（否则点完「允许」的余动会把刚恢复的执行又中止）。
         const waitingForDecision = !!(questionGate || approvalGate || cuaAuthNotices.size > 0)
         const justDecided = Date.now() - lastUserDecisionAt < 1500
-        if (v < 600 && cuaExecInFlight > 0 && ownerSession && readUiConfig().takeoverGuard && activeTurnNow && turnAgeMs >= 2500 && realInputAfterStart && !waitingForDecision && !justDecided) {
-          const locked = interruptGate.latch(ownerSession, 'user-input')
-          if (locked && locked.fresh) {
-            takeoverTrace.latch(ownerSession, 'user-input')
-            announceUserTakeover()
-            takeoverTrace.feedback()
-            void cancelOwnerTurnForTakeover('user-input')
-          }
+        const takeoverHit = v < 600 && cuaExecInFlight > 0 && cuaSystemInputActive > 0 && inputAfterArmed && ownerSession && readUiConfig().takeoverGuard && !waitingForDecision && !justDecided && activeCuaCalls.size > 0
+        if (takeoverHit) {
+          try { takeoverTrace.latch(ownerSession, 'user-input', 'overlay-input-abortcall') } catch { }
+          announceUserTakeover()
+          try { takeoverTrace.feedback() } catch { }
+          if (abortActiveCuaCalls() > 0) { try { takeoverTrace.abort('cua-abort') } catch { } }
         } else if (v < 600 && cuaExecInFlight > 0) {
           try {
             takeoverTrace.skip({
@@ -3007,6 +3010,7 @@ function handleOverlayEvent(line, exec) {
               takeoverGuard: !!readUiConfig().takeoverGuard,
               activeTurn: !!interruptGate.activeTurn(ownerSession),
               alreadyLatched: ownerSession ? interruptGate.isLatched(ownerSession) : false,
+              cuaSystemInputActive,
               v,
             })
           } catch { }
@@ -3073,22 +3077,25 @@ function announceUserTakeover() {
   const now = Date.now()
   if (now - lastUserTakeoverNoticeAt < 1800) return
   lastUserTakeoverNoticeAt = now
-  try { sendOverlay('SAY shy|wave|你接管鼠标啦，我先停手，等你～') } catch { }
-  try { sendOverlay('STATUS hand|先等你忙完') } catch { }
+  try { sendOverlay('SAY shy|wave|你动鼠标啦，我先停这一步～') } catch { }
+  try { sendOverlay('STATUS hand|已让路') } catch { }
   try { if (readUiConfig().lookGlow) sendLookCommand('TAKEOVER', 2800) } catch { }
 }
 
-// T03：用户在 turn 进行中动了键鼠 → 取消 owner 当前这一轮（闩锁已经在调用前置上）。
-// 不在这清队列：用户可能正在发新的指令；全停才清队列（stopFromOverlay）。
-let lastTakeoverCancelAt = 0
-async function cancelOwnerTurnForTakeover(reason = 'user-input') {
-  const sid = String(ownerSession || '').trim()
-  if (!sid) return false
-  lastTakeoverCancelAt = Date.now()
-  const sc = screenHostCtx?.get?.('sessionController')
-  if (!sc || typeof sc.cancel !== 'function') return false
-  takeoverTrace.cancel()
-  try { await sc.cancel({ sessionId: sid }); return true } catch { return false }
+// T03 v2：只中止当前正在执行的 cua_run_code（不 cancel 整轮、不置整轮闩锁）。
+// 模型收到 AbortError / TOOL_ABORTED，提示它先等用户指示或在重新看屏后再试。
+function abortActiveCuaCalls() {
+  let n = 0
+  for (const ctl of [...activeCuaCalls]) {
+    activeCuaCalls.delete(ctl)
+    try {
+      const err = new Error('用户刚接管了鼠标/键盘：screen-act 已停在这一次 cua_run_code。请先等用户指示，或重新看屏后再试。')
+      err.name = 'AbortError'
+      ctl.abort(err)
+      n++
+    } catch { }
+  }
+  return n
 }
 
 // 「停」：先 cancel 当前轮，再把队列里还没读的消息逐条删掉 —— 全停（用户选的语义）。
@@ -3417,9 +3424,38 @@ export function apply(ctx, config) {
   try {
     ctx.effect(() => ctx.on('cua/operation-submit', (payload) => {
       try {
-        if (String(payload?.sessionId || '') === ownerSession) noteCuaNativeGlow(60000)
+        if (String(payload?.sessionId || '') !== ownerSession) return
+        noteCuaNativeGlow(60000)
+        const method = String(payload?.method || '')
+        // typeText / paste / scroll 在 Windows 上始终发送系统输入（useSystemInput 字段本身只出现在
+        // mouseMove / toggleMouse / click / drag / pressKey / sendKeyEvent 上）。
+        const usesSystemInput = payload?.useSystemInput === true || method === 'typeText' || method === 'paste' || method === 'scroll'
+        if (usesSystemInput) {
+          const rec = { method, armed: false, finished: payload?.finished }
+          cuaInputSubmits.push(rec)
+          Promise.resolve(payload?.finished).then(() => {
+            if (rec.armed) { rec.armed = false; cuaSystemInputActive = Math.max(0, cuaSystemInputActive - 1) }
+            const i = cuaInputSubmits.indexOf(rec); if (i >= 0) cuaInputSubmits.splice(i, 1)
+          }, () => {
+            const i = cuaInputSubmits.indexOf(rec); if (i >= 0) cuaInputSubmits.splice(i, 1)
+          })
+        }
       } catch { }
     }), 'screen-act: cua native glow overlap')
+    // T03 v3：prepare 是 helper 已经过了 inputGap 等检查、即将真正发送 input 的时刻；
+    // 只有这种带 input 的 prepare 才把接管检测“武装”起来（input 可能是 pointer/key/text）。
+    ctx.effect(() => ctx.on('cua/operation-prepare', (payload) => {
+      try {
+        if (String(payload?.sessionId || '') !== ownerSession) return
+        if (!payload?.input) return
+        const method = String(payload?.method || '')
+        const rec = cuaInputSubmits.find((r) => !r.armed && r.method === method)
+        if (!rec) return
+        rec.armed = true
+        cuaSystemInputActive++
+        cuaSystemInputActiveAt = Date.now()
+      } catch { }
+    }), 'screen-act: T03 system-input armed by prepare')
   } catch { }
   ctx.effect(() => {
     const disposeLook = ctx.tools.register(TOOL)
@@ -3531,8 +3567,10 @@ export function apply(ctx, config) {
     })
     let disposeInputGate = null
     try {
-      // v0.33 抢输入让路：cua_run_code 前看系统最近输入（由 overlay GetLastInputInfo 报来）。
-      // 用户还在动 → 先等一小会；仍不静 → deny，气泡提示“你接管鼠标啦”，让模型重看屏再继续。
+      // T03 v3：tools/pre-execute 不再对「所有 cua_run_code」做 600ms 静默门/拒绝。
+      // 只读屏/查树/后台窗口输入不使用真鼠标，用户动键盘鼠标不该挡它。
+      // 真正使用系统鼠标/键盘的操作由 DSH 自带 inputGap 等；只有 cua/operation-prepare 带 input 时
+      // 才武装接管检测（见 cua/operation-submit / cua/operation-prepare 的监听）。
       disposeInputGate = ctx.on('tools/pre-execute', async (exec, next) => {
         try {
           const toolName = String(exec?.name || '')
@@ -3545,42 +3583,14 @@ export function apply(ctx, config) {
           }
           if (toolName !== 'cua_run_code') return next()
           if (ownerSession && caller && caller !== ownerSession) return next()
-          // T03：本轮闩锁（用户接管/全停后）—— 同一 turn 里后续 cua_run_code 直接拒绝，
-          // 不再等 600ms 静默后放行。见 lib/interrupt-gate.mjs。
+          // 全停闩锁（stop）—— 全停后本轮后续 cua_run_code 直接拒绝，不再等 600ms 静默；
+          // 直到用户发新消息才清。见 lib/interrupt-gate.mjs。
           const latchId = ownerSession || caller
           if (latchId && interruptGate.isLatched(latchId)) {
             return {
               kind: 'deny',
-              reason: '本轮已被用户停止/接管，不要再调用 cua_run_code；等用户发新消息后再继续。',
+              reason: '本轮已被用户全停，不要再调用 cua_run_code；等用户发新消息后再继续。',
             }
-          }
-          if (!overlayStatus().running) return next()
-          if (!readUiConfig().takeoverGuard) return next()
-          const quietMs = 600
-          const maxWaitMs = 1200
-          const started = Date.now()
-          while (true) {
-            if (latchId && interruptGate.isLatched(latchId)) {
-              return { kind: 'deny', reason: '本轮已被用户停止/接管，不要再调用 cua_run_code；等用户发新消息后再继续。' }
-            }
-            const idle = currentUserInputIdleMs()
-            if (idle === null || idle >= quietMs) break
-            if (Date.now() - started >= maxWaitMs) {
-              let freshPre = false
-              if (latchId) {
-                const preLatch = interruptGate.latch(latchId, 'user-input')
-                freshPre = !!preLatch?.fresh
-                if (freshPre) takeoverTrace.latch(latchId, 'user-input', 'pre-execute-deny')
-              }
-              announceUserTakeover()
-              if (freshPre) { takeoverTrace.feedback(); takeoverTrace.abort('pre-execute-deny') }
-              return {
-                kind: 'deny',
-                reason: `用户正在使用鼠标/键盘（最近 ${Math.round(idle)}ms 内有输入）。screen-act 已让路并冒泡提示“你接管鼠标啦，我先停手，等你～”。本轮后续不再接受 cua_run_code；等用户发新消息后再继续。`,
-              }
-            }
-            if (exec?.signal?.aborted) return { kind: 'cancel' }
-            await new Promise((resolve) => setTimeout(resolve, 100))
           }
           try {
             const argsText = JSON.stringify(exec?.arguments ?? '')
@@ -3596,14 +3606,34 @@ export function apply(ctx, config) {
       disposeCuaDrawerYield = ctx.on('tools/execute', async (exec, next) => {
         let hid = false
         const isCua = String(exec?.name || '') === 'cua_run_code'
-        if (isCua) { cuaExecInFlight++; takeoverTrace.cuaStarted(); syncLookDual() }
+        let cuaCtl = null, origSignal = null, onOrigAbort = null
+        if (isCua) {
+          cuaExecInFlight++; takeoverTrace.cuaStarted(); syncLookDual()
+          // T03 v2：替换 exec.signal（DSH 文档里唯一可替换的操作字段），只中止这一次 cua_run_code。
+          try {
+            origSignal = exec.signal
+            cuaCtl = new AbortController()
+            onOrigAbort = () => { try { cuaCtl.abort(origSignal.reason) } catch { } }
+            if (origSignal) {
+              if (origSignal.aborted) onOrigAbort()
+              else origSignal.addEventListener('abort', onOrigAbort, { once: true })
+            }
+            try { exec.signal = cuaCtl.signal } catch { }
+            if (exec.signal !== cuaCtl.signal) cuaCtl = null
+            if (cuaCtl) activeCuaCalls.add(cuaCtl)
+          } catch { cuaCtl = null }
+        }
         try {
           if (isCua && drawerOpenState && overlayStatus().running) {
             hid = !!sendOverlay('DRAWER 0')
           }
         } catch { }
         try { return await next() } finally {
-          if (isCua) { cuaExecInFlight = Math.max(0, cuaExecInFlight - 1); syncLookDual() }
+          if (isCua) {
+            if (cuaCtl) activeCuaCalls.delete(cuaCtl)
+            try { if (origSignal && onOrigAbort) origSignal.removeEventListener('abort', onOrigAbort) } catch { }
+            cuaExecInFlight = Math.max(0, cuaExecInFlight - 1); syncLookDual()
+          }
           if (hid && !drawerOpenState) { try { sendOverlay('DRAWER 1') } catch { } }
         }
       })

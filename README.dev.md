@@ -154,7 +154,7 @@ screen-act 不只是用来提示的。**它负责看，官方 CUA 负责做**—
 ### ✋ 懂分寸：该让路就让路
 
 - **全屏让路**：看电影、开会、玩游戏时，圆团 / 猫爪 / 状态光效 / 悬浮会话框自动退场，退出全屏后回来
-- **你优先**：`cua_run_code` 开始前会等你 600ms 静默（最多等 1.2s，仍不静就拒绝这次调用）；**执行中**检测到你刚动过鼠标键盘时，会取消当前 turn 并锁住本轮后续的 `cua_run_code`（本轮结束就释放，不必等新消息）。**等审批 / 授权 / 提问期间，以及刚答完 1.5 秒内的鼠标点选不算“接管”**。按全停（`Ctrl+Alt+S`）仍会置锁到新用户消息。`takeoverGuard: false` 会彻底关闭这层输入检测（全停锁仍在）。
+- **你优先**：只在 cua 真正发送系统鼠标/键盘输入时保护 —— `cua/operation-submit` 的 `useSystemInput:true` / typeText·paste·scroll 与 `cua/operation-prepare` 的 input 武装匹配后，这时你动键鼠才 `abort` 当次 `cua_run_code` 的 `exec.signal`（AbortError），不 cancel 整轮、不锁整轮；只读屏/查树/后台窗口输入不受影响。输入等待交给 DSH CUA 自带 inputGap（useSystemInput 前等 500ms 键鼠、最多 1s，超时 USER_ACTIVE）；不再在每次 cua_run_code 前做全量 600ms 静默门。**等审批 / 授权 / 提问期间、刚答完 1.5 秒内的鼠标点选不算接管**。只有显式全停（Ctrl+Alt+S / 停止按钮）仍 cancel + stop 锁到新用户消息。`takeoverGuard:false` 关闭这层接管检测（全停锁仍在）。
 - **置顶 + 托盘**：被窗口盖住会重新站到最上；托盘状态通知默认关闭，打开后圆团被挡住时才在托盘报状态（是否显示系统通知还取决于 Windows 勿扰等设置）
 - **全局热键**：`Ctrl+Alt+Space` 输入条、`Ctrl+Alt+S` 全停、`Ctrl+Alt+V` 语音输入
 - **语音默认关闭**：要用语音请到 设置 → 小助手设置 → 语音 里打开；不开就完全不会占麦

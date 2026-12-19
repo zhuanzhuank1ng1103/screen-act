@@ -2,6 +2,19 @@
 
 > **对账提醒（2026-12-19）**：本文件是追加式开发记录，不是现状验收单。早期条目之间、早期条目与当前源码之间可能有冲突——例如 T01 任务数、T02 阈值、B4/B6 的“未做/已做”、B3 的颜色文案、复用的 B 编号、旧的大小上限和旧光效说法，都只能当历史线索。现状只以前源码、`npm test` 当前输出和实机证据为准；未在最新条目里写清“怎么验的”，就不能按已验收引用。
 
+## 0.63.3 — 2026-12-20
+
+T03 v3：按 DSH CUA 的 input 语义，“只在真正用系统鼠标/键盘时”才保护。
+
+- **纠正**：0.63.2 及以前 `tools/pre-execute` 对所有 `cua_run_code` 都做 600ms 静默门，且 `cuaExecInFlight>0` 时只要用户输入 <600ms 就中止。但 `cua_run_code` 是程序，`screenshot` / `getAccessibilityTree` / 后台窗口 click（`useSystemInput:false`）并不碰真鼠标。0.63.3 删除这个全量门。
+- **武装**：监听 DSH 的 `cua/operation-submit`（`useSystemInput===true` 或 method ∈ {typeText, paste, scroll}）+ `cua/operation-prepare`（带 input：pointer/key/text）匹配 → `cuaSystemInputActive++`，submit.finished 兑现时 `--`。只读 / 后台 / 无 input 的 prepare 不武装。
+- **接管判定**：`INPUT_IDLE v<600` + `cuaSystemInputActive>0` + 真实输入发生在 armed 之后 + `takeoverGuard` 开 + 无 pending 审批/授权/提问 + 不在刚答完 1.5s 内 → 只 `abort` 当次 `cua_run_code` 的 `exec.signal`（AbortError / TOOL_ABORTED）；不 `sessionController.cancel`、不置 user-input 整轮锁。
+- `tools/execute` 给每次 cua_run_code 建 AbortController 并替换 `exec.signal`（链原 signal）；`tools/pre-execute` 不再因用户输入等待/拒绝 cua_run_code（只留 stop 闩锁拒绝 + read_image/inspect 光效）。
+- 显式全停仍是硬停：`Ctrl+Alt+S` / 停止按钮 → cancel + stop 锁到新用户消息；`interruptGate` 只剩 stop 语义。保留 0.63.2 的审批宽限（pending decision / 刚答完 1.5s 不算接管），`cuaAuthNotices.clear()` 也更新 `lastUserDecisionAt`。
+- 气泡：`你动鼠标啦，我先停这一步～` / 状态 `已让路`。screen_act_check 的 T03 状态加 `cuaSystemInput=`。
+- 测试：`test_interrupt_wiring` v3（screenshot / 后台 click 输入不中止；系统 click armed 后输入才 abort；全停仍锁）、`test_rc4_fixes`（审批宽限、武装下不中止）、`test_interrupt_gate`（stop 锁跨 turn 保持）等。npm test 73/73、check 68/0、verify OK。
+- 边界：自动测试（假 ctx + 模拟 submit/prepare）通过；真实 `cua/operation-prepare` payload 的真机复测还没做，0.63.3 本地未发布。T03 整体仍未验收。
+
 ## 0.63.2 — 2026-12-20
 
 - **小屏/100% 缩放下悬浮窗偏大**：抽屉宽高改为按 DPI 的 CSS 逻辑尺寸换算（基准 280 CSS 宽 / 最高 413 CSS 高；150% 时仍是 420×620 物理，100% 屏幕为 280×413）。旧值写死 420 物理。
