@@ -302,7 +302,7 @@ const TOOL = {
   guidance: {
     section: 'screen-act: look-first',
     order: 'TOOL_COMPUTER_USE',
-    text: '【观察顺序】先 getAccessibilityTree（UIA，快、0 token）。树里有文字/文件名/控件名就直接用；UIA 树没有或不够（canvas/图片/自绘/终端）再用 screen_look（本地 OCR，0 token，带坐标）。【screen_look 用法】在 cua_run_code 里 const shot = await win.getScreenshot()，等它返回后，下一回合直接调用 screen_look 工具：screen_look({shot: shot.path, key: win.windowId, targets:[...]})。注意：screen_look 不能在 cua_run_code 的代码沙箱里调用（ReferenceError），它是独立工具。targets+window 会先试 UIA（全命中直接返回），否则 OCR。不要只 inspect 整屏图。【少回合】一个 cua_run_code 程序里尽量把 读→判→做→确认 串完（getAccessibilityTree → setValue/click → getAccessibilityTree）；不要每做一步就回模型。一次回复可有多条操作；开局也别分几回合：listApps→getApp→getWindows→getAccessibilityTree 写在同一段 cua_run_code 里。click+typeText 没生效时改试 win.setValue(ref, 文字)。【图像预算】能用 UIA elements 的别截图；要截图只取 region/crop 小块，别反复整屏 inspect。【不要过度验证】screen_look 的 OCR 行就是结果——读到目标就直接回答（最多一次必要确认）；不要滚动/刷新/像素分析。',
+    text: '【观察顺序】先 getAccessibilityTree（UIA，快、0 token）。树里有文字/文件名/控件名就直接用；UIA 树没有或不够（canvas/图片/自绘/终端）再用 screen_look（本地 OCR，0 token，带坐标）。【screen_look 用法】在 cua_run_code 里 const shot = await win.getScreenshot()，等它返回后，下一回合直接调用 screen_look 工具：screen_look({shot: shot.path, key: win.windowId, targets:[...]})。注意：screen_look 不能在 cua_run_code 的代码沙箱里调用（ReferenceError），它是独立工具。targets+window 会先试 UIA（全命中直接返回），否则 OCR。不要只 inspect 整屏图。【少回合】一个 cua_run_code 程序里尽量把 读→判→做→确认 串完（getAccessibilityTree → setValue/click → getAccessibilityTree）；不要每做一步就回模型。一次回复可有多条操作。click+typeText 没生效时改试 win.setValue(ref, 文字)。【图像预算】能用 UIA elements 的别截图；要截图只取 region/crop 小块，别反复整屏 inspect。【不要过度验证】screen_look 的 OCR 行就是结果——读到目标就直接回答（最多一次必要确认）；不要滚动/刷新/像素分析。',
   },
   parameters: {
     type: 'object',
