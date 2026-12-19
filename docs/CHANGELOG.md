@@ -8,7 +8,8 @@ T05 独立验证入口：`screen_act_background start` 可带 `verifyPath` / `ve
 
 - 后台任务 turn/end(done) 时，插件自己 `statSync`/`readFileSync` 检查该文件：存在（且含期望文本）→ 调 `recordBackgroundEvidence(..., {verified:true, verifiedBy:'file-check', detail})` → 回执 `verified=true` /「已验证」；缺失 / 不含 / 检查失败 → verified=false 并在 evidence.detail 说明。不看模型自述。
 - 文件 >8MB 跳过内容检查；只读，不执行任何命令。新增 `statSync` import、`verifyBackgroundFile(rec)`；turn/end 的 done 分支调用。
-- 测试：`tests/test_background_completion.mjs` 加 2 条（命中→verified=true/file-check；文件缺失→verified=false+detail）；npm test 75/75、check 68/0。- 测试隔离（2026-12-20）：回执写文件路径可用 `SCREEN_ACT_T05_RECEIPTS_DIR` 覆盖；`tests/test_background_completion.mjs` 用临时目录（实测真实 `t05-receipts.jsonl` 359→359 行不变，不再污染证据文件）。
+- 测试：`tests/test_background_completion.mjs` 加 2 条（命中→verified=true/file-check；文件缺失→verified=false+detail）；npm test 75/75、check 68/0。
+- **T02 小项（0.63.4）**：`screen_look` 的 `targets` 带 `key` 时也走增量 —— 新增 ocr.mjs `lookAllWithState`（与 lookDelta 共用 screenState：小变化只 OCR 变化区并与旧行合并；逐像素相同直接复用）；index.js 把 stateKey 传给 lookTargets；返回值加 `incremental`。不带 key 的 targets 仍全屏。测试：test_ocr_incremental 加 1 条；**npm test 76/76**、check 68/0。- 测试隔离（2026-12-20）：回执写文件路径可用 `SCREEN_ACT_T05_RECEIPTS_DIR` 覆盖；`tests/test_background_completion.mjs` 用临时目录（实测真实 `t05-receipts.jsonl` 359→359 行不变，不再污染证据文件）。
 - **真实端到端（2026-12-20 03:12–03:14，n=1）**：`screen_act_background start` 带 verifyPath/verifyContains → `bg-1 · done` → 目标文件 20 字节含 `BENCH-T05-VERIFY-OK` → turn/end 后回执 `verified:true, verifiedBy:"file-check", evidence.detail:"文件存在且含指定文本", idleToReceiptMs:5, text:"后台任务完成 · bg-1 · OK · 已验证"`。前置：模型 provider 从 nn1 换 zz4 后才能调起 screen_act_background。仍只 1 次样本；0.63.4 本地候选，未发布。
 
 ## 0.63.3 — 2026-12-20

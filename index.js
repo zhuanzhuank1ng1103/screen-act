@@ -512,6 +512,7 @@ const TOOL = {
     if (Array.isArray(args?.targets) && args.targets.length > 0) {
       return finalize(await lookTargets(shot, {
         targets: args.targets,
+        stateKey,
         region: args.region,
         maxLines: args.maxLines ?? 200,
         minConfidence: args.minConfidence ?? 0.5,
