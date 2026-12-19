@@ -47,3 +47,29 @@ test('P9b DRAWERBG: host 每次都发，overlay 同步 DefaultBackgroundColor', 
   assert.equal(overlay.includes('drawerWeb.DefaultBackgroundColor'), true)
   assert.equal(overlay.includes('dw.DefaultBackgroundColor = bg'), true)
 })
+
+test('A1 drawer contrast: on-accent / danger-ink / ok-ink / warn-ink / faint ≥ 4.5:1 in both themes', () => {
+  const themes = {}
+  for (const m of css.matchAll(/body\[data-theme="(light|dark)"\]\s*\{([^}]*)\}/g)) {
+    if (!themes[m[1]]) themes[m[1]] = Object.fromEntries([...m[2].matchAll(/(--[a-z0-9-]+):\s*(#[0-9a-fA-F]{6})/g)].map((x) => [x[1], x[2]]))
+  }
+  const lum = (hex) => {
+    const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+  }
+  const contrast = (a, b) => { const l1 = lum(a), l2 = lum(b); return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05) }
+  for (const theme of ['light', 'dark']) {
+    const t = themes[theme]
+    assert.ok(t, theme + ' theme vars missing')
+    for (const pair of [['--on-accent', '--accent'], ['--danger-ink', '--bg'], ['--danger-ink', '--card'], ['--ok-ink', '--bg'], ['--ok-ink', '--card'], ['--warn-ink', '--bg'], ['--warn-ink', '--card'], ['--faint', '--bg'], ['--faint', '--card']]) {
+      const ratio = contrast(t[pair[0]], t[pair[1]])
+      assert.ok(ratio >= 4.5, `${theme}: ${pair[0]} on ${pair[1]} = ${ratio.toFixed(2)} < 4.5`)
+    }
+  }
+  for (const m of css.matchAll(/\.gate-primary\s*\{([^}]*)\}/g)) {
+    assert.equal(/color:\s*#fff\b/.test(m[1]), false, 'gate-primary 不能用白字压在 accent 上')
+  }
+  assert.match(css, /\.gate-primary\s*\{[^}]*color:\s*var\(--on-accent\)/)
+  assert.match(css, /\.q-error\s*\{[^}]*color:\s*var\(--danger-ink\)/)
+  assert.match(css, /\.q-option\.selected \.q-mark\s*\{[^}]*color:\s*var\(--on-accent\)/)
+})

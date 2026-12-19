@@ -33,8 +33,8 @@ using System.Diagnostics;
 [assembly: System.Reflection.AssemblyProduct("screen-act")]
 [assembly: System.Reflection.AssemblyCompany("screen-act")]
 [assembly: System.Reflection.AssemblyDescription("screen-act 桌面小伙伴")]
-[assembly: System.Reflection.AssemblyFileVersion("0.36.1.0")]
-[assembly: System.Reflection.AssemblyVersion("0.36.1.0")]
+[assembly: System.Reflection.AssemblyFileVersion("0.63.5.0")]
+[assembly: System.Reflection.AssemblyVersion("0.63.5.0")]
 
 class Overlay : Form
 {

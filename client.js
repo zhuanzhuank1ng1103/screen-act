@@ -5,6 +5,7 @@ window.__ModuleLoader__.load({
     const h = React.createElement
     const PACKAGE = 'dsh-screen-act'
     const NS = 'screen-act'
+    const SCREEN_ACT_VERSION = '0.63.5'
 
     const DEFAULTS = {
       autoStart: true,
@@ -172,9 +173,9 @@ window.__ModuleLoader__.load({
 .sa-linkbtn:disabled{opacity:.5;cursor:default}
 .sa-swatches{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}
 .sa-swatch{font:inherit;display:flex;flex-direction:column;align-items:center;gap:6px;padding:10px 4px 8px;border:1px solid var(--dsw-alias-border-l1);border-radius:11px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);cursor:pointer;font-size:11.5px;transition:transform .15s ease,border-color .15s ease,box-shadow .15s ease,background .15s ease}
-.sa-swatch:hover:not(:disabled){transform:translateY(-1px);border-color:#4d7a58;color:var(--dsw-alias-label-primary)}
-.sa-swatch.active{border-color:#3f6b52;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-1);box-shadow:0 0 0 2px rgba(47,87,64,.55)}
-.sa-swatch:focus-visible{outline-color:#4d7a58}
+.sa-swatch:hover:not(:disabled){transform:translateY(-1px);border-color:var(--dsw-alias-brand-primary);color:var(--dsw-alias-label-primary)}
+.sa-swatch.active{border-color:var(--dsw-alias-brand-primary);color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-1);box-shadow:0 0 0 2px color-mix(in srgb,var(--dsw-alias-brand-primary) 18%,transparent)}
+.sa-swatch:focus-visible{outline-color:var(--dsw-alias-brand-primary)}
 .sa-swatch:disabled{opacity:.6;cursor:default}
 .sa-swatch-dot{width:28px;height:28px;border-radius:50%;overflow:hidden;border:1px solid rgba(255,255,255,.5);box-shadow:inset 0 0 0 2px rgba(255,255,255,.16)}
 .sa-swatch-name{line-height:1.3;text-align:center}
@@ -1324,7 +1325,7 @@ const avg = (r + g + b) / 3, warm = r - b, w = Math.max(0, Math.min(1, (avg - 12
         h('div', null,
           h('p', { className: 'sa-footer' }, '点圆团，开合悬浮会话框；思考、工具、回答和后台任务都在里面。'),
           h('p', { className: 'sa-footer' }, '猫爪只指路，不代点；真正的点击由电脑操控的蓝色指针完成。'),
-          h('p', { className: 'sa-footer sa-version' }, 'screen-act 0.63.4 · 设置立即保存并生效'),
+          h('p', { className: 'sa-footer sa-version' }, 'screen-act ' + SCREEN_ACT_VERSION + ' · 设置立即保存并生效'),
         ),
       )
     }

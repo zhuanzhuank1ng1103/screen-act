@@ -13,5 +13,8 @@ let out = parts.map((n) => readFileSync(join(dir, n), 'utf8').replace(/\r\n/g, '
 if (pkg.name && pkg.name !== '@local/screen-act') {
   out = out.replaceAll("'@local/screen-act'", "'" + pkg.name + "'")
 }
+// 设置页底部版本号只认 package.json：client.src 里写占位符，构建时注入。
+if (!out.includes('__SCREEN_ACT_VERSION__')) throw new Error('client.src 缺少 __SCREEN_ACT_VERSION__ 占位符')
+out = out.replaceAll('__SCREEN_ACT_VERSION__', pkg.version)
 writeFileSync(join(root, 'client.js'), out)
 console.log('client.js built from', parts.length, 'parts,', out.length, 'chars', pkg.name ? 'for ' + pkg.name : '')

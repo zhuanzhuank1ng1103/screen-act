@@ -1,4 +1,4 @@
-// screen-act v0.63.4 · local-first desktop presence, aesthetics and stability batch
+// screen-act · local-first desktop presence, aesthetics and stability batch
 /**
  * screen-act · Host 插件
  *
@@ -302,7 +302,7 @@ const TOOL = {
   guidance: {
     section: 'screen-act: look-first',
     order: 'TOOL_COMPUTER_USE',
-    text: '【读字先 screen_look】屏幕上要找文字/按钮/确认结果时：先在 cua_run_code 里 const shot = await win.getScreenshot()，然后等 cua_run_code 返回后，在下一回合直接调用 screen_look 工具（screen_look({ shot: shot.path, key: win.windowId, targets: [...] })）。注意：screen_look 不能在 cua_run_code 的代码沙箱里调用（ReferenceError: screen_look is not defined）——它是独立的工具调用。拿到坐标再用官方 CUA 点击/输入。不要只 inspect 整屏图就动手；一次 click+typeText 没生效时，文本框改试 win.setValue(ref, 文字)。【不要过度验证】screen_look 的 OCR 行就是结果——读到目标内容就直接回答（最多做一次必要的确认）；不要为了确认去滚动/刷新/像素分析窗口。',
+    text: '【读字先 screen_look】屏幕上要找文字/按钮/确认结果时：先在 cua_run_code 里 const shot = await win.getScreenshot()，然后等 cua_run_code 返回后，在下一回合直接调用 screen_look 工具（screen_look({ shot: shot.path, key: win.windowId, targets: [...] })）。注意：screen_look 不能在 cua_run_code 的代码沙箱里调用（ReferenceError: screen_look is not defined）——它是独立的工具调用。拿到坐标再用官方 CUA 点击/输入。不要只 inspect 整屏图就动手；一次 click+typeText 没生效时，文本框改试 win.setValue(ref, 文字)。【不要过度验证】screen_look 的 OCR 行就是结果——读到目标内容就直接回答（最多做一次必要的确认）；不要为了确认去滚动/刷新/像素分析窗口。【少回合】一个 cua_run_code 程序里尽量把 读→判→做→确认 串完（例：getAccessibilityTree 读 → setValue 填字 → invoke 按钮 → getAccessibilityTree 确认）再返回；不要每做一步就结束 cua_run_code 回模型。一次回复里可以写多条操作。',
   },
   parameters: {
     type: 'object',
@@ -3892,16 +3892,7 @@ function shortHintLabel(raw) {
 const HUD = {
   name: 'screen_hud',
   description:
-    '操作可视化（透明叠加层，点击穿透、不抢焦点）：猫爪只用于「提示/演示」，不代替点击。' +
-    'start 启动常驻 overlay(约 200ms)；hint 让猫爪滑到目标点并显示一行小字（如「点：保存」），表示"点这里"的提示，不会点击（point 是兼容别名）；提示期间四周会亮起紫罗兰色“提示模式”边光；猫爪、涟漪和小字约 1.5 秒后自动消失，可用 holdMs 延长（最大 60000），不用手动 clear；' +
-          '真正要替用户点击完成时不要用猫爪：直接用 cua_run_code 的 window.click 等原生电脑操控，DSH 会自动显示蓝色窗口边框 + 虚拟指针（自动电脑操作动画）；用户要求完成实际任务（打开/关闭浏览器、点击、填表等）时，用 cua_run_code 的截图 + screen_look 找坐标 + window.click 真操作，不要只给 hint；' +
-    'status 在右下角显示当前步骤（可配 icon：spin/ok/warn/chat/hand）；clear 清掉光标与状态；stop 关闭进程。' +
-    'say 让屏幕右下角的圆团伙伴冒一个气泡说话（可配 mood 与 emoji）；mood 只换表情；hide/show 隐藏或显示圆团。' +
-    '启动后用户可以按 Ctrl+Alt+Space 弹出一行输入条：Enter 把这句话以 steer 方式发到当前会话（用户可在我干活时插话），Esc 关闭。' +
-    '按 Ctrl+Alt+S 会全停（cancel 当前轮 + 清掉排队消息）；Ctrl+Alt+Space/V/S 都可在设置→小伙伴设置→全局热键里修改或留空关闭。圆团可拖动（位置会记住，没有双击归位）；悬停 180ms 在圆团上方冒同一只气泡：「说句话 ›」（空闲）或「深度求索中… 停」（忙时）——整只气泡可点。输入条贴着圆团并跟着拖动。' +
-    'start 后自动读 sessionController.state：running 时嘴边气泡显示「深度求索中…」，空闲自动隐去。' +
-    '坐标：screenX/screenY 是屏幕物理像素；也可以给 shot + shotX/shotY + window（窗口标题片段），插件用 UIA 窗口矩形换算成屏幕坐标。' +
-    'drawer 控制圆团旁的悬浮会话框：text 给 open / close / toggle（默认 toggle）。悬浮会话框显示 owner 会话最近的消息；点圆团也能展开或收起。',
+    '操作可视化（透明叠加层，点击穿透、不抢焦点）。hint/point：猫爪滑到目标点并显示一行小字（只提示、不点击；holdMs 可延长）；status：右下角当前步骤（icon: spin/ok/warn/chat/hand）；clear 清掉；say/mood/hide/show 管圆团；drawer：悬浮会话框（open/close/toggle）；glow：状态光效（ms/mode，多自动，不必手动）；start/stop 管进程。坐标：screenX/screenY 为屏幕物理像素（或 shot+shotX/shotY+window）。真正操作请用官方 CUA（cua_run_code 的 window.click/typeText 等），不要只用 hint 代替点击。',
   parameters: {
     type: 'object',
     properties: {

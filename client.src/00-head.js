@@ -5,6 +5,7 @@ window.__ModuleLoader__.load({
     const h = React.createElement
     const PACKAGE = '@local/screen-act'
     const NS = 'screen-act'
+    const SCREEN_ACT_VERSION = '__SCREEN_ACT_VERSION__'
 
     const DEFAULTS = {
       autoStart: true,
