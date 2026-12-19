@@ -443,7 +443,7 @@ const TOOL = {
         total: uia.total,
         truncated: uia.truncated,
         elements: list.map((e) => ({ ...e, cx: Math.round(e.x + e.w / 2), cy: Math.round(e.y + e.h / 2) })),
-        text: body.length > 0 ? `${head}\n${body.join('\n')}` : `${head}\n（没有匹配的控件）`,
+        text: body.length > 0 ? `${head}\n${body.join('\n')}` : `${head}\n（没有匹配的控件）${uia.total === 0 ? '\n↪ 这个窗口的 UIA 没给出控件（有的应用如 QQ 不暴露 UIA）——可改用官方 CUA 的 accessibility tree，或用 screen_look 的 OCR。' : ''}`,
       }
     }
     if (args?.grid === true) {
