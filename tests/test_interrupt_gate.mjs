@@ -4,7 +4,7 @@ import { createInterruptGate } from '../lib/interrupt-gate.mjs'
 
 const ev = (type, data = {}) => ({ type, data, time: 1000 })
 
-test('interrupt gate: turn 活动跟踪 + 置锁幂等 + 只有新的用户消息解锁', () => {
+test('interrupt gate: turn 活动跟踪 + 置锁幂等 + user-input 随 turn 结束释放 / stop 等新消息', () => {
   const g = createInterruptGate({ now: () => 5000 })
   assert.equal(g.isLatched('s1'), false)
   g.noteEvent('s1', ev('turn/start', { turn: 3 }))
@@ -18,9 +18,11 @@ test('interrupt gate: turn 活动跟踪 + 置锁幂等 + 只有新的用户消�
   assert.equal(b.reason, 'user-input', '已锁时不覆盖原因')
   g.noteEvent('s1', ev('turn/end', { reason: { kind: 'aborted' } }))
   assert.equal(g.activeTurn('s1'), null)
-  assert.equal(g.isLatched('s1'), true, 'turn 结束不清锁')
+  assert.equal(g.isLatched('s1'), false, 'P15: user-input 闩锁随本轮结束释放')
+  const stop = g.latch('s1', 'stop')
+  assert.equal(stop.fresh, true)
   g.noteEvent('s1', ev('turn/start', { turn: 4 }))
-  assert.equal(g.isLatched('s1'), true, '没有新用户消息的新 turn 也不清锁')
+  assert.equal(g.isLatched('s1'), true, 'stop 闩锁仍保留到下一条用户消息')
   g.noteEvent('s1', ev('user/message', { source: { kind: 'runtime-context' } }))
   assert.equal(g.isLatched('s1'), true, '系统注入消息不清锁')
   g.noteEvent('s1', ev('user/message', { source: { kind: 'user' } }))

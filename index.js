@@ -1,4 +1,4 @@
-// screen-act v0.63.1 · local-first desktop presence, aesthetics and stability batch
+// screen-act v0.63.2 · local-first desktop presence, aesthetics and stability batch
 /**
  * screen-act · Host 插件
  *
@@ -284,6 +284,8 @@ let permissionCatalogAt = 0
 let questionGate = null
 let approvalGate = null
 let cuaAuthNotices = new Map()
+// P15：审批/提问刚答完的宽限（ms 时间戳）。用鼠标点「允许」后紧接着的输入不算接管。
+let lastUserDecisionAt = 0
 let drawerQueue = []
 let drawerQueueKey = ''
 const chatAttachmentCache = new Map()
@@ -1307,10 +1309,32 @@ function readDshTheme() {
   return value
 }
 
+// DSH 的 ui-theme preference 可能是 "system"（跟随系统）：此时不能把它当作浅色。
+// 读 Windows 的 AppsUseLightTheme 给出真实的 dark/light，保证 WebView 与命中底同色。
+let winDarkCache = { at: 0, dark: false }
+function readWindowsAppsDark() {
+  if (Date.now() - winDarkCache.at < 5000) return winDarkCache.dark
+  let dark = false
+  try {
+    const out = execFileSync('reg', ['query', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize', '/v', 'AppsUseLightTheme'], { windowsHide: true, stdio: 'pipe', timeout: 2000 }).toString('utf8')
+    const m = out.match(/AppsUseLightTheme\s+REG_DWORD\s+0x([0-9a-f]+)/i)
+    if (m) dark = parseInt(m[1], 16) === 0
+  } catch { }
+  winDarkCache = { at: Date.now(), dark }
+  return dark
+}
+
 function pushDrawerState() {
   if (!overlayStatus().running) return
   if (transcript.owner !== ownerSession) return
-  const drawerTheme = (() => { const t = readUiConfig().drawerTheme; return t === 'auto' ? readDshTheme() : t })()
+  const drawerTheme = (() => {
+    const t = readUiConfig().drawerTheme
+    if (t === 'light' || t === 'dark') return t
+    const pref = readDshTheme()
+    if (pref === 'light' || pref === 'dark') return pref
+    // 'system' 或读不到：按 Windows 的应用深浅色来定；绝不给前端传 'system' 让两边各算各的。
+    return readWindowsAppsDark() ? 'dark' : 'light'
+  })()
   const drawerBg = drawerTheme === 'dark' ? 'dark' : 'light'
   // Always resend: after a plugin reload the new overlay starts with drawerBgTheme="light";
   // relying on a remembered "last sent" can leave the hit-test underlay white behind the dark webview.
@@ -1490,6 +1514,7 @@ function onQuestionRequest(request, next) {
     const closeGate = () => {
       try { _detachGate(gate) } catch { }
       if (questionGate === gate) questionGate = null
+      lastUserDecisionAt = Date.now()
       scheduleDrawerPush(0)
     }
     const finish = (value, closeNative) => {
@@ -1591,6 +1616,7 @@ function onApprovalRequest(request, next) {
     const closeGate = () => {
       try { _detachGate(gate) } catch { }
       if (approvalGate === gate) approvalGate = null
+      lastUserDecisionAt = Date.now()
       scheduleDrawerPush(0)
     }
     const finish = (outcome, closeNative) => {
@@ -2961,7 +2987,11 @@ function handleOverlayEvent(line, exec) {
         const tsNow = takeoverTrace.status()
         const realInputFresh = tsNow.lastInputAgeMs !== null && tsNow.lastInputAgeMs <= 600
         const realInputAfterStart = realInputFresh && tsNow.lastInputAt && Date.parse(tsNow.lastInputAt) >= Number(activeTurnNow?.at || 0) + 1500
-        if (v < 600 && cuaExecInFlight > 0 && ownerSession && readUiConfig().takeoverGuard && activeTurnNow && turnAgeMs >= 2500 && realInputAfterStart) {
+        // P15：等用户点审批/授权/提问时，移动鼠标是正常操作，不是“接管”。
+        // 刚答完的 1.5 秒内同理（否则点完「允许」的余动会把刚恢复的执行又 latch）。
+        const waitingForDecision = !!(questionGate || approvalGate || cuaAuthNotices.size > 0)
+        const justDecided = Date.now() - lastUserDecisionAt < 1500
+        if (v < 600 && cuaExecInFlight > 0 && ownerSession && readUiConfig().takeoverGuard && activeTurnNow && turnAgeMs >= 2500 && realInputAfterStart && !waitingForDecision && !justDecided) {
           const locked = interruptGate.latch(ownerSession, 'user-input')
           if (locked && locked.fresh) {
             takeoverTrace.latch(ownerSession, 'user-input')
@@ -3413,7 +3443,7 @@ export function apply(ctx, config) {
           const abortKind = String(event.data?.reason?.kind || 'turn/end')
           if (cur && cur.sessionId === sid && cur.tCancelNs !== null && cur.tAbortNs === null) {
             takeoverTrace.abort(abortKind)
-          } else if (abortKind === 'aborted' && sid && interruptGate.isLatched(sid)) {
+          } else if (abortKind === 'aborted' && sid && wasLatched) {
             // 仍处于闩锁却没有任何可对应的 trace：记 orphan，避免“aborted 但查不到是谁干的”。
             takeoverTrace.orphanAbort({ sessionId: sid, abortKind, hadActiveTrace: !!cur })
           }
@@ -3679,7 +3709,28 @@ export function apply(ctx, config) {
 }
 
 // 只给测试用：直接驱动 overlay 事件处理（真机由 Ctrl+Alt+Space 输入条发 SUBMIT）。
-export const __overlayTest = { handleOverlayEvent, submitOverlayText, stopFromOverlay, pollAutoStatus, onQuestionRequest, cuaAuthNotices, queueView: _queueView, zipStore, exportDiagnostics, ensureVoiceKws, voiceKwsLocalDir, loadVoiceKwsModules, voiceKwsState, voiceKwsArchiveProblem, VOICE_KWS_ASSET, interruptGate, takeoverTrace, backgroundTasks, recordBackgroundEvidence }
+export const __overlayTest = { handleOverlayEvent, submitOverlayText, stopFromOverlay, pollAutoStatus, onQuestionRequest, cuaAuthNotices, queueView: _queueView, zipStore, exportDiagnostics, ensureVoiceKws, voiceKwsLocalDir, loadVoiceKwsModules, voiceKwsState, voiceKwsArchiveProblem, VOICE_KWS_ASSET, interruptGate, takeoverTrace, backgroundTasks, recordBackgroundEvidence, shortHintLabel }
+
+// P15：猫爪旁的小字只显示一句话。模型有时传整段说明，旧代码直接 slice(0,20) 会切在半句中间；
+// 这里优先取整句/完整分句，截断必带省略号，保证气泡里看到的是能读懂的一句。
+function shortHintLabel(raw) {
+  let s = typeof raw === 'string' ? raw.replace(/\s+/g, ' ').trim() : ''
+  if (!s) return ''
+  s = s.replace(/^[\s"'“”‘’「」『』【】()（）]+/, '').replace(/[\s"'“”‘’「」『』【】()（）]+$/, '')
+  const cps = Array.from(s)
+  const MAX = 20
+  if (cps.length <= MAX) return s
+  let out = s
+  const sentence = s.search(/[。！？!?；;]/)
+  if (sentence > 0 && Array.from(s.slice(0, sentence)).length <= MAX) out = s.slice(0, sentence)
+  if (Array.from(out).length > MAX) {
+    const clause = out.search(/[，,、：:]/)
+    if (clause > 0 && Array.from(out.slice(0, clause)).length <= MAX) out = out.slice(0, clause)
+    else out = Array.from(out).slice(0, MAX - 1).join('')
+  }
+  out = out.replace(/[\s，,、：:；;。.!?！？]+$/, '')
+  return out + '…'
+}
 
 const HUD = {
   name: 'screen_hud',
@@ -3706,7 +3757,7 @@ const HUD = {
       y: { type: 'number', description: 'hint/point/ripple：屏幕物理 Y（或配合 shot 时的截图像素 Y）。' },
       shot: { type: 'string', description: '可选：CUA 截图路径，配合 window 把截图坐标换算成屏幕坐标。' },
       window: { type: 'string', description: '可选：窗口标题的一部分（换算坐标时需要）。' },
-      label: { type: 'string', description: 'hint/point 的小字，例如「点：保存」。' },
+      label: { type: 'string', description: 'hint/point 气泡里的一句话：简短易懂、说清「点哪 / 做什么」，约 14 字内，例如「点：保存」。不要粘整段分析。' },
       holdMs: { type: 'number', description: '可选：hint/point 停留毫秒数，默认 1500，最大 60000；用于演示或让人看清猫爪。' },
       text: { type: 'string', description: 'status 的状态文本，例如「正在操作 Edge · 第 2/4 步」。' },
       icon: { type: 'string', description: '可选，status 的图标：spin / ok / warn / chat / hand（默认 spin）。' },
@@ -3784,7 +3835,7 @@ const HUD = {
         sy = conv.y
         via = `shot→screen（scale ${conv.scaleX.toFixed(2)}）`
       }
-      const label = typeof args?.label === 'string' ? args.label.replace(/\s+/g, ' ').slice(0, 20) : ''
+      const label = shortHintLabel(args?.label)
       const holdWanted = Number(args?.holdMs)
       const holdMs = Number.isFinite(holdWanted) && holdWanted > 0 ? Math.max(500, Math.min(60000, Math.round(holdWanted))) : 0
       const cmd = action === 'ripple' ? `RIPPLE ${sx} ${sy}` : holdMs > 0 ? `POINTHOLD ${holdMs} ${sx} ${sy}${label ? ` ${label}` : ''}` : `POINT ${sx} ${sy}${label ? ` ${label}` : ''}`

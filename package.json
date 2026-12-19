@@ -1,6 +1,6 @@
 {
   "name": "dsh-screen-act",
-  "version": "0.63.1",
+  "version": "0.63.2",
   "type": "module",
   "description": "screen-act — desktop perception and presence for DeepSeek Harness: zero-token local OCR, a colour-coded status glow, non-clicking paw hints, six expressive companions, and a floating conversation panel with synced questions and approvals, collapsible queued messages, and dismissible review cards. Real clicks and typing stay with DSH official CUA.",
   "engines": {
@@ -52,7 +52,7 @@
   },
   "homepage": "https://github.com/zhuanzhuank1ng1103/screen-act#readme",
   "scripts": {
-    "test": "node --test tests/test_coords.mjs tests/test_ocr_snapshot.mjs tests/test_client_build.mjs tests/test_overlay_protocol.mjs tests/test_config_schema.mjs tests/test_voice_manifest.mjs tests/test_voice_status_text.mjs tests/test_diag_zip.mjs tests/test_bench_stats.mjs tests/test_ocr_incremental.mjs tests/test_interrupt_gate.mjs tests/test_interrupt_wiring.mjs tests/test_takeover_trace.mjs tests/test_stability_diag.mjs tests/test_error_classify.mjs tests/test_background_completion.mjs tests/test_status_phrases.mjs tests/test_dual_gate_mirror.mjs tests/test_glow_dual.mjs tests/test_drawer_ui.mjs",
+    "test": "node --test tests/test_coords.mjs tests/test_ocr_snapshot.mjs tests/test_client_build.mjs tests/test_overlay_protocol.mjs tests/test_config_schema.mjs tests/test_voice_manifest.mjs tests/test_voice_status_text.mjs tests/test_diag_zip.mjs tests/test_bench_stats.mjs tests/test_ocr_incremental.mjs tests/test_interrupt_gate.mjs tests/test_interrupt_wiring.mjs tests/test_takeover_trace.mjs tests/test_stability_diag.mjs tests/test_error_classify.mjs tests/test_background_completion.mjs tests/test_status_phrases.mjs tests/test_dual_gate_mirror.mjs tests/test_glow_dual.mjs tests/test_drawer_ui.mjs tests/test_rc4_fixes.mjs",
     "build:client": "node scripts/build-client.mjs",
     "prepublishOnly": "npm run build:client && npm test && node scripts/verify-release-match.mjs",
     "verify:local": "node scripts/verify-release-match.mjs --require-local",

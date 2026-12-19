@@ -2,6 +2,14 @@
 
 > **对账提醒（2026-12-19）**：本文件是追加式开发记录，不是现状验收单。早期条目之间、早期条目与当前源码之间可能有冲突——例如 T01 任务数、T02 阈值、B4/B6 的“未做/已做”、B3 的颜色文案、复用的 B 编号、旧的大小上限和旧光效说法，都只能当历史线索。现状只以前源码、`npm test` 当前输出和实机证据为准；未在最新条目里写清“怎么验的”，就不能按已验收引用。
 
+## 0.63.2 — 2026-12-20
+
+- **小屏/100% 缩放下悬浮窗偏大**：抽屉宽高改为按 DPI 的 CSS 逻辑尺寸换算（基准 280 CSS 宽 / 最高 413 CSS 高；150% 时仍是 420×620 物理，100% 屏幕为 280×413）。旧值写死 420 物理。
+- **「悬浮窗主题跟随 DSH」时右缘白线**：当 DSH 的 ui-theme preference 是 `system` 时，host 以前把 `'system'` 直接传给抽屉并按 `=== 'dark'` 判 drawerBg → light，而 WebView 的 matchMedia 走 dark → C# 命中底白色从右侧露出 1px。现在用 Windows `AppsUseLightTheme` 把 `system`/未知解析成真实 dark/light 后再传，两边一致。
+- **猫爪 hint 小字被硬切半句**：`index.js` 原来 `label.slice(0,20)` 无省略号；现在 `shortHintLabel()` 优先取整句/完整分句、截断必带 `…`，并把 screen_hud 的 label 说明改成“一句话、约 14 字内”。
+- **T03 抢输入保护误伤审批**：等审批 / 授权 / 提问期间（`questionGate` / `approvalGate` / `cuaAuthNotices` 在）键盘鼠标输入不算“接管”；刚答完（gate 关闭）1.5 秒内的点选也不算。用户接管的闩锁现在只在本轮内有效——`turn/end` 释放，不再等用户发新消息；全停 `Ctrl+Alt+S` 的锁仍保留到新消息。`t03-orphan-abort` 诊断改用 turn/end 前的闩锁快照。文档把 `takeoverGuard` 的说明改对（设为 false 是整层输入检测关闭，不是“只拦当次”）。
+- 测试：新增 `tests/test_rc4_fixes.mjs`（hint label、DPI 静态、system 解析静态、审批期间不误锁的接线测试）及 interrupt-gate 的 turn/end 语义测试更新；npm test 71/71、verify OK。
+
 ## 0.63.1 — 2026-12-20
 
 - **修复插件页 client 模块加载失败**：`client.js` 的 `__ModuleLoader__.load({ id })` 必须等于 npm 包名 `dsh-screen-act`；此前发布包沿用了本地 link 包名 `@local/screen-act`，在 DSH 0.3.0-rc.2 报 `loaded without registering "dsh-screen-act" via __ModuleLoader__.load`。`scripts/build-client.mjs` 现在按 package.json 的 name 改写注册 id（本地 `@local/screen-act` 不受影响）；`verify-release-match` 同步识别这个发布差异；新增测试守卫。

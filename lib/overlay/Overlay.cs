@@ -415,6 +415,16 @@ class Overlay : Form
         return cfgCompanionShape == "cat" || cfgCompanionShape == "ghost" || cfgCompanionShape == "pig";
     }
 
+    // P15：抽屉按 DPI 的 CSS 逻辑尺寸换算。设计基准 280 CSS 宽（150% 下 = 420 物理，跟旧值一致）。
+    float overlayUiScale = 0f;
+    float UiScale()
+    {
+        if (overlayUiScale > 0f) return overlayUiScale;
+        try { using (var gr = Graphics.FromHwnd(Handle)) overlayUiScale = Math.Max(0.75f, gr.DpiX / 96f); }
+        catch { overlayUiScale = 1f; }
+        return overlayUiScale;
+    }
+
     // ---------- 小助手的形象：配色 ----------
     // 原始素材是绿色本体 + 深色五官 + 蓝色泪滴。只对绿色像素做 HSV 色相/饱和/明度换算，
     // 所以换色后眼睛和泪滴仍保持原样，六个情绪表情也会一起换色。
@@ -3069,8 +3079,9 @@ class Overlay : Form
             return;
         }
 
-        const float W = 420f, PAD = 16f, HEAD = 50f, FOOT = 52f, SCROLL = 24f;
-        float H = Math.Min(620f, Math.Max(320f, wa.Height * 0.62f));
+        float uiScale = UiScale();
+        float W = 280f * uiScale, PAD = 16f * uiScale, HEAD = 50f * uiScale, FOOT = 52f * uiScale, SCROLL = 24f * uiScale;
+        float H = Math.Min(413f, Math.Max(213f, wa.Height / uiScale * 0.62f)) * uiScale;
         bool toLeft = compCx > ((wa.Left + wa.Right) / 2f);
         float gap = 22f;
         float x = toLeft ? compCx - CSize / 2f - gap - W : compCx + CSize / 2f + gap;
