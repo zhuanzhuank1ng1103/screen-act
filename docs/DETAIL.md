@@ -97,6 +97,8 @@ screen-act 的「眼睛」是 `screen_look`，「手」是官方 CUA（`cua_run_
 
 **和官方 CUA 搭配的场景**（screen-act 看屏定位 + 官方 CUA 真操作）：网页/App 填表或登录（截图 → `targets` 找输入框 → `win.click` → `win.typeText` → `expect` 确认）；跨应用搬内容（一个窗口读字、另一个窗口输入）；资源管理器找文件/重命名/删除；装软件/改设置（勾协议、点下一步、确认走到哪步）；处理弹窗报错（读弹窗 → 点确定 → `expectGone`）；任意多步流程每步 `getScreenshot` + `screen_look({key})` 差分确认再继续。猫爪 hint 只用于「指给用户看」，不要拿 hint 代替点击。
 
+**观察路由建议（T04 实测，2026-12-20）**：先试 official CUA `getAccessibilityTree`（最快）。实测 Electron 的 DSH 窗口官方树只有 14 行 → `screen_look({ elements: true, window })` 能拿到 106 个控件；QQ 上官方树 576 行可用、而 screen-act UIA 是 0 控件；资源管理器官方树 146 行（screen-act UIA 33 控件）；UWP 设置窗口三路都不行。OCR 慢（约 2–2.6 秒）但可兜底；带 `key` 时 `targets` 也走增量。
+
 **省 token**：本地 RapidOCR 0 API token，不上传截图；`query` 只回匹配行，`targets` 只回目标坐标，`region`/`crop` 只看一小块，`elements` 走 UIA 不 OCR；传 `key` 后只回新增/改动/消失的行。省下来的额度留给真正需要原生看图的图表、图标和拿不准的 UI。
 
 ### 3. 猫爪：演示时的手指
