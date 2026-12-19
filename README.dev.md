@@ -4,7 +4,7 @@
 
 # screen-act
 
-**让 AI 在桌面上看得准、指得清、叫得应。**
+**让 AI 在桌面上看得准、指得清、叫得应，还能真的动手。**
 
 screen-act 是给 [DeepSeek Harness](https://github.com/deepseek-ai)（DSH）加的一层「桌面感官与小表情」。装上它，AI 不只会聊天：它能读你屏幕上的字、把要点的位置指给你看，还在屏幕角落用小圆团和表情陪着你。
 
