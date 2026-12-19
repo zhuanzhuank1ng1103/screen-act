@@ -33,7 +33,7 @@ function makeCtx() {
   return { ctx, handlers, cleanups, tools, cancelCalls, services }
 }
 
-test('T03 wiring: cua 进行中输入 → 闩锁 + cancel；pre-execute 拒绝；新用户消息清锁；全停也置锁', async () => {
+test('T03 wiring: 仅 cua 进行中输入才闩锁 + cancel；思考中不误锁；新用户消息清锁；pre-execute 拒绝；全停也置锁', async () => {
   const h = makeCtx()
   apply(h.ctx, { ownerSessionId: 's-test', autoStart: false, voiceEnabled: false, takeoverGuard: true })
   try {
@@ -42,15 +42,12 @@ test('T03 wiring: cua 进行中输入 → 闩锁 + cancel；pre-execute 拒绝�
 
     emit('s-test', { type: 'turn/start', data: { turn: 1 }, time: 1000 })
 
-    // T03：模型思考、没有 cua_run_code 在执行时，用户输入也要闩锁（只阻止后续动作，不 cancel）
+    // 模型思考、没有 cua_run_code 在执行时，用户打字/鼠标输入不闩锁、不 cancel。
     __overlayTest.handleOverlayEvent('REAL_INPUT 123456789 10000000', null)
     __overlayTest.handleOverlayEvent('INPUT_IDLE 0', null)
     await new Promise((r) => setTimeout(r, 10))
     assert.deepEqual(h.cancelCalls, [], '没有 cua 在执行时不应因为 INPUT_IDLE 取消 turn')
-    assert.equal(__overlayTest.interruptGate.isLatched('s-test'), true, 'thinking/无动作时也应闩锁，阻止后续动作')
-    // 用户新消息清锁，再继续后面的 cua-in-flight 场景
-    emit('s-test', { type: 'user/message', data: { source: { kind: 'user' } }, time: 1500 })
-    assert.equal(__overlayTest.interruptGate.isLatched('s-test'), false)
+    assert.equal(__overlayTest.interruptGate.isLatched('s-test'), false, 'thinking/无动作时不应闩锁整个 turn')
 
     let release = null
     const held = new Promise((r) => { release = r })

@@ -1145,7 +1145,7 @@ const avg = (r + g + b) / 3, warm = r - b, w = Math.max(0, Math.min(1, (avg - 12
         h('div', null,
           h('p', { className: 'sa-footer' }, '点圆团，开合悬浮会话框；思考、工具、回答和后台任务都在里面。'),
           h('p', { className: 'sa-footer' }, '猫爪只指路，不代点；真正的点击由电脑操控的蓝色指针完成。'),
-          h('p', { className: 'sa-footer sa-version' }, 'screen-act 0.62.0 · 设置立即保存并生效'),
+          h('p', { className: 'sa-footer sa-version' }, 'screen-act 0.62.1 · 设置立即保存并生效'),
         ),
       )
     }

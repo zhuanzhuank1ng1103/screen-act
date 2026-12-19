@@ -1,4 +1,4 @@
-// screen-act v0.62.0 · local-first desktop presence, aesthetics and stability batch
+// screen-act v0.62.1 · local-first desktop presence, aesthetics and stability batch
 /**
  * screen-act · Host 插件
  *
@@ -2812,8 +2812,9 @@ function handleOverlayEvent(line, exec) {
       const v = Number(line.slice(11).trim())
       if (Number.isFinite(v) && v >= 0) {
         lastUserInputIdleMs = v; lastUserInputIdleAt = Date.now()
-        // T03：本轮进行中检测到用户刚动过键鼠 → 用户优先：置本轮闩锁 + 取消本轮。
-        // 只在 takeOverGuard 开着时做；闩锁会挡住本 turn 后续所有 cua_run_code（见 tools/pre-execute）。
+        // T03：只在 cua_run_code 真正执行中检测到用户刚动过键鼠，才置本轮闩锁 + 取消本轮。
+        // 模型只是在思考/等模型时，用户打字或移动鼠标不能封死整个 turn；真正要执行 CUA 时
+        // pre-execute 的 600ms 静默门仍会拦住并拒绝。
         // 忽略「启动这一轮」的那次键击（含发送消息后的余下键击）：turn/start 后 2500ms 内的输入不算接管，
         // 否则用户发消息打字的键击会让本轮 cua_run_code 立刻被自己挡掉。
         const activeTurnNow = ownerSession ? interruptGate.activeTurn(ownerSession) : null
@@ -2821,19 +2822,13 @@ function handleOverlayEvent(line, exec) {
         const tsNow = takeoverTrace.status()
         const realInputFresh = tsNow.lastInputAgeMs !== null && tsNow.lastInputAgeMs <= 600
         const realInputAfterStart = realInputFresh && tsNow.lastInputAt && Date.parse(tsNow.lastInputAt) >= Number(activeTurnNow?.at || 0) + 1500
-        if (v < 600 && ownerSession && readUiConfig().takeoverGuard && activeTurnNow && turnAgeMs >= 2500 && realInputAfterStart) {
+        if (v < 600 && cuaExecInFlight > 0 && ownerSession && readUiConfig().takeoverGuard && activeTurnNow && turnAgeMs >= 2500 && realInputAfterStart) {
           const locked = interruptGate.latch(ownerSession, 'user-input')
           if (locked && locked.fresh) {
             takeoverTrace.latch(ownerSession, 'user-input')
-            if (cuaExecInFlight > 0) {
-              announceUserTakeover()
-              takeoverTrace.feedback()
-              void cancelOwnerTurnForTakeover('user-input')
-            } else {
-              // T03「模型思考、当前无动作」：没有 cua 在跑，不 cancel、不冒“接管”气泡；
-              // 但闩锁要置上——之后这一轮里再发出的 cua_run_code 会被 pre-execute 拒绝。
-              takeoverTrace.abort('idle-latch')
-            }
+            announceUserTakeover()
+            takeoverTrace.feedback()
+            void cancelOwnerTurnForTakeover('user-input')
           }
         } else if (v < 600 && cuaExecInFlight > 0) {
           try {
@@ -3258,7 +3253,11 @@ export function apply(ctx, config) {
     const disposeSessionEvents = ctx.on('session/event', (session, event) => {
       if (!event) return
       const sid = String(session?.id || '')
+      const wasLatched = !!sid && interruptGate.isLatched(sid)
       if (sid) interruptGate.noteEvent(sid, event)
+      if (wasLatched && sid && sid === ownerSession && (event.type === 'user/message' || event.type === 'command/run') && event.data?.source?.kind === 'user') {
+        try { sendOverlay('STATUS ') } catch { }
+      }
       try {
         const et = String(event.type || '')
         const cur = takeoverTrace.current()

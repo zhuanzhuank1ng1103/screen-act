@@ -216,10 +216,11 @@ screen_hud({ action: 'hint', x: 640, y: 360, label: '点：保存' })
 ## 开发与发布
 
 - 测试：`npm test`（当前 45 条）；语法：`node scripts/check-syntax.mjs`；CI 在 `.github/workflows/test.yml`。
+- **发版一致性闸门**：`npm run verify:local` 把 `npm pack` 生成的 tarball 与本机插件逐文件比对（默认 `../../plugins/screen-act`；可设 `SCREEN_ACT_LOCAL_DIR`）。`prepublishOnly` 已串上 build → test → verify；本地改了但没 bump/没同步、或包内容与本地不同，会直接拦下。发布后再从 registry 取回 tarball 用 `--tarball <path> --require-local` 复核。详见 CONTRIBUTING「发布前检查」。
 - **字体**：`lib/overlay/assets/fonts/MiSans-Medium.ttf` 已子集化为 GB2312 + ASCII/Latin-1 + 常用标点（1.60MB，原 7.51MB）。重生成：`python scripts/subset-font.py`（需要 `pip install fonttools`；自动取 GB2312 全量 7.9k 字码）。GDI+ 不认 woff2，别转 woff2。
 - **语音组件**：源码在顶层 `voice-kws/`（不进 npm files），资产发布在独立的 **voice-kws-v1** Release（prerelease，仅资产）。`index.js` 的 `VOICE_KWS_ASSET` 记录 version / bytes / sha256 / URL；版本变化时同步改 `voice-kws/voice-kws.json` → 重新压 zip → 更新常量。`SCREEN_ACT_VOICE_KWS_URL` 可覆盖下载地址，`SCREEN_ACT_VOICE_KWS_DIR` 可离线指定目录。
 - **发布包**：`files` 现在只带 3 个脚本（build-client / check-syntax / warm-ocr）；其它 build-* 素材脚本依赖 sharp，只留仓库。`scripts/subset-font.py` 也不进包。
-- **节奏**：1–2 周一版，小修先累积；一次性的小修不要立刻发；每次发版按 CONTRIBUTING 的七步走，并在真机用干净目录验证一次语音下载。
+- **节奏**：1–2 周一版，小修先累积；一次性的小修不要立刻发；每次发版按 CONTRIBUTING 的发布前检查走。**发过的版本号不再承载本地新改动**——要么 bump 下一版，要么别把本地改动当已发布版；并在真机用干净目录验证一次语音下载。
 
 ## 它是怎么做到的（技术一览）
 
