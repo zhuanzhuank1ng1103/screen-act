@@ -1947,7 +1947,8 @@ function deliverBackgroundReceiptNow(rec, ownerIdleAt = null) {
   }
   rec.receiptDelivered = true
   try {
-    const dir = join(dirname(fileURLToPath(import.meta.url)), 'bench', 'e2e', 'results')
+    // 测试可设 SCREEN_ACT_T05_RECEIPTS_DIR 指到临时目录，别污染真实的证据文件 t05-receipts.jsonl。
+    const dir = process.env.SCREEN_ACT_T05_RECEIPTS_DIR || join(dirname(fileURLToPath(import.meta.url)), 'bench', 'e2e', 'results')
     mkdirSync(dir, { recursive: true })
     appendFileSync(join(dir, 't05-receipts.jsonl'), JSON.stringify({ kind: 't05-receipt', ...rec.receipt }) + '\n', 'utf8')
   } catch { }

@@ -1,7 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { mkdtempSync } from 'node:fs'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
 
 // T05 可信完成回执：等 owner 空闲→只读一次回执；不 sc.prompt、不新开模型回合；取消不伪装完成。
+// 测试的回执写到临时目录，别污染真实证据文件 bench/e2e/results/t05-receipts.jsonl。
+process.env.SCREEN_ACT_T05_RECEIPTS_DIR = mkdtempSync(join(tmpdir(), 'screen-act-t05-receipts-'))
 const { apply, __overlayTest } = await import('../index.js')
 
 function makeCtx() {
