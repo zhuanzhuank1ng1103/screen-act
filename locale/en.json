@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "screen-act",
-    "description": "screen-act gives DeepSeek Harness a sense of the desktop: local OCR turns on-screen text into precise coordinates without uploading screenshots or spending API tokens. A colour-coded status glow, non-clicking paw hints, six expressive companions, and a floating conversation panel make what the AI is doing visible; questions and approvals stay in sync between DSH and the panel, queued messages can be collapsed, and review cards can be tucked away. Real clicks and typing stay with DSH official CUA.",
+    "description": "screen-act gives DeepSeek Harness desktop perception: zero-token local OCR reads on-screen text into precise coordinates (find buttons, read dialogs, confirm whether a click worked), while DSH official CUA does the clicking and typing. Together you can just ask: “Open Calculator and work out 123 × 456” or “Type this into the search box on this page, hit Search, and read me the first result.” Also includes a colour-coded status glow, non-clicking paw hints, six expressive companions, and a floating conversation panel with synced questions and approvals, collapsible queued messages, and dismissible review cards.",
     "detail": "docs/DETAIL.md"
   }
 }
