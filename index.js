@@ -260,6 +260,7 @@ let lastOverlayConfigKey = ''
 let lastResetToken = ''
 let ownerSession = ''            // 唯一的接入会话（owner）；持久化在 Config.ownerSessionId
 let ownerAgent = null            // 最近一次以 owner 身份调用工具时的 Agent（只用于自检时看该 agent 的工具范围）
+let lastCuaCheck = null          // { sessionId, hasCua, at } — 最近一次会话内自检确认的 cua_run_code 可用性（供设置页 HTTP 自检）
 let ownerClaimInFlight = null
 let ownerWatchTimer = null
 let ownerValidity = true
@@ -2177,10 +2178,22 @@ async function runSelfCheck(exec) {
 
   const checkAgent = exec?.agent || (ownerAgent && ownerAgent.id === ownerSession ? ownerAgent : null)
   if (!checkAgent) {
-    add('cua', '官方电脑操控 (CUA)', 'warn',
-      '还不能判断 cua_run_code 的工具范围（接入会话最近没调用过 screen-act 工具）。在对话里调用一次 screen_act_check 或在接入会话里用一次 screen_look 后再检查。')
+    // 设置页的自检是 HTTP 调用（没有 exec.agent）。用最近一次会话内自检（screen_act_check / screen_act_setup）确认过的结果，
+    // 免得「会话里说 CUA 可用、设置页还亮黄」。
+    const ev = lastCuaCheck || readCuaEvidence()
+    const known = ev && ownerSession && ev.sessionId === ownerSession ? ev : null
+    if (known) {
+      add('cua', '官方电脑操控 (CUA)', known.hasCua ? 'ok' : 'warn',
+        (known.hasCua ? 'cua_run_code 工具可用' : '没有找到 cua_run_code：screen_look 的本地 OCR 仍可用，但拿截图/点击需要官方 CUA。请在 DSH 里启用自动电脑操作。')
+        + '（最近一次会话内自检确认：' + new Date(Number(known.at)).toLocaleString('zh-CN', { hour12: false }) + '）')
+    } else {
+      add('cua', '官方电脑操控 (CUA)', 'warn',
+        '还不能判断 cua_run_code 的工具范围（接入会话最近没调用过 screen-act 工具）。在对话里调用一次 screen_act_check 或在接入会话里用一次 screen_look 后再检查。')
+    }
   } else {
     const cua = hasTool('cua_run_code', checkAgent)
+    lastCuaCheck = { sessionId: ownerSession || '', hasCua: cua, at: Date.now() }
+    writeCuaEvidence(lastCuaCheck)
     add('cua', '官方电脑操控 (CUA)', cua ? 'ok' : 'warn',
       cua ? 'cua_run_code 工具可用' : '没有找到 cua_run_code：screen_look 的本地 OCR 仍可用，但拿截图/点击需要官方 CUA。请在 DSH 里启用自动电脑操作。')
   }
@@ -2291,6 +2304,7 @@ async function runSetup(exec) {
   // 1) 接入当前会话
   const callerId = exec?.agent?.id ? String(exec.agent.id) : ''
   try { if (callerId && !ownerSession) await claimOwnerIfNeeded(callerId) } catch { }
+  if (callerId && ownerSession === callerId) ownerAgent = exec.agent
   add('接入当前会话', !!ownerSession,
     ownerSession ? `小助手跟随会话 ${shortSessionId(ownerSession)}` : '尚未接入：新会话里第一次用 screen_look / screen_hud 会自动接入，也可以在设置里选')
 
@@ -2345,6 +2359,32 @@ async function runSetup(exec) {
   }
 }
 
+/**
+ * 设置页的「一键检查并修复」：先做只读自检；如果有能自动补齐的项（圆团 overlay、OCR 模型），
+ * 就直接跑一遍 runSetup 的部署动作，再返回新的自检结果。不能自动修的保持提示，不猜。
+ */
+async function runCheckHeal(exec) {
+  const before = await runSelfCheck(exec)
+  const healable = new Set(['overlay', 'ocr'])
+  const needs = (before.checks || []).filter((c) => c.status !== 'ok' && healable.has(c.id))
+  let after = before
+  let setupResult = null
+  if (needs.length) {
+    try { setupResult = await runSetup(exec) } catch (error) { noteError('runCheckHeal', error) }
+    if (setupResult && Array.isArray(setupResult.checks)) after = setupResult
+    else after = await runSelfCheck(exec)
+  }
+  const healed = setupResult && Array.isArray(setupResult.steps) ? setupResult.steps.filter((s) => s.ok).map((s) => s.label) : []
+  return {
+    ...after,
+    healed,
+    beforeSummary: before.summary || '',
+    beforeChecks: before.checks || [],
+    steps: setupResult?.steps || [],
+    text: setupResult?.text || after.text || '',
+  }
+}
+
 function diagDownloadsDir() {
   try {
     const out = execFileSync('powershell.exe', ['-NoProfile', '-Command', "(New-Object -ComObject Shell.Application).NameSpace('shell:Downloads').Self.Path"], { windowsHide: true, stdio: 'pipe', timeout: 5000 }).toString('utf8').trim()
@@ -2369,25 +2409,55 @@ async function exportDiagnostics(opts = {}) {
   const logPath = join(process.env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local'), 'screen-act', 'overlay', 'overlay.log')
   let logText = ''
   try { if (existsSync(logPath)) logText = readFileSync(logPath, 'utf8').slice(-40000) } catch { }
+  let sessionList = null
+  try {
+    const list = await getVisibleSessions()
+    sessionList = { ok: list.ok === true, count: (list.items || []).length, ownerFound: ownerSession ? (list.items || []).some((s) => s.sessionId === ownerSession) : null, error: list.error || '' }
+  } catch (error) { sessionList = { ok: false, error: String(error?.message || error).slice(0, 200) } }
+  let host = null
+  try {
+    const sc0 = screenHostCtx?.get?.('sessionController')
+    const ce0 = screenHostCtx?.get?.('configEditor')
+    host = { sessionController: !!(sc0 && typeof sc0.state === 'function'), configEditor: !!ce0, toolsRegistry: !!screenHostCtx?.tools, ownerAgentCaptured: !!ownerAgent }
+  } catch { }
+  const cuaEvidence = lastCuaCheck || readCuaEvidence()
+  const runtime = (() => { try { const m = process.memoryUsage(); return { uptimeSec: Math.round(process.uptime()), rssMb: Math.round(m.rss / 1048576), heapUsedMb: Math.round(m.heapUsed / 1048576) } } catch { return null } })()
+  const paths = { overlayLog: logPath, evidence: cuaEvidencePath() }
   const info = {
+    schema: 2,
     generatedAt: new Date().toISOString(),
     pluginVersion: PLUGIN_VERSION,
     os: { platform: process.platform, arch: process.arch, release: release(), node: process.version },
     displays,
     overlay: { ...overlay, deps },
     voiceKws,
+    host,
+    owner: { sessionId: ownerSession || '', title: ownerTitle || '', validity: ownerValidity, agentCaptured: !!ownerAgent },
+    sessions: sessionList,
+    config: (() => { try { return readUiConfig() } catch { return null } })(),
+    cua: { evidence: cuaEvidence, pendingNotices: cuaAuthNotices ? cuaAuthNotices.size : 0 },
+    hotkeys: hotkeyReports,
+    runtime,
+    paths,
+    env: { DSH_HOME: process.env.DSH_HOME || '', DSH_PROFILE: process.env.DSH_PROFILE || '', DSH_SESSION_ID: process.env.DSH_SESSION_ID || '', DSH_WEB_URL: process.env.DSH_WEB_URL || '', DSH_INSTALL_DIR: process.env.DSH_INSTALL_DIR || '' },
     selfCheck: { summary: selfCheck?.summary || '', checks: selfCheck?.checks || [], text: selfCheck?.text || '', visionHelp: selfCheck?.visionHelp || null },
     recentErrors: recentErrors.slice(-25),
     t03: takeoverTrace.status(),
   }
   const lines = [
     'screen-act 诊断包',
+    '格式: v2 · 文件: README.txt / diagnostics.json / overlay.log（有日志时）',
     '生成时间: ' + info.generatedAt,
     '插件版本: ' + PLUGIN_VERSION,
     '系统: ' + process.platform + ' ' + process.arch + ' / ' + release() + ' / Node ' + process.version,
     '显示器: ' + displays,
     'overlay: ' + (overlay.running ? '运行中 pid ' + overlay.pid : '未运行') + (overlay.lastError ? ' / 上次失败: ' + overlay.lastError : ''),
     '运行时依赖: ' + (deps ? deps.items.map((x) => x.name + ' ' + x.detail).join(' ; ') : '读取失败'),
+    '接入会话: ' + (ownerSession ? shortSessionId(ownerSession) + (ownerTitle ? ' 「' + ownerTitle + '」' : '') : '尚未接入') + ' · ownerAgent=' + (ownerAgent ? 'known' : 'null'),
+    '会话列表: ' + (sessionList ? ('count=' + sessionList.count + ' ownerFound=' + sessionList.ownerFound + (sessionList.error ? ' error=' + sessionList.error : '')) : '读取失败'),
+    'CUA 证据: ' + (cuaEvidence ? ((cuaEvidence.hasCua ? 'cua_run_code 可用' : 'cua_run_code 不可用') + ' · ' + new Date(Number(cuaEvidence.at) || 0).toISOString() + ' · session=' + shortSessionId(cuaEvidence.sessionId || '')) : '无'),
+    'Host: ' + (host ? ('sessionController=' + host.sessionController + ' configEditor=' + host.configEditor + ' toolsRegistry=' + host.toolsRegistry) : '读取失败'),
+    'config: ' + (() => { try { return JSON.stringify(readUiConfig()) } catch { return '读取失败' } })(),
     '语音组件: ' + (voiceKws.installed ? ('已安装 v' + (voiceKws.version || '?') + ' · ' + voiceKws.dir + (voiceKws.bundled ? '（内置）' : '')) : (voiceKws.downloading ? ('下载中 ' + voiceKws.percent + '%') : ('未安装' + (voiceKws.lastError ? ' / 上次失败: ' + voiceKws.lastError : '')))),
     '',
     '自检: ' + (selfCheck?.summary || ''),
@@ -2422,6 +2492,21 @@ async function exportDiagnostics(opts = {}) {
 
 // ---- 安装后自动自检（每个版本一次）----
 function autoCheckMarkerPath() { return join(process.env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local'), 'screen-act', 'auto-check.json') }
+function cuaEvidencePath() { return join(process.env.SCREEN_ACT_EVIDENCE_DIR || join(process.env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local'), 'screen-act'), 'cua-evidence.json') }
+function readCuaEvidence() {
+  try {
+    const j = JSON.parse(readFileSync(cuaEvidencePath(), 'utf8'))
+    if (j && typeof j === 'object' && typeof j.hasCua === 'boolean' && Number.isFinite(Number(j.at))) return j
+  } catch { }
+  return null
+}
+function writeCuaEvidence(ev) {
+  try {
+    const p = cuaEvidencePath()
+    mkdirSync(dirname(p), { recursive: true })
+    writeFileSync(p, JSON.stringify(ev), 'utf8')
+  } catch { }
+}
 function scheduleAutoSelfCheck() {
   const marker = autoCheckMarkerPath()
   try { const m = JSON.parse(readFileSync(marker, 'utf8')); if (m && m.version === PLUGIN_VERSION) return } catch { }
@@ -3737,6 +3822,11 @@ export function apply(ctx, config) {
     syncOwnerFromConfig()
     sendJson(res, 200, await runSelfCheck(null))
   })
+  mountScreenActRoute(ctx, '/screen-act/check-heal', async (req, res) => {
+    syncOwnerFromConfig()
+    try { sendJson(res, 200, await runCheckHeal(null)) }
+    catch (error) { noteError('checkHealRoute', error); sendJson(res, 500, { ok: false, error: String(error?.message || error) }) }
+  })
   mountScreenActRoute(ctx, '/screen-act/setup', async (req, res) => {
     syncOwnerFromConfig()
     sendJson(res, 200, await runSetup(null))
@@ -3770,7 +3860,7 @@ export function apply(ctx, config) {
 }
 
 // 只给测试用：直接驱动 overlay 事件处理（真机由 Ctrl+Alt+Space 输入条发 SUBMIT）。
-export const __overlayTest = { handleOverlayEvent, submitOverlayText, stopFromOverlay, pollAutoStatus, onQuestionRequest, cuaAuthNotices, queueView: _queueView, zipStore, exportDiagnostics, ensureVoiceKws, voiceKwsLocalDir, loadVoiceKwsModules, voiceKwsState, voiceKwsArchiveProblem, VOICE_KWS_ASSET, interruptGate, takeoverTrace, backgroundTasks, recordBackgroundEvidence, shortHintLabel, getCuaSystemInputActive: () => cuaSystemInputActive }
+export const __overlayTest = { handleOverlayEvent, submitOverlayText, stopFromOverlay, pollAutoStatus, onQuestionRequest, cuaAuthNotices, queueView: _queueView, zipStore, exportDiagnostics, ensureVoiceKws, voiceKwsLocalDir, loadVoiceKwsModules, voiceKwsState, voiceKwsArchiveProblem, VOICE_KWS_ASSET, interruptGate, takeoverTrace, backgroundTasks, recordBackgroundEvidence, shortHintLabel, getCuaSystemInputActive: () => cuaSystemInputActive, runSelfCheck, runCheckHeal, forgetCuaCheckState: () => { ownerAgent = null; lastCuaCheck = null } }
 
 // P15：猫爪旁的小字只显示一句话。模型有时传整段说明，旧代码直接 slice(0,20) 会切在半句中间；
 // 这里优先取整句/完整分句，截断必带省略号，保证气泡里看到的是能读懂的一句。
@@ -3951,6 +4041,8 @@ const CHECK_TOOL = {
   timeoutMs: 60_000,
   isConcurrencySafe: () => true,
   async execute(_args, exec) {
+    const callerId = exec?.agent?.id ? String(exec.agent.id) : ''
+    if (callerId && ownerSession === callerId) ownerAgent = exec.agent
     return runSelfCheck(exec)
   },
 }
@@ -3964,6 +4056,8 @@ const SETUP_TOOL = {
   timeoutMs: 300_000,
   isConcurrencySafe: () => true,
   async execute(_args, exec) {
+    const callerId = exec?.agent?.id ? String(exec.agent.id) : ''
+    if (callerId && ownerSession === callerId) ownerAgent = exec.agent
     return runSetup(exec)
   },
 }

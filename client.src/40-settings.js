@@ -130,7 +130,7 @@ const avg = (r + g + b) / 3, warm = r - b, w = Math.max(0, Math.min(1, (avg - 12
       const runCheck = React.useCallback(async () => {
         setCheck({ loading: true, report: null, error: '' })
         try {
-          const data = await fetchJson('/screen-act/selfcheck')
+          const data = await fetchJson('/screen-act/check-heal')
           setCheck({ loading: false, report: data, error: '' })
         } catch (err) {
           setCheck({ loading: false, report: null, error: String((err && err.message) || err) })
@@ -357,15 +357,15 @@ const avg = (r + g + b) / 3, warm = r - b, w = Math.max(0, Math.min(1, (avg - 12
       )
 
       const checkCard = h('section', { className: 'sa-card', id: 'sa-check' },
-        sectionHead('02', '环境部署', '第一次用，点左边「一键部署」；平时排查，点右边「重新检查」。'),
+        sectionHead('02', '环境部署', '第一次用，点「一键部署」；平时排查点「一键检查并修复」——先检查，能自动补齐的会直接部署。'),
         h('div', { className: 'sa-check-actions' },
           h('button', { type: 'button', className: 'sa-check-btn', disabled: setupUi.loading, onClick: runSetupUi, title: '自动接入当前会话、拉起圆团、预热本地 OCR（首次约下载 30MB 模型）' },
             h('span', { className: 'sa-check-btn-title' }, setupUi.loading ? '正在部署…' : '一键部署'),
             h('span', { className: 'sa-check-btn-sub' }, '第一次用点这个 · 自动接入会话、拉起圆团、预热 OCR'),
           ),
-          h('button', { type: 'button', className: 'sa-check-btn', disabled: check.loading, onClick: runCheck, title: '只读检查 OCR、CUA、圆团、语音与看图能力' },
-            h('span', { className: 'sa-check-btn-title' }, check.loading ? '正在检查…' : '重新检查'),
-            h('span', { className: 'sa-check-btn-sub' }, '平时排查 · 只读体检，不改设置'),
+          h('button', { type: 'button', className: 'sa-check-btn', disabled: check.loading, onClick: runCheck, title: '先只读检查 OCR、CUA、圆团、语音与看图能力；能自动补齐的（圆团 / OCR 模型）会直接部署再检查' },
+            h('span', { className: 'sa-check-btn-title' }, check.loading ? '正在检查并修复…' : '一键检查并修复'),
+            h('span', { className: 'sa-check-btn-sub' }, '平时排查 · 先检查，能自动部署的直接补齐（圆团 / OCR 模型）'),
           ),
         ),
         setupUi.loading ? h('p', { className: 'sa-desc', role: 'status' }, setupProgress || '正在部署…') : null,
@@ -374,6 +374,7 @@ const avg = (r + g + b) / 3, warm = r - b, w = Math.max(0, Math.min(1, (avg - 12
         check.error ? h('p', { className: 'sa-error', role: 'alert' }, '自检失败：' + check.error) : null,
         check.report ? h('div', { className: 'sa-check-list', 'aria-live': 'polite' },
           h('p', { className: 'sa-note' }, check.report.summary || ''),
+          Array.isArray(check.report.healed) && check.report.healed.length ? h('p', { className: 'sa-note' }, '已自动补齐：' + check.report.healed.join('、')) : null,
           ...(Array.isArray(check.report.checks) ? check.report.checks : []).map((c) => h('div', { className: 'sa-check-row', key: c.id },
             h('span', { className: 'sa-dot ' + c.status, 'aria-hidden': 'true' }),
             h('div', null,

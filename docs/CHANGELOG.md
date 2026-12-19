@@ -2,6 +2,16 @@
 
 > **对账提醒（2026-12-19）**：本文件是追加式开发记录，不是现状验收单。早期条目之间、早期条目与当前源码之间可能有冲突——例如 T01 任务数、T02 阈值、B4/B6 的“未做/已做”、B3 的颜色文案、复用的 B 编号、旧的大小上限和旧光效说法，都只能当历史线索。现状只以前源码、`npm test` 当前输出和实机证据为准；未在最新条目里写清“怎么验的”，就不能按已验收引用。
 
+## 0.63.5 — 2026-12-20（本地候选）
+
+- 设置页「重新检查」升级为「一键检查并修复」：新路由 `/screen-act/check-heal` 先自检；若有能自动补齐的项（圆团 overlay 未运行 / OCR 模型未下载）就自动跑部署流程（runSetup：拉起圆团、预热/下载 OCR）再重新自检，返回 healed 列表；设置页显示「已自动补齐：…」。不能自动修的照旧给提示；仍保留「一键部署」按钮。
+
+- 修复「会话里 screen_act_check 说 CUA 可用，设置页还亮黄」：根因 ① `screen_act_check` / `screen_act_setup` 的 execute 没记 `ownerAgent`（只有 screen_look / screen_hud 记）→ 设置页 HTTP selfcheck（exec=null）的 checkAgent 为空 → 永远走「还不能判断」（warn）；② 无 agent 时也没有用之前的结果。现在 check/setup 也记录 ownerAgent；`runSelfCheck` 有 agent 时把 cua_run_code 可用性写进 `cua-evidence.json`（LocalAppData），无 agent（含重载后）读证据 → ok 并注明「最近一次会话内自检确认：时间」。
+
+- 诊断包升级（`schema: 2`）：新增 host（sessionController/configEditor/toolsRegistry/ownerAgentCaptured）、owner、sessions（count / ownerFound）、完整 UI config、cua.evidence + pendingNotices、hotkeys、runtime（uptime/rss/heap）、paths、env（DSH_HOME/PROFILE/SESSION_ID/WEB_URL/INSTALL_DIR）；README.txt 增加「接入会话 / 会话列表 / CUA 证据 / Host / config」行与格式说明。仍不含截图 / OCR 文本，密钥样式串脱敏。
+
+- 测试：新增 `tests/test_check_heal.mjs`（screen_act_check 确认 CUA → exec=null 自检 cua=ok；`forgetCuaCheckState` 模拟重载后读落盘证据仍 ok），并入 npm test、合计 79 条。
+
 ## 0.63.4 — 2026-12-20
 
 T05 独立验证入口：`screen_act_background start` 可带 `verifyPath` / `verifyContains`。
