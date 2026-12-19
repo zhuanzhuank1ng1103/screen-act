@@ -302,7 +302,7 @@ const TOOL = {
   guidance: {
     section: 'screen-act: look-first',
     order: 'TOOL_COMPUTER_USE',
-    text: '【读字先 screen_look】屏幕上要找文字/按钮/确认结果时：先在 cua_run_code 里 const shot = await win.getScreenshot()，然后立刻 screen_look({ shot: shot.path, key: win.windowId, targets: [...] })（本地 OCR · 0 token · 精确坐标）；拿到坐标再用官方 CUA 点击/输入。不要只 inspect 整屏图就动手；一次 click+typeText 没生效时，文本框改试 win.setValue(ref, 文字)。',
+    text: '【读字先 screen_look】屏幕上要找文字/按钮/确认结果时：先在 cua_run_code 里 const shot = await win.getScreenshot()，然后等 cua_run_code 返回后，在下一回合直接调用 screen_look 工具（screen_look({ shot: shot.path, key: win.windowId, targets: [...] })）。注意：screen_look 不能在 cua_run_code 的代码沙箱里调用（ReferenceError: screen_look is not defined）——它是独立的工具调用。拿到坐标再用官方 CUA 点击/输入。不要只 inspect 整屏图就动手；一次 click+typeText 没生效时，文本框改试 win.setValue(ref, 文字)。',
   },
   parameters: {
     type: 'object',
