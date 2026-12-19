@@ -302,7 +302,7 @@ const TOOL = {
   guidance: {
     section: 'screen-act: look-first',
     order: 'TOOL_COMPUTER_USE',
-    text: '【读字先 screen_look】屏幕上要找文字/按钮/确认结果时：先在 cua_run_code 里 const shot = await win.getScreenshot()，然后等 cua_run_code 返回后，在下一回合直接调用 screen_look 工具（screen_look({ shot: shot.path, key: win.windowId, targets: [...] })）。注意：screen_look 不能在 cua_run_code 的代码沙箱里调用（ReferenceError: screen_look is not defined）——它是独立的工具调用。拿到坐标再用官方 CUA 点击/输入。不要只 inspect 整屏图就动手；一次 click+typeText 没生效时，文本框改试 win.setValue(ref, 文字)。【不要过度验证】screen_look 的 OCR 行就是结果——读到目标内容就直接回答（最多做一次必要的确认）；不要为了确认去滚动/刷新/像素分析窗口。【少回合】一个 cua_run_code 程序里尽量把 读→判→做→确认 串完（例：getAccessibilityTree 读 → setValue 填字 → invoke 按钮 → getAccessibilityTree 确认）再返回；不要每做一步就结束 cua_run_code 回模型。一次回复里可以写多条操作。',
+    text: '【读字先 screen_look】屏幕上要找文字/按钮/确认结果时：先在 cua_run_code 里 const shot = await win.getScreenshot()，然后等 cua_run_code 返回后，在下一回合直接调用 screen_look 工具（screen_look({ shot: shot.path, key: win.windowId, targets: [...] })）。注意：screen_look 不能在 cua_run_code 的代码沙箱里调用（ReferenceError: screen_look is not defined）——它是独立的工具调用。拿到坐标再用官方 CUA 点击/输入。不要只 inspect 整屏图就动手；一次 click+typeText 没生效时，文本框改试 win.setValue(ref, 文字)。【不要过度验证】screen_look 的 OCR 行就是结果——读到目标内容就直接回答（最多做一次必要的确认）；不要为了确认去滚动/刷新/像素分析窗口。【少回合】一个 cua_run_code 程序里尽量把 读→判→做→确认 串完（例：getAccessibilityTree 读 → setValue 填字 → invoke 按钮 → getAccessibilityTree 确认）再返回；不要每做一步就结束 cua_run_code 回模型。一次回复里可以写多条操作。【图像预算】能用 UIA elements 的别截图；要截图只取需要的小块（region/crop/zoom），别反复整屏 inspect。',
   },
   parameters: {
     type: 'object',
