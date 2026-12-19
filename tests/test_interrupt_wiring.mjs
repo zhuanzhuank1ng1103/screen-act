@@ -204,3 +204,42 @@ test('T03 v3 边界: finished 拒绝也解除武装（cuaSystemInputActive 不�
     for (const c of h.cleanups) { try { c() } catch { } }
   }
 })
+
+test('T03 v3 边界: 后台 click 的 prepare 不会误配到 pending 的系统 click（按 windowId 配对）', async () => {
+  __overlayTest.takeoverTrace.resetAll()
+  const h = makeCtx()
+  apply(h.ctx, { ownerSessionId: 's-4', autoStart: false, voiceEnabled: false, takeoverGuard: true })
+  let releaseExec = null
+  let execPromise = null
+  try {
+    const submit = (payload) => h.handlers.get('cua/operation-submit')[0](payload)
+    const prepare = (payload) => h.handlers.get('cua/operation-prepare')[0](payload)
+    const held = new Promise((r) => { releaseExec = r })
+    const execObj = { name: 'cua_run_code', agent: { id: 's-4' } }
+    execPromise = h.handlers.get('tools/execute')[0](execObj, async () => { await held; return 'ok' })
+    let finA = null, finB = null
+    // A: 系统 click (pending)；B: 后台窗口 click (useSystemInput:false)，同 method。
+    submit({ sessionId: 's-4', method: 'click', useSystemInput: true, target: { windowId: 'wA' }, finished: new Promise((r) => { finA = r }) })
+    submit({ sessionId: 's-4', method: 'click', useSystemInput: false, target: { windowId: 'wB' }, finished: new Promise((r) => { finB = r }) })
+    await new Promise((r) => setTimeout(r, 3))
+    // B 的 prepare 先到 → 应按 windowId 配到 B（不武装）
+    prepare({ sessionId: 's-4', method: 'click', windowId: 'wB', input: { type: 'pointer' } })
+    await new Promise((r) => setTimeout(r, 3))
+    __overlayTest.handleOverlayEvent('REAL_INPUT 123456789 10000000', null)
+    __overlayTest.handleOverlayEvent('INPUT_IDLE 0', null)
+    await new Promise((r) => setTimeout(r, 15))
+    assert.equal(execObj.signal.aborted, false, '后台 click 的 prepare 不该武装系统点击')
+    // A 的 prepare 到 → 武装 → 用户输入 → abort 当次
+    prepare({ sessionId: 's-4', method: 'click', windowId: 'wA', input: { type: 'pointer' } })
+    await new Promise((r) => setTimeout(r, 3))
+    __overlayTest.handleOverlayEvent('REAL_INPUT 123456789 10000000', null)
+    __overlayTest.handleOverlayEvent('INPUT_IDLE 0', null)
+    await new Promise((r) => setTimeout(r, 15))
+    assert.equal(execObj.signal.aborted, true, '系统 click 的 prepare 后用户输入应 abort')
+    finA?.(); finB?.()
+  } finally {
+    try { releaseExec?.() } catch { }
+    if (execPromise) { try { await execPromise } catch { } }
+    for (const c of h.cleanups) { try { c() } catch { } }
+  }
+})

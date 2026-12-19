@@ -3456,17 +3456,16 @@ export function apply(ctx, config) {
         // typeText / paste / scroll 在 Windows 上始终发送系统输入（useSystemInput 字段本身只出现在
         // mouseMove / toggleMouse / click / drag / pressKey / sendKeyEvent 上）。
         const usesSystemInput = payload?.useSystemInput === true || method === 'typeText' || method === 'paste' || method === 'scroll'
-        if (usesSystemInput) {
-          const rec = { method, armed: false, finished: payload?.finished }
-          cuaInputSubmits.push(rec)
-          Promise.resolve(payload?.finished).then(() => {
-            if (rec.armed) { rec.armed = false; cuaSystemInputActive = Math.max(0, cuaSystemInputActive - 1) }
-            const i = cuaInputSubmits.indexOf(rec); if (i >= 0) cuaInputSubmits.splice(i, 1)
-          }, () => {
-            if (rec.armed) { rec.armed = false; cuaSystemInputActive = Math.max(0, cuaSystemInputActive - 1) }
-            const i = cuaInputSubmits.indexOf(rec); if (i >= 0) cuaInputSubmits.splice(i, 1)
-          })
-        }
+        // 所有 submit 都登记（用来按 method/windowId 配对 prepare）；只有 usesSystemInput 的才在 prepare 后武装。
+        const rec = { method, usesSystemInput, armed: false, prepared: false, windowId: String(payload?.target?.windowId || ''), finished: payload?.finished }
+        cuaInputSubmits.push(rec)
+        Promise.resolve(payload?.finished).then(() => {
+          if (rec.armed) { rec.armed = false; cuaSystemInputActive = Math.max(0, cuaSystemInputActive - 1) }
+          const i = cuaInputSubmits.indexOf(rec); if (i >= 0) cuaInputSubmits.splice(i, 1)
+        }, () => {
+          if (rec.armed) { rec.armed = false; cuaSystemInputActive = Math.max(0, cuaSystemInputActive - 1) }
+          const i = cuaInputSubmits.indexOf(rec); if (i >= 0) cuaInputSubmits.splice(i, 1)
+        })
       } catch { }
     }), 'screen-act: cua native glow overlap')
     // T03 v3：prepare 是 helper 已经过了 inputGap 等检查、即将真正发送 input 的时刻；
@@ -3476,8 +3475,12 @@ export function apply(ctx, config) {
         if (String(payload?.sessionId || '') !== ownerSession) return
         if (!payload?.input) return
         const method = String(payload?.method || '')
-        const rec = cuaInputSubmits.find((r) => !r.armed && r.method === method)
+        const wid = String(payload?.windowId || '')
+        const pending = cuaInputSubmits.filter((r) => !r.prepared && r.method === method)
+        const rec = (wid && pending.find((r) => r.windowId === wid)) || pending[0]
         if (!rec) return
+        rec.prepared = true
+        if (!rec.usesSystemInput) return
         rec.armed = true
         cuaSystemInputActive++
         cuaSystemInputActiveAt = Date.now()
