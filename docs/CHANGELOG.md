@@ -4,6 +4,8 @@
 
 ## 0.63.5 — 2026-12-20（本地候选）
 
+- S1/S2（2026-12-20）：guidance 加「少回合」批处理指示；screen_look 的 TOOL_DESCRIPTION 2,481→~560 字、screen_hud description 1,148→365 字。WPF 2 局：19.5s/7 calls/14,879 in 与 13.0s/6 calls/8,588 in（中位 16.2s/6.5 calls/11.7k in vs 基线 23.9s/9/20.2k；n=2、与 S1 混合，不能定论）。
+
 - G5 anti-oververify guidance（2026-12-20）：guidance 末尾加「screen_look 的 OCR 行就是结果——直接回答，不要滚动/刷新/像素分析过度验证」；canvas OCR-only 场景从 180s 超时 → **success 39.4s / 11 calls / screen_look 1 次 / 25,278+3,946 tokens**（commit 0cb118b）。
 - G7 guidance（2026-12-20）：screen_look 加 DSH ToolGuidance（order TOOL_COMPUTER_USE, section screen-act: look-first）+ description 前缀「读字先 screen_look」。措辞明确：cua_run_code 返回后**下一回合**调用 screen_look 工具，不能在 cua_run_code 代码沙箱里调（那里没有该全局，ReferenceError）。试验：guidance 进了 prompt，模型第一次在 cua_run_code 里调用 → ReferenceError；修正后仍 0 次（WPF UIA 已能读字）→ 见《Agent 速度提升规划书》G7。
 
