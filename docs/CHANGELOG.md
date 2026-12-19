@@ -4,6 +4,8 @@
 
 ## 0.63.5 — 2026-12-20（本地候选）
 
+- S4 UIA-first targets 自动路由：screen_look({targets, window}) 先 UIA elements（357ms 全命中）→ 全命中就返回（then:uia）；否则回退 OCR（实测 2113ms fallback）。
+
 - S1/S2（2026-12-20）：guidance 加「少回合」批处理指示；screen_look 的 TOOL_DESCRIPTION 2,481→~560 字、screen_hud description 1,148→365 字。WPF 2 局：19.5s/7 calls/14,879 in 与 13.0s/6 calls/8,588 in（中位 16.2s/6.5 calls/11.7k in vs 基线 23.9s/9/20.2k；n=2、与 S1 混合，不能定论）。
 
 - G5 anti-oververify guidance（2026-12-20）：guidance 末尾加「screen_look 的 OCR 行就是结果——直接回答，不要滚动/刷新/像素分析过度验证」；canvas OCR-only 场景从 180s 超时 → **success 39.4s / 11 calls / screen_look 1 次 / 25,278+3,946 tokens**（commit 0cb118b）。
