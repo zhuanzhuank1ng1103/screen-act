@@ -2,7 +2,10 @@
 
 > **对账提醒（2026-12-19）**：本文件是追加式开发记录，不是现状验收单。早期条目之间、早期条目与当前源码之间可能有冲突——例如 T01 任务数、T02 阈值、B4/B6 的“未做/已做”、B3 的颜色文案、复用的 B 编号、旧的大小上限和旧光效说法，都只能当历史线索。现状只以前源码、`npm test` 当前输出和实机证据为准；未在最新条目里写清“怎么验的”，就不能按已验收引用。
 
-## 0.63.5 — 2026-12-20（本地候选）
+## 0.63.5 — 2026-12-20
+
+- 观察顺序 guidance（最终版）：读屏先 `getAccessibilityTree`（UIA，快、0 token）；树里有文字/控件名就直接用；UIA 树没有/不够（canvas/图片/自绘/终端）才用 `screen_look`。WPF 同 nn1 短文本 n=5：5/5 success、wall 中位 15.9s、modelCalls 8、input 9.4k（基线 23.9s/9/20.2k；n 小，不作因果定论，原始 jsonl 在 bench/e2e/results）。
+- 设计批 A（two）：暗色主题配色卡选中态 + 抽屉对比度改用 DSH token；设置页 footer 版本号由 build-client 从 package.json 注入（单一真源）+ 测试。
 
 - S5 图像预算 guidance：能 UIA elements 的别截图；要截图只 region/crop 小块、别反复整屏 inspect。
 
