@@ -82,3 +82,23 @@ test('P11 static: 官方版 RenderGlowOfficial 仍保留 coexistNative 的内圈
   assert.equal(src.includes('(coexistNative ? 1 : 0)'), true, 'cache key must include DUAL state')
   assert.equal(src.includes('void RenderGlowLegacy(DateTime now, double vis)'), true, 'legacy kept but not called from TickGlow')
 })
+
+test('P13 static: 光效首亮前延迟预热官方定格帧缓存', () => {
+  const src = readFileSync(new URL('../lib/overlay/LookGlowForm.cs', import.meta.url), 'utf8')
+  const overlay = readFileSync(new URL('../lib/overlay/Overlay.cs', import.meta.url), 'utf8')
+  assert.equal(src.includes('public void PrewarmIfIdle()'), true)
+  assert.equal(src.includes('prewarmTimer = new System.Windows.Forms.Timer { Interval = 500 };'), true)
+  assert.equal(src.includes('void DoPrewarm()'), true)
+  assert.equal(src.includes('if (Visible || IsDisposed || Disposing) return;'), true)
+  assert.equal(overlay.includes('if (cfgLookGlow && lookGlow != null) lookGlow.PrewarmIfIdle();'), true)
+})
+
+test('P14 static: v1 拖动恢复，OnOverlayMouseMove 不再用 IsV2Companion 拦截', () => {
+  const src = readFileSync(new URL('../lib/overlay/Overlay.cs', import.meta.url), 'utf8')
+  const a = src.indexOf('void OnOverlayMouseMove')
+  const b = src.indexOf('void OnOverlayMouseUp', a)
+  assert.ok(a > 0 && b > a, 'mouse move/up handlers found')
+  const seg = src.slice(a, b)
+  assert.equal(seg.includes('if (!IsV2Companion())'), false, 'v1 drag would be gated off again')
+  assert.equal(seg.includes('if (dx * dx + dy * dy >= 25) dragging = true;'), true)
+})

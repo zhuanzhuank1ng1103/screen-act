@@ -81,10 +81,15 @@
       const canvas = document.createElement('canvas'); canvas.width = cw; canvas.height = ch
       const ctx = canvas.getContext('2d'); const image = ctx.createImageData(cw, ch); const d = image.data
       const radius = 18, scale = 1 / ds
+      const maxDepth = 56 * th + 2
       for (let py = 0; py < ch; py++) {
         const y = (py + 0.5) * ds
+        const dy = Math.min(y, h - y)
         for (let px = 0; px < cw; px++) {
-          const c = saGBorderPixel((px + 0.5) * ds, y, w, h, radius, scale, base, mid, accent, th)
+          const x = (px + 0.5) * ds
+          // P13：实测 alpha 只在离边 ≤48×th 的范围内非零（th1.5 时 ≤73px）；其余像素跳过。
+          if (Math.min(x, w - x, dy) > maxDepth) continue
+          const c = saGBorderPixel(x, y, w, h, radius, scale, base, mid, accent, th)
           let a = c[3]; if (a <= 0) continue
           const g = gain * (hintBoost || 1)
           a = Math.min(1, a * g)

@@ -1,4 +1,4 @@
-// screen-act v0.63.0 · local-first desktop presence, aesthetics and stability batch
+// screen-act v0.63.1 · local-first desktop presence, aesthetics and stability batch
 /**
  * screen-act · Host 插件
  *

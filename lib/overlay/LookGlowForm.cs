@@ -113,6 +113,12 @@ class LookGlowForm : Form
         gpix = new int[gw * gh];
         gtimer = new System.Windows.Forms.Timer { Interval = 30 };
         gtimer.Tick += (s, e) => TickGlow();
+        prewarmTimer = new System.Windows.Forms.Timer { Interval = 500 };
+        prewarmTimer.Tick += (s, e) =>
+        {
+            try { prewarmTimer.Stop(); } catch { }
+            try { DoPrewarm(); } catch { }
+        };
         // 32bpp top-down DIB：直接写预乘后的 BGRA 像素，再把这个 DIB 的 DC 交给 UpdateLayeredWindow。
         // 不走 Window/Graphics 的默认绘制，所以透明通道不会被 GDI+ 的绘制路径吃掉。
         IntPtr screenDc = GetDC(IntPtr.Zero);
@@ -237,6 +243,22 @@ class LookGlowForm : Form
 
     public void SetReduceMotion(bool v) { reduceMotion = v; }
 
+    // P13：配置变化后稍等片刻（不阻塞 CONFIG 的 UI 处理），
+    // 再按当前主题/厚度/强度算好官方定格帧并放进缓存，首亮时直接命中 p7Cache。
+    System.Windows.Forms.Timer prewarmTimer = null;
+    public void PrewarmIfIdle()
+    {
+        if (Visible || prewarmTimer == null) return;
+        try { prewarmTimer.Stop(); prewarmTimer.Start(); } catch { }
+    }
+    void DoPrewarm()
+    {
+        if (Visible || IsDisposed || Disposing) return;
+        curR = targetR; curG = targetG; curB = targetB;
+        packR = (int)Math.Round(curR); packG = (int)Math.Round(curG); packB = (int)Math.Round(curB);
+        try { RenderGlowOfficial(DateTime.UtcNow, 0.0); } catch { }
+    }
+
     // 原生 DSH CUA 钻蓝边框正在亮时，状态光效内缩为内圈，把屏幕最外沿留给原生外圈。
     public void SetCuaCoexistence(bool on)
     {
@@ -301,13 +323,14 @@ class LookGlowForm : Form
     {
         // Close()  Dispose() 前先停 30ms 定时器：否则旧 timer 可能在窗体释放后继续 Tick。
         try { gtimer.Stop(); } catch { }
+        try { prewarmTimer.Stop(); } catch { }
         try { Visible = false; } catch { }
         base.OnFormClosed(e);
     }
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { try { gtimer.Stop(); } catch { } }
+        if (disposing) { try { gtimer.Stop(); } catch { } try { prewarmTimer.Stop(); } catch { } }
         base.Dispose(disposing);
     }
 

@@ -4,9 +4,10 @@
  *
  * The local DSH plugin copy is the source of truth for day-to-day work. This script
  * compares every file that `npm pack` would publish with the same path under the
- * local plugin directory. Only three intentional local-vs-public differences are
+ * local plugin directory. Only these intentional local-vs-public differences are
  * normalised: package.json name/private/scripts, the @local module name in
- * cordis.patch.yml, and the repo-only LICENSE file.
+ * cordis.patch.yml and client.js (DSH loads the client by the package name),
+ * and the repo-only LICENSE file.
  *
  * Usage:
  *   node scripts/verify-release-match.mjs
@@ -187,6 +188,13 @@ try {
       tb = Buffer.from(tb.toString('utf8').replace(/\r\n/g, '\n'))
       intentionallyLocal++
     }
+    if (rel === 'client.js') {
+      // DSH client-modules 用 package 名核对 __ModuleLoader__.load 的 id：
+      // 本地 link 包是 @local/screen-act，npm 包是 dsh-screen-act（repo build-client 已改写）。
+      lb = Buffer.from(lb.toString('utf8').replace(/@local\/screen-act/g, 'dsh-screen-act').replace(/\r\n/g, '\n'))
+      tb = Buffer.from(tb.toString('utf8').replace(/\r\n/g, '\n'))
+      intentionallyLocal++
+    }
     compared++
     if (!lb.equals(tb)) diffs.push(rel)
   }
@@ -213,8 +221,8 @@ try {
   else {
     console.log(`verify-release-match: ${tarPkg.name}@${tarPkg.version} · ${tarFiles.size} npm files`)
     console.log(`local: ${localRoot}`)
-    console.log(`compared: ${compared} files (licence repo-only=${repoOnly}, cordis name normalised=${intentionallyLocal})`)
-    if (summary.ok) console.log('OK — npm 包内容与本地一致（只忽略本地包名/private/scripts、cordis 的 @local 名称、repo-only LICENSE）。')
+    console.log(`compared: ${compared} files (licence repo-only=${repoOnly}, module name normalised=${intentionallyLocal})`)
+    if (summary.ok) console.log('OK — npm 包内容与本地一致（只忽略本地包名/private/scripts、cordis 与 client.js 的 @local 模块名、repo-only LICENSE）。')
     else {
       console.error('FAIL — 发布包不是本机版本：')
       for (const p of problems) console.error('  - ' + p)

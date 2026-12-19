@@ -1,6 +1,6 @@
 {
   "name": "dsh-screen-act",
-  "version": "0.63.0",
+  "version": "0.63.1",
   "type": "module",
   "description": "screen-act — desktop perception and presence for DeepSeek Harness: zero-token local OCR, a colour-coded status glow, non-clicking paw hints, six expressive companions, and a floating conversation panel with synced questions and approvals, collapsible queued messages, and dismissible review cards. Real clicks and typing stay with DSH official CUA.",
   "engines": {

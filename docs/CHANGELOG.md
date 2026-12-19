@@ -2,6 +2,11 @@
 
 > **对账提醒（2026-12-19）**：本文件是追加式开发记录，不是现状验收单。早期条目之间、早期条目与当前源码之间可能有冲突——例如 T01 任务数、T02 阈值、B4/B6 的“未做/已做”、B3 的颜色文案、复用的 B 编号、旧的大小上限和旧光效说法，都只能当历史线索。现状只以前源码、`npm test` 当前输出和实机证据为准；未在最新条目里写清“怎么验的”，就不能按已验收引用。
 
+## 0.63.1 — 2026-12-20
+
+- **修复插件页 client 模块加载失败**：`client.js` 的 `__ModuleLoader__.load({ id })` 必须等于 npm 包名 `dsh-screen-act`；此前发布包沿用了本地 link 包名 `@local/screen-act`，在 DSH 0.3.0-rc.2 报 `loaded without registering "dsh-screen-act" via __ModuleLoader__.load`。`scripts/build-client.mjs` 现在按 package.json 的 name 改写注册 id（本地 `@local/screen-act` 不受影响）；`verify-release-match` 同步识别这个发布差异；新增测试守卫。
+- 含发布后本地打磨：状态光效首亮预热（首亮 CPU 尖峰 2.859→0.266 CPU秒/0.5s）；设置页 Canvas 预览跳过深内部像素（880×5000 每色 830→150ms）；v1（初代圆团 / 星宝 / 云朵）拖动恢复（松手保存、单击仍开合）。
+
 ## 0.63.0 — 2026-12-20 已发布（审美与互动大修）
 
 本次发布把审美、互动与稳定性收在一起：设置页新增 DSH 原生样式的开关与状态光效预览；状态光效用官方 BorderColor 算法同源渲染并支持四套主题、双光内圈与性能缓存；悬浮会话框可折叠排队消息、收起审批/授权/提问卡，并修掉了深色主题下的横线；六位小伙伴、气泡材质、状态短句、全屏/抢输入保护等继续可用。各节保留的是当轮开发记录，其中“未 commit/push/npm”指当轮状态。
@@ -1082,3 +1087,13 @@
 - p9e 终态 drawer 白线复核通过：drawer 真实可见（bbox 1868,56–2284,672），x2287=(48,50,58) 为 panel border，x2288=DSH bg (21,21,23)，无白线。图 p11-r3-drawer.png。
 - 官方 RenderGlowOfficial DUAL 内圈实拍补齐：screen_hud glow → cua_run_code 内 seed 1.8s 后截屏（cuaExecInFlight true），1707×1067，顶部 y0–27 背景 (27,27,28)、y28 起海盐蓝亮芯 (38,64,142)，top20=27.3 vs 普通58.2。p11-dual-inflight.png。
 - 63/63、check67/0、verify OK；测试后恢复 lookGlow:false / ocean。未commit/push/npm。
+
+### 0.63.0 后本地打磨 P13（未发布）
+
+- 状态光效首亮预热：LookGlowForm.PrewarmIfIdle→500ms Timer→DoPrewarm 用 vis=0 调 RenderGlowOfficial 同 key 定格帧缓存；Overlay CONFIG 后 cfgLookGlow 调用。首亮 CPU 尖峰 2.859→0.266 CPU秒/0.5s（两次采样），视觉正常（ocean soft top20 50.9）。
+- 设置 Canvas 预览性能：saGBuildGlowFrame 加 maxDepth=56*th+2 跳过深内部像素（实测最大非零深度≈48×th，alpha 不变）；880×5000 四色 3389→599ms，800×1200 959→247ms，420×800 972→400ms，非零像素数不变。
+- tests 65/65、check67/0、verify OK；未提交/未push/未npm；配置恢复 lookGlow:false ocean。
+
+### 0.63.0 后本地打磨 P14（未发布）
+
+- 恢复 v1（初代圆团/星宝/云朵）拖动：删掉 OnOverlayMouseMove 的 !IsV2Companion early-return，所有形象共用 ≥5px 拖动阈值→松手 glide/save；v1 单击仍开合，v2 悬停/倾斜/长按专属不变。文档 DETAIL/README.dev 同步。实测 blob 拖动 2366.01→2216.25 并保存，拖后不误开抽屉；单击可开；拖回后写回原位并重载。tests 66/66 verify OK，未提交/未push/未npm。

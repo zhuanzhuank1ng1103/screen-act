@@ -409,7 +409,7 @@ class Overlay : Form
         emotionUntil = DateTime.Now.AddMilliseconds(k == "surprised" ? 1400 : k == "happy" ? 1800 : 1600);
     }
 
-    // v1（圆团/星宝/云朵）只保留点击开合等基础行为；下列轻互动只属于 v2。
+    // v2（猫团/小幽灵/猪团）还有悬停上浮、朝向倾斜、长按安静等轻互动；拖动对所有形象生效。
     bool IsV2Companion()
     {
         return cfgCompanionShape == "cat" || cfgCompanionShape == "ghost" || cfgCompanionShape == "pig";
@@ -1514,6 +1514,7 @@ class Overlay : Form
                     ApplyHotkeysFromConfig();
                     ApplyPawStyle();
                     if (lookGlow != null) { lookGlow.SetTheme(cfgLookGlowTheme); lookGlow.SetAppearance(cfgLookGlowWidth, cfgLookGlowSpeed, cfgLookGlowStrength); lookGlow.SetReduceMotion(cfgReduceMotion); }
+                    if (cfgLookGlow && lookGlow != null) lookGlow.PrewarmIfIdle();
                     if (!cfgLookGlow && lookGlow != null) lookGlow.StopOcr();
                     if (cfgTopmostReassert) ReassertTopMost();
                     return;
@@ -2455,16 +2456,11 @@ class Overlay : Form
     {
         if (!pressedOnCompanion) return;
         Point sp = PointToScreen(e.Location);
-        if (!IsV2Companion())
-        {
-            // v1 不拖动/不倾斜/不触发长按；但鼠标已经明显移动时也不能把松手当单击。
-            double vdx = sp.X - pressX, vdy = sp.Y - pressY;
-            if (vdx * vdx + vdy * vdy >= 25) pressedOnCompanion = false;
-            return;
-        }
         if (!dragging)
         {
             double dx = sp.X - pressX, dy = sp.Y - pressY;
+            // 拖动对所有形象生效（初代圆团 / 星宝 / 云朵也支持）。
+            // 移动 ≥5px 就进入拖动，松手按拖动处理、不再触发单击开合。
             if (dx * dx + dy * dy >= 25) dragging = true;
         }
         if (dragging)
