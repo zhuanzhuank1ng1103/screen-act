@@ -1,4 +1,42 @@
 
+    function TintPreview(props) {
+      const [url, setUrl] = React.useState('')
+      React.useEffect(() => {
+        let alive = true
+        try {
+          const img = new Image()
+          img.onload = () => {
+            if (!alive) return
+            try {
+              const c = document.createElement('canvas'); c.width = img.naturalWidth; c.height = img.naturalHeight
+              const ctx = c.getContext('2d'); ctx.drawImage(img, 0, 0)
+              const im = ctx.getImageData(0, 0, c.width, c.height), d = im.data
+              const n = parseInt(String(props.hex || '#67CDB4').slice(1), 16), tr = (n >> 16) & 255, tg = (n >> 8) & 255, tb = n & 255
+              const hsv = (r, g, b) => { r /= 255; g /= 255; b /= 255; const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d0 = mx - mn; let h = 0; if (d0) { if (mx === r) h = ((g - b) / d0) % 6; else if (mx === g) h = (b - r) / d0 + 2; else h = (r - g) / d0 + 4; h *= 60; if (h < 0) h += 360 } return [h, mx === 0 ? 0 : d0 / mx, mx] }
+              const rgb = (h, s, v) => { h = ((h % 360) + 360) % 360; const c0 = v * s, x = c0 * (1 - Math.abs((h / 60) % 2 - 1)), m = v - c0; let r = 0, g = 0, b = 0; if (h < 60) { r = c0; g = x } else if (h < 120) { r = x; g = c0 } else if (h < 180) { g = c0; b = x } else if (h < 240) { g = x; b = c0 } else if (h < 300) { r = x; b = c0 } else { r = c0; b = x } return [Math.round((r + m) * 255), Math.round((g + m) * 255), Math.round((b + m) * 255)] }
+              const [th, ts, tv] = hsv(tr, tg, tb)
+              const v2r = Math.round(tr * .75 + 255 * .25), v2g = Math.round(tg * .75 + 255 * .25), v2b = Math.round(tb * .75 + 255 * .25)
+              const kindV2 = ['cat', 'ghost', 'pig'].includes(props.shapeId)
+              for (let i = 0; i < d.length; i += 4) {
+                const a0 = d[i + 3]; if (!a0) continue
+                const r = d[i], g = d[i + 1], b = d[i + 2]
+                if (kindV2) {
+const avg = (r + g + b) / 3, warm = r - b, w = Math.max(0, Math.min(1, (avg - 120) / 70)) * Math.max(0, Math.min(1, (34 - warm) / 12)) * Math.max(0, Math.min(1, warm / 8)); if (w > 0) { const lum = avg / 247.7; d[i] = Math.round(r + (Math.min(255, v2r * lum) - r) * w); d[i + 1] = Math.round(g + (Math.min(255, v2g * lum) - g) * w); d[i + 2] = Math.round(b + (Math.min(255, v2b * lum) - b) * w) } else if (tv < .8 && warm >= 18 && avg >= 65 && avg < 240) { const k = Math.max(.3, Math.min(.75, avg / 200)); d[i] = Math.round(v2r * k); d[i + 1] = Math.round(v2g * k); d[i + 2] = Math.round(v2b * k) }
+                } else if (g > r + 5 && g >= b + 5) {
+                  const [h0, s0, v0] = hsv(r, g, b); const [nr, ng, nb] = rgb(h0 - 142.2 + th, Math.min(1, s0 * (ts / .712)), Math.min(1, v0 * (tv / .639))); d[i] = nr; d[i + 1] = ng; d[i + 2] = nb
+                }
+              }
+              ctx.putImageData(im, 0, 0); if (alive) setUrl(c.toDataURL('image/png'))
+            } catch { if (alive) setUrl(props.src) }
+          }
+          img.onerror = () => { if (alive) setUrl(props.src) }
+          img.src = props.src
+        } catch { setUrl(props.src) }
+        return () => { alive = false }
+      }, [props.src, props.hex, props.shapeId])
+      return h('img', { className: props.className, src: url || props.src, alt: props.alt || '', draggable: false })
+    }
+
     function useSnapshot() {
       const [, setTick] = React.useState(0)
       React.useEffect(() => {
@@ -19,10 +57,15 @@
     }
 
     function Row(props) {
+      const desc = props.desc ? String(props.desc) : ''
       return h('label', { className: 'sa-row' + (props.disabled ? ' disabled' : '') },
         h('span', { className: 'sa-text' },
           h('span', { className: 'sa-label' }, props.label),
-          props.desc ? h('span', { className: 'sa-desc' }, props.desc) : null,
+          desc ? h('span', {
+            className: 'sa-desc' + (desc.length > 44 ? ' sa-desc-long' : ''),
+            title: desc,
+            tabIndex: desc.length > 44 ? 0 : undefined,
+          }, desc) : null,
         ),
         props.control,
       )
@@ -33,7 +76,7 @@
       const [error, setError] = React.useState('')
       const [sessions, setSessions] = React.useState({ loading: false, loaded: false, items: [], error: '' })
       const [check, setCheck] = React.useState({ loading: false, report: null, error: '' })
-      const [diag, setDiag] = React.useState({ loading: false, path: '', error: '' })
+      const [diag, setDiag] = React.useState({ loading: false, path: '', error: '', preview: null, totalBytes: 0, privacy: '' })
       const [setupUi, setSetupUi] = React.useState({ loading: false, text: '', error: '' })
       const [setupProgress, setSetupProgress] = React.useState('')
       const [hotkeyInfo, setHotkeyInfo] = React.useState({ reports: {} })
@@ -43,6 +86,8 @@
       const disabled = !writable
       const [scaleUi, setScaleUi] = React.useState(1)
       const [scaleText, setScaleText] = React.useState('100')
+      const [customDraft, setCustomDraft] = React.useState('')
+      const customColorTimerRef = React.useRef(0)
       const scaleRef = React.useRef(null)
       React.useEffect(() => {
         const v = Number(value.companionScale) || 1
@@ -93,12 +138,22 @@
       }, [])
 
       const runDiagnostics = React.useCallback(async () => {
-        setDiag({ loading: true, path: '', error: '' })
+        setDiag({ loading: true, path: '', error: '', preview: null, totalBytes: 0, privacy: '' })
+        try {
+          const data = await fetchJson('/screen-act/diagnostics?preview=1')
+          setDiag({ loading: false, path: '', error: data?.ok ? '' : String(data?.error || '预览失败'), preview: Array.isArray(data?.preview) ? data.preview : null, totalBytes: Number(data?.totalBytes) || 0, privacy: String(data?.privacy || '') })
+        } catch (err) {
+          setDiag({ loading: false, path: '', error: String((err && err.message) || err), preview: null, totalBytes: 0, privacy: '' })
+        }
+      }, [])
+
+      const confirmDiagnostics = React.useCallback(async () => {
+        setDiag((prev) => ({ ...prev, loading: true, error: '' }))
         try {
           const data = await fetchJson('/screen-act/diagnostics')
-          setDiag({ loading: false, path: String(data?.path || ''), error: data?.ok ? '' : String(data?.error || '导出失败') })
+          setDiag({ loading: false, path: String(data?.path || ''), error: data?.ok ? '' : String(data?.error || '导出失败'), preview: null, totalBytes: 0, privacy: '' })
         } catch (err) {
-          setDiag({ loading: false, path: '', error: String((err && err.message) || err) })
+          setDiag((prev) => ({ ...prev, loading: false, error: String((err && err.message) || err) }))
         }
       }, [])
 
@@ -186,7 +241,21 @@
       const sid = (id) => String(id || '').replace(/^session-/, '').slice(0, 12)
       const ownerLabel = ownerId ? (ownerItem ? (ownerItem.title || '(未命名会话)') : (sessions.loaded ? '会话已失效' : '读取中…')) : '尚未接入'
       const voiceSummary = value.voiceEnabled === false ? '已关闭' : value.voiceMode === 'realtime' ? '实时唤醒' : '按键说话'
-      const palette = COMPANION_PALETTES.find((p) => p.id === value.companionColor) || COMPANION_PALETTES[0]
+      const _customHex = /^#[0-9a-fA-F]{6}$/.test(customDraft) ? customDraft : (/^#[0-9a-fA-F]{6}$/.test(String(value.companionCustomColor || '')) ? String(value.companionCustomColor) : '#67CDB4')
+      const _hsl = (hex) => { const n = parseInt(hex.slice(1), 16); let r = (n >> 16 & 255) / 255, g = (n >> 8 & 255) / 255, b = (n & 255) / 255; const mx = Math.max(r, g, b), mn = Math.min(r, g, b); let h = 0, sat = 0; const l = (mx + mn) / 2; if (mx !== mn) { const d = mx - mn; sat = l > .5 ? d / (2 - mx - mn) : d / (mx + mn); if (mx === r) h = ((g - b) / d + (g < b ? 6 : 0)); else if (mx === g) h = (b - r) / d + 2; else h = (r - g) / d + 4; h *= 60 } return [h, sat, l] }
+      const _orig = _hsl('#2fa35a'), _origV2 = _hsl('#FFF9EF'), _cust = _hsl(_customHex)
+      const _customFilter = value.companionColor === 'custom' ? 'hue-rotate(' + Math.round(_cust[0] - _orig[0]) + 'deg) saturate(' + Math.round(_cust[1] / Math.max(.01, _orig[1]) * 100) + '%) brightness(' + Math.round(_cust[2] / Math.max(.01, _orig[2]) * 100) + '%)' : ''
+      const _customFilterV2 = value.companionColor === 'custom' ? 'hue-rotate(' + Math.round(_cust[0] - _origV2[0]) + 'deg) saturate(' + Math.round(_cust[1] / Math.max(.01, _origV2[1]) * 100) + '%) brightness(' + Math.round(_cust[2] / Math.max(.01, _origV2[2]) * 100) + '%)' : ''
+      const _filterForShape = (id) => _customFilter // v2 HSL filter wrong on near-white base; temp fallback
+      const queueCustomColor = (hex, immediate) => {
+        if (!/^#[0-9a-fA-F]{6}$/.test(String(hex || ''))) return
+        setCustomDraft(hex)
+        if (customColorTimerRef.current) clearTimeout(customColorTimerRef.current)
+        const commit = () => { customColorTimerRef.current = 0; if (value.companionColor !== 'custom') setField('companionColor', 'custom'); setField('companionCustomColor', hex) }
+        if (immediate) commit()
+        else customColorTimerRef.current = setTimeout(commit, 60)
+      }
+      const palette = value.companionColor === 'custom' ? { id: 'custom', name: '自选色', desc: '你刚刚调出来的颜色。', body: _customHex, glow: _customHex } : (COMPANION_PALETTES.find((p) => p.id === value.companionColor) || COMPANION_PALETTES[0])
       const sessionOptions = [
         h('option', { value: '', key: '__none' }, '未接入'),
         ...sessions.items.map((s) => h('option', { value: s.sessionId, key: s.sessionId },
@@ -195,8 +264,8 @@
       if (ownerMissing) sessionOptions.push(h('option', { value: ownerId, key: '__stale' }, '（已失效）' + sid(ownerId)))
 
       const toc = [
-        ['sa-voice', '语音'], ['sa-session', '接入会话'], ['sa-check', '环境自检'], ['sa-look', '小助手形象'],
-        ['sa-interface', '界面与显示'], ['sa-hotkeys', '全局热键'], ['sa-start', '启动与位置'], ['sa-front', '前端元素'],
+        ['sa-look', '小助手形象'], ['sa-check', '环境部署'], ['sa-front', '个性外观'], ['sa-session', '接入会话'],
+        ['sa-voice', '语音'], ['sa-interface', '界面与显示'], ['sa-start', '启动与设置'], ['sa-hotkeys', '全局热键'],
       ]
       const jump = (id) => {
         try {
@@ -218,7 +287,7 @@
       const vkText = voiceKwsStatusText(vk, voiceKws.error)
 
       const voiceCard = h('section', { className: 'sa-card', id: 'sa-voice' },
-        sectionHead('01', '语音（实验功能 · 默认关闭）', '语音还在打磨，默认关闭；要用再到下面打开。打开后首次会下载约 20MB 的语音组件（有进度）；识别用 DSH 自带的语音服务，不用时不占麦。'),
+        sectionHead('05', '语音', '语音还在打磨，默认关闭；要用再到下面打开。打开后首次会下载约 20MB 的语音组件（有进度）；识别用 DSH 自带的语音服务，不用时不占麦。'),
         h('div', { className: 'sa-inline', 'aria-live': 'polite' },
           h('span', { className: 'sa-desc', role: 'status' }, vkText),
           h('button', { type: 'button', className: 'sa-btn', disabled: !vk || vk.downloading, onClick: redownloadVoiceKws, title: '重新下载语音组件（会校验 SHA-256，失败自动重试一次）' },
@@ -265,7 +334,7 @@
       )
 
       const sessionCard = h('section', { className: 'sa-card', id: 'sa-session' },
-        sectionHead('02', '接入的会话', '小助手只跟随一个会话。圆团的气泡、悬浮会话框和状态都显示这个会话；其它会话仍可使用屏幕识别，但不会接管小助手。'),
+        sectionHead('04', '接入的会话', '小助手只跟随一个会话。圆团的气泡、悬浮会话框和状态都显示这个会话；其它会话仍可使用屏幕识别，但不会接管小助手。'),
         h('div', { className: 'sa-current' },
           h('span', { className: 'sa-pulse-dot', 'aria-hidden': 'true' }),
           h('span', { className: 'sa-current-label' }, '当前接入'),
@@ -288,7 +357,7 @@
       )
 
       const checkCard = h('section', { className: 'sa-card', id: 'sa-check' },
-        sectionHead('03', '环境自检', '第一次用，点左边「一键部署」；平时排查，点右边「重新检查」。'),
+        sectionHead('02', '环境部署', '第一次用，点左边「一键部署」；平时排查，点右边「重新检查」。'),
         h('div', { className: 'sa-check-actions' },
           h('button', { type: 'button', className: 'sa-check-btn', disabled: setupUi.loading, onClick: runSetupUi, title: '自动接入当前会话、拉起圆团、预热本地 OCR（首次约下载 30MB 模型）' },
             h('span', { className: 'sa-check-btn-title' }, setupUi.loading ? '正在部署…' : '一键部署'),
@@ -329,11 +398,16 @@
           ) : null,
         ) : null,
         h('div', { className: 'sa-inline sa-diag-row' },
-          h('button', { type: 'button', className: 'sa-btn', disabled: diag.loading, onClick: runDiagnostics, title: '把版本、系统、overlay 状态、依赖、自检结果与日志打成 zip（不含截图和 OCR 文字）' },
-            diag.loading ? '正在打包…' : '导出诊断包',
+          h('button', { type: 'button', className: 'sa-btn', disabled: diag.loading, onClick: diag.preview ? confirmDiagnostics : runDiagnostics, title: '先预览即将打包的文件与大小，再确认把版本、系统、overlay 状态、依赖、自检结果与日志打成 zip（不含截图和 OCR 文字）' },
+            diag.loading ? (diag.preview ? '正在打包…' : '正在预览…') : (diag.preview ? '确认打包' : '预览诊断包'),
           ),
           h('span', { className: 'sa-desc' }, '出问题时把这个 zip 发给作者 —— 不含截图和 OCR 文字'),
         ),
+        diag.preview ? h('div', { className: 'sa-desc' },
+          h('p', null, '即将打包（' + diag.totalBytes + ' 字节）：' + diag.preview.map((x) => x.name + ' ' + x.bytes + 'b').join(' · ')),
+          h('p', null, diag.privacy || ''),
+          h('button', { type: 'button', className: 'sa-btn', onClick: () => setDiag({ loading: false, path: '', error: '', preview: null, totalBytes: 0, privacy: '' }) }, '取消'),
+        ) : null,
         diag.error ? h('p', { className: 'sa-error', role: 'alert' }, '导出失败：' + diag.error) : null,
         diag.path ? h('div', { className: 'sa-inline sa-diag-path' },
           h('code', { className: 'sa-diag-code', title: diag.path }, diag.path),
@@ -342,11 +416,11 @@
       )
 
       const gpal = ({
-        classic: [['本地 OCR', '薄荷绿', '#34D399'], ['原生看图', '琥珀金', '#FFBC54'], ['提示', '紫罗兰', '#C28AFF'], ['接管警示', '警示红', '#FF4D5E']],
-        sakura: [['本地 OCR', '樱粉', '#FF8FB5'], ['原生看图', '奶油黄', '#FFD166'], ['提示', '薄荷青', '#7EE0C8'], ['接管警示', '警示红', '#FF4D5E']],
+        classic: [['本地 OCR', '薄荷绿', '#34D399'], ['原生看图', '樱花粉', '#FF8FB5'], ['提示', '紫罗兰', '#C28AFF'], ['接管警示', '警示红', '#FF4D5E']],
+        sakura: [['本地 OCR', '樱花粉', '#FF8FB5'], ['原生看图', '奶油黄', '#FFD166'], ['提示', '薄荷青', '#7EE0C8'], ['接管警示', '警示红', '#FF4D5E']],
         ocean: [['本地 OCR', '海盐蓝', '#62C4EE'], ['原生看图', '珊瑚橙', '#FF9F7A'], ['提示', '柠檬金', '#FFE196'], ['接管警示', '警示红', '#FF4D5E']],
-        aurora: [['本地 OCR', '青绿', '#2DE2C4'], ['原生看图', '紫罗兰', '#B294FF'], ['提示', '樱粉', '#FF98C3'], ['接管警示', '警示红', '#FF4D5E']],
-      }[value.lookGlowTheme] || [['本地 OCR', '薄荷绿', '#34D399'], ['原生看图', '琥珀金', '#FFBC54'], ['提示', '紫罗兰', '#C28AFF'], ['接管警示', '警示红', '#FF4D5E']])
+        aurora: [['本地 OCR', '翡翠青', '#2DE2C4'], ['原生看图', '紫罗兰', '#B294FF'], ['提示', '樱花粉', '#FF98C3'], ['接管警示', '警示红', '#FF4D5E']],
+      }[value.lookGlowTheme] || [['本地 OCR', '薄荷绿', '#34D399'], ['原生看图', '樱花粉', '#FF8FB5'], ['提示', '紫罗兰', '#C28AFF'], ['接管警示', '警示红', '#FF4D5E']])
       const gwidth = ['slim', 'mid', 'thick', 'ultra'].includes(value.lookGlowWidth) ? value.lookGlowWidth : 'thick'
       const gspeed = ['slow', 'calm', 'brisk'].includes(value.lookGlowSpeed) ? value.lookGlowSpeed : 'calm'
       const gstrength = ['soft', 'standard', 'bright'].includes(value.lookGlowStrength) ? value.lookGlowStrength : 'standard'
@@ -359,15 +433,16 @@
       }
       const shape = COMPANION_SHAPES.find((s) => s.id === value.companionShape) || COMPANION_SHAPES[0]
       const shapePalettePreview = (COMPANION_PREVIEWS[shape.id] || COMPANION_PREVIEWS.blob || {})
-      const lookPreview = shapePalettePreview[palette.id] || COMPANION_PREVIEWS.blob.original
+      const _previewFilter = _filterForShape(shape.id)
+      const lookPreview = shapePalettePreview[palette.id === 'custom' ? 'original' : palette.id] || COMPANION_PREVIEWS.blob.original
       const lookCard = h('section', { className: 'sa-card', id: 'sa-look' },
-        sectionHead('04', '小助手的形象', '它最早是一颗带小泪滴的绿色圆团。现在有六位小伙伴、十套配色——最初的样子，一直留在第一格，随时可以回来。'),
+        sectionHead('01', '小助手的形象', '它最早是一颗带小泪滴的绿色圆团。现在有六位小伙伴、六套主打色——最初的样子，一直留在第一格，随时可以回来。'),
         h('div', {
           className: 'sa-look-stage' + (value.reduceMotion ? ' quiet' : ''),
           style: { '--sa-palette-body': palette.body, '--sa-palette-glow': palette.glow },
         },
           h('div', { className: 'sa-look-orb' },
-            h('img', { src: lookPreview, alt: '小助手的当前形象预览：' + shape.name + '，' + palette.name, draggable: false }),
+            (value.companionColor === 'custom') ? h(TintPreview, { src: lookPreview, shapeId: shape.id, hex: _customHex, alt: '小助手的当前形象预览：' + shape.name + '，' + palette.name }) : h('img', { src: lookPreview, alt: '小助手的当前形象预览：' + shape.name + '，' + palette.name, draggable: false, style: _previewFilter ? { filter: _previewFilter } : undefined }),
           ),
           h('div', { className: 'sa-look-meta' },
             h('span', { className: 'sa-look-name' }, shape.name + ' · ' + palette.name),
@@ -375,75 +450,87 @@
             h('span', { className: 'sa-look-tag' }, shape.id === 'blob' && palette.id === 'original' ? '初代圆团 · 一直保留' : shape.tag),
           ),
         ),
-        h('div', { className: 'sa-subhead' },
-          h('span', { className: 'sa-subhead-title' }, '形象款式'),
-          (shape.id !== 'blob' || palette.id !== 'original')
-            ? h('button', { type: 'button', className: 'sa-linkbtn', disabled, onClick: () => { setField('companionShape', 'blob'); setField('companionColor', 'original') } }, '回到初代圆团')
-            : null,
-        ),
-        ...['v1','v2'].flatMap((gen) => {
-          const genShapes = COMPANION_SHAPES.filter((s) => (['blob','star','cloud'].includes(s.id)) === (gen === 'v1'))
-          return [
-            h('div', { className: 'sa-subhead', key: 'gen-head-' + gen },
-              h('span', { className: 'sa-subhead-title' }, gen === 'v1' ? 'v1 形象 · 经典三款' : 'v2 形象 · 新三款'),
-            ),
-            h('div', { className: 'sa-shapes', role: 'group', key: 'gen-grid-' + gen, 'aria-label': (gen === 'v1' ? 'v1' : 'v2') + ' 小助手的形象款式' },
-              ...genShapes.map((s) => h('button', {
-                type: 'button', key: s.id,
-                className: 'sa-shape' + (s.id === shape.id ? ' active' : ''),
-                'aria-pressed': s.id === shape.id,
-                'aria-label': '形象款式：' + s.name,
-                disabled,
-                onClick: () => setField('companionShape', s.id),
-              },
-                h('img', {
-                  className: 'sa-shape-img',
-                  src: ((COMPANION_PREVIEWS[s.id] || COMPANION_PREVIEWS.blob || {})[palette.id]) || COMPANION_PREVIEWS.blob.original,
-                  alt: '', draggable: false,
-                }),
-                h('span', { className: 'sa-shape-text' },
-                  h('span', { className: 'sa-shape-name' }, s.name),
-                  h('span', { className: 'sa-shape-tag' }, s.tag),
-                ),
-              )),
-            ),
-          ]
-        }),
-        h('div', { className: 'sa-subhead' },
-          h('span', { className: 'sa-subhead-title' }, '配色主题'),
-          value.companionColor !== 'original'
-            ? h('button', { type: 'button', className: 'sa-linkbtn', disabled, onClick: () => setField('companionColor', 'original') }, '回到初代绿')
-            : null,
-        ),
-        h('div', { className: 'sa-swatches', role: 'group', 'aria-label': '圆团配色主题' },
-          ...COMPANION_PALETTES.map((p) => h('button', {
-            type: 'button', key: p.id,
-            className: 'sa-swatch' + (p.id === palette.id ? ' active' : ''),
-            'aria-pressed': p.id === palette.id,
-            'aria-label': '圆团配色：' + p.name,
-            disabled,
-            onClick: () => setField('companionColor', p.id),
-          },
-            h('span', { className: 'sa-swatch-dot', style: { background: 'linear-gradient(140deg, ' + p.body + ', ' + p.glow + ')' } }),
-            h('span', { className: 'sa-swatch-name' }, p.name),
-          )),
+        h('details', { className: 'sa-fold' },
+          h('summary', null, '换形象 / 换颜色'),
+                  h('div', { className: 'sa-subhead' },
+                    h('span', { className: 'sa-subhead-title' }, '形象款式'),
+                    (shape.id !== 'blob' || palette.id !== 'original')
+                      ? h('button', { type: 'button', className: 'sa-linkbtn', disabled, onClick: () => { setField('companionShape', 'blob'); setField('companionColor', 'original') } }, '回到初代圆团')
+                      : null,
+                  ),
+                  ...['v1','v2'].flatMap((gen) => {
+                    const genShapes = COMPANION_SHAPES.filter((s) => (['blob','star','cloud'].includes(s.id)) === (gen === 'v1'))
+                    return [
+                      h('div', { className: 'sa-subhead', key: 'gen-head-' + gen },
+                        h('span', { className: 'sa-subhead-title' }, gen === 'v1' ? 'v1 形象 · 经典三款' : 'v2 形象 · 新三款'),
+                      ),
+                      h('div', { className: 'sa-shapes', role: 'group', key: 'gen-grid-' + gen, 'aria-label': (gen === 'v1' ? 'v1' : 'v2') + ' 小助手的形象款式' },
+                        ...genShapes.map((s) => h('button', {
+                          type: 'button', key: s.id,
+                          className: 'sa-shape' + (s.id === shape.id ? ' active' : ''),
+                          'aria-pressed': s.id === shape.id,
+                          'aria-label': '形象款式：' + s.name,
+                          disabled,
+                          onClick: () => setField('companionShape', s.id),
+                        },
+                          (value.companionColor === 'custom') ? h(TintPreview, { className: 'sa-shape-img', src: ((COMPANION_PREVIEWS[s.id] || COMPANION_PREVIEWS.blob || {})['original']) || COMPANION_PREVIEWS.blob.original, shapeId: s.id, hex: _customHex, alt: '' }) : h('img', {
+                            className: 'sa-shape-img',
+                            src: ((COMPANION_PREVIEWS[s.id] || COMPANION_PREVIEWS.blob || {})[palette.id === 'custom' ? 'original' : palette.id]) || COMPANION_PREVIEWS.blob.original,
+                  style: _filterForShape(s.id) ? { filter: _filterForShape(s.id) } : undefined,
+                            alt: '', draggable: false,
+                          }),
+                          h('span', { className: 'sa-shape-text' },
+                            h('span', { className: 'sa-shape-name' }, s.name),
+                            h('span', { className: 'sa-shape-tag' }, s.tag),
+                          ),
+                        )),
+                      ),
+                    ]
+                  }),
+                  h('div', { className: 'sa-subhead' },
+                    h('span', { className: 'sa-subhead-title' }, '配色主题'),
+                    value.companionColor !== 'original'
+                      ? h('button', { type: 'button', className: 'sa-linkbtn', disabled, onClick: () => setField('companionColor', 'original') }, '回到初代色')
+                      : null,
+                  ),
+                  h('div', { className: 'sa-swatches', role: 'group', 'aria-label': '圆团配色主题' },
+                    ...COMPANION_PALETTES.map((p) => h('button', {
+                      type: 'button', key: p.id,
+                      className: 'sa-swatch' + (p.id === palette.id ? ' active' : ''),
+                      'aria-pressed': p.id === palette.id,
+                      'aria-label': '圆团配色：' + p.name,
+                      disabled,
+                      onClick: () => setField('companionColor', p.id),
+                    },
+                      h('span', { className: 'sa-swatch-dot' + (p.id === 'original' ? ' sa-swatch-dot-original' : ''), style: p.id === 'original' ? undefined : { background: 'linear-gradient(140deg, ' + p.body + ', ' + p.glow + ')' } }),
+                      h('span', { className: 'sa-swatch-name' }, p.name),
+                    )),
+                  ),
+                  h('div', { className: 'sa-custompalette' + (value.companionColor === 'custom' ? ' active' : '') },
+          h('button', { type: 'button', className: 'sa-palette-btn', disabled, onClick: () => setField('companionColor', 'custom') },
+            h('span', { className: 'sa-palette-art', 'aria-hidden': 'true', dangerouslySetInnerHTML: { __html: "<svg viewBox=\"0 0 64 64\" width=\"34\" height=\"34\" xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M32 5C17 5 5 15 5 30c0 13 9 22 20 22 6 0 8-4 5-9-2-4 1-8 6-8h5c8 0 13-4 13-13C54 13 44 5 32 5z\" fill=\"#ffd6e4\" stroke=\"#9a5d72\" stroke-width=\"2.2\"/><circle cx=\"18\" cy=\"21\" r=\"4\" fill=\"#67cdb4\"/><circle cx=\"30\" cy=\"14\" r=\"4\" fill=\"#ffbc54\"/><circle cx=\"43\" cy=\"20\" r=\"4\" fill=\"#c28aff\"/><circle cx=\"47\" cy=\"32\" r=\"3.5\" fill=\"#5aa8ee\"/><circle cx=\"23\" cy=\"38\" r=\"2.2\" fill=\"#3a2e39\"/><circle cx=\"35\" cy=\"38\" r=\"2.2\" fill=\"#3a2e39\"/><path d=\"M26 44q4 4 8 0\" stroke=\"#9a5d72\" stroke-width=\"1.8\" fill=\"none\" stroke-linecap=\"round\"/><circle cx=\"17\" cy=\"43\" r=\"2.5\" fill=\"#ff9fb8\" opacity=\".8\"/><circle cx=\"43\" cy=\"43\" r=\"2.5\" fill=\"#ff9fb8\" opacity=\".8\"/></svg>" } }),
+            h('span', { className: 'sa-palette-text' }, h('span', { className: 'sa-palette-name' }, '自选色 · Q 版调色板'), h('span', { className: 'sa-palette-desc' }, '点这里，调一个只属于它的颜色')),
+          ),
+          h('input', { type: 'color', className: 'sa-palette-color', value: _customHex, disabled, 'aria-label': '自选颜色', onChange: e => queueCustomColor(e.target.value, false) }),
         ),
         h('p', { className: 'sa-desc' }, 'v1 与 v2 的形象都可以换配色和光效；换色只改形象本体与光晕，眼睛、泪滴以及思考、开心、惊讶等状态表情都保持原样。'),
+        ),
+
         h(Row, {
           label: '小伙伴大小',
-          desc: '调整桌面上圆团的大小。手动输入百分比，范围 70–140（默认 100）。',
+          desc: '调整桌面上圆团的大小。手动输入百分比，范围 70–180（默认 100）。',
           disabled,
           control: h('div', { style: { display: 'flex', alignItems: 'center', gap: '6px' } },
             h('input', {
               ref: scaleRef,
-              type: 'number', min: 70, max: 140, step: 5, inputMode: 'numeric',
-              value: scaleText, 'aria-label': '小伙伴大小（70 到 140 百分比）',
+              type: 'number', min: 70, max: 180, step: 5, inputMode: 'numeric',
+              value: scaleText, 'aria-label': '小伙伴大小（70 到 180 百分比）',
               disabled,
               onChange: e => {
                 const t = e.target.value
                 setScaleText(t)
                 const n = Number(t)
-                if (t.trim() !== '' && Number.isFinite(n) && n >= 70 && n <= 140) {
+                if (t.trim() !== '' && Number.isFinite(n) && n >= 70 && n <= 180) {
                   const v = Math.round(n) / 100
                   setScaleUi(v)
                   pushScale(v)
@@ -451,7 +538,7 @@
               },
               onBlur: e => {
                 const n = Number(e.target.value)
-                const pct = (e.target.value.trim() !== '' && Number.isFinite(n)) ? Math.min(140, Math.max(70, Math.round(n))) : Math.round(scaleUi * 100)
+                const pct = (e.target.value.trim() !== '' && Number.isFinite(n)) ? Math.min(180, Math.max(70, Math.round(n))) : Math.round(scaleUi * 100)
                 setScaleText(String(pct))
                 setScaleUi(pct / 100)
                 pushScale(pct / 100)
@@ -459,7 +546,7 @@
               onKeyDown: e => { if (e.key === 'Enter') e.currentTarget.blur() },
               style: { width: '68px' },
             }),
-            h('span', { className: 'sa-desc' }, '% · 范围 70–140'),
+            h('span', { className: 'sa-desc' }, '% · 范围 70–180'),
           ),
         }),
         h(Row, {
@@ -477,6 +564,19 @@
           ),
         }),
         h(Row, {
+          label: '表情丰富度',
+          desc: '标准：会眨眼、猪团偶尔扇翅膀，开心和惊讶有轻微动作；安静：只换表情，不主动动。开启「安静一点」时始终静止。',
+          disabled,
+          control: h('select', {
+            className: 'sa-select', 'aria-label': '表情丰富度', disabled,
+            value: value.moodRichness === 'quiet' ? 'quiet' : 'standard',
+            onChange: e => setField('moodRichness', e.target.value),
+          },
+            h('option', { value: 'standard', key: 'standard' }, '标准（默认）'),
+            h('option', { value: 'quiet', key: 'quiet' }, '安静 · 只换表情'),
+          ),
+        }),
+        h(Row, {
           label: '安静一点（减少动效）',
           desc: '关闭小助手的漂浮、回弹和悬停放大等小动作；状态、文字和悬浮会话框照常更新。',
           disabled,
@@ -485,21 +585,7 @@
       )
 
       const interfaceCard = h('section', { className: 'sa-card', id: 'sa-interface' },
-        sectionHead('05', '界面与显示', '悬浮会话框和状态展示在屏幕上的样子。'),
-        h(Row, {
-          label: '悬浮会话框主体颜色',
-          desc: '白色、深色，或者跟随 DSH 的主题自动切换。',
-          disabled,
-          control: h('select', {
-            className: 'sa-select', 'aria-label': '悬浮会话框主体颜色', disabled,
-            value: ['auto', 'light', 'dark'].includes(value.drawerTheme) ? value.drawerTheme : 'auto',
-            onChange: e => setField('drawerTheme', e.target.value),
-          },
-            h('option', { value: 'auto', key: 'auto' }, '跟随 DSH'),
-            h('option', { value: 'light', key: 'light' }, '白色'),
-            h('option', { value: 'dark', key: 'dark' }, '深色'),
-          ),
-        }),
+        sectionHead('06', '界面与显示', '悬浮会话框和状态展示在屏幕上的样子。'),
         h(Row, {
           label: '悬浮会话框显示名',
           desc: '悬浮会话框顶部显示的短名，2–6 个字；留空或不足 2 个字用默认「主会话」。完整会话名悬停在标题上可见。',
@@ -521,7 +607,7 @@
         }),
         h(Row, {
           label: '自动状态跟随',
-          desc: '忙碌时气泡自动显示「正在处理…」，完成后自动收起；不用一直点开悬浮会话框看进度。',
+          desc: '忙碌时气泡自动显示「深度求索中…」，完成后自动收起；不用一直点开悬浮会话框看进度。',
           disabled,
           control: h('input', { type: 'checkbox', className: 'sa-check', 'aria-label': '自动状态跟随', checked: value.autoStatus !== false, disabled, onChange: e => setField('autoStatus', e.target.checked) }),
         }),
@@ -539,14 +625,28 @@
           ),
         }),
         h(Row, {
-          label: '看屏光',
-          desc: '看屏时屏幕四周亮起流光，用颜色表示它在做什么：本地 OCR、原生看图、猫爪提示，以及你抢鼠标时的红色警示。关掉就没有看屏光。',
+          label: '看屏反馈',
+          desc: '看屏时除了状态光效，要不要也冒气泡：两个都提示 / 仅看屏光 / 仅气泡。关掉「状态光效」时始终用气泡。',
           disabled,
-          control: h('input', { type: 'checkbox', className: 'sa-check', 'aria-label': '看屏光', checked: value.lookGlow !== false, disabled, onChange: e => setField('lookGlow', e.target.checked) }),
+          control: h('select', {
+            className: 'sa-select', 'aria-label': '看屏反馈方式', disabled,
+            value: ['both','glow','bubble'].includes(value.lookFeedback) ? value.lookFeedback : 'both',
+            onChange: e => setField('lookFeedback', e.target.value),
+          },
+            h('option', { value: 'both', key: 'both' }, '光效 + 气泡（默认）'),
+            h('option', { value: 'glow', key: 'glow' }, '仅看屏光'),
+            h('option', { value: 'bubble', key: 'bubble' }, '仅气泡'),
+          ),
+        }),
+        h(Row, {
+          label: '状态光效',
+          desc: '看屏时屏幕四周亮起流光，用颜色表示它在做什么：本地 OCR、原生看图、猫爪提示，以及你抢鼠标时的红色警示。关掉就没有状态光效。',
+          disabled,
+          control: h('input', { type: 'checkbox', className: 'sa-check', 'aria-label': '状态光效', checked: value.lookGlow !== false, disabled, onChange: e => setField('lookGlow', e.target.checked) }),
         }),
         h(Row, {
           label: '全屏让路',
-          desc: '你全屏看电影、开会或玩游戏时，圆团、气泡、悬浮会话框、猫爪与看屏光主动退场；退出全屏后恢复。',
+          desc: '你全屏看电影、开会或玩游戏时，圆团、气泡、悬浮会话框、猫爪与状态光效主动退场；退出全屏后恢复。',
           disabled,
           control: h('input', { type: 'checkbox', className: 'sa-check', 'aria-label': '全屏让路', checked: value.fullscreenYield !== false, disabled, onChange: e => setField('fullscreenYield', e.target.checked) }),
         }),
@@ -598,7 +698,7 @@
       })()
 
       const hotkeyCard = h('section', { className: 'sa-card', id: 'sa-hotkeys' },
-        sectionHead('06', '全局热键', '在任何窗口里都能用。格式像 Ctrl+Alt+Space；某个输入框留空 = 关闭那一个热键，改完离开输入框立刻生效。'),
+        sectionHead('08', '全局热键', '在任何窗口里都能用。格式像 Ctrl+Alt+Space；某个输入框留空 = 关闭那一个热键，改完离开输入框立刻生效。'),
         h(Row, {
           label: '启用全局热键',
           desc: '总开关。关闭后下面三个都不生效，但悬浮会话框和圆团上的按钮仍可用。',
@@ -612,7 +712,7 @@
       )
 
       const startupCard = h('section', { className: 'sa-card', id: 'sa-start' },
-        sectionHead('07', '启动与位置', '小助手什么时候出现、要不要显示在画面里，以及它待的位置。'),
+        sectionHead('07', '启动与设置', '小助手什么时候出现、要不要显示在画面里，以及它待的位置。'),
         h(Row, {
           label: '随 DSH 启动',
           desc: '打开 DSH 时小助手就自动出现，不用再手动启动。',
@@ -645,50 +745,33 @@
       )
 
       const frontCard = h('section', { className: 'sa-card', id: 'sa-front' },
-        sectionHead('08', '前端元素', '猫爪提示、气泡材质和看屏光颜色——把屏幕上的小细节调成你的样子。'),
+        sectionHead('03', '个性外观', '猫爪提示、气泡材质和状态光效颜色——把屏幕上的小细节调成你的样子。'),
         h(Row, {
-          label: '猫爪提示样式',
-          desc: '默认是樱花猫爪，另有星芒、爱心、小花。调用 screen_hud 的 hint / point 时，它会滑到目标、落一圈涟漪并显示提示，只指路不点击。',
+          label: '悬浮会话框主体颜色',
+          desc: '白色、深色，或者跟随 DSH 的主题自动切换。',
           disabled,
-          control: h('div', { className: 'sa-paw-control' },
-            h('select', {
-              className: 'sa-select', 'aria-label': '猫爪提示样式', disabled,
-              value: ['sakura', 'sparkle', 'heart', 'blossom'].includes(value.pawStyle) ? value.pawStyle : 'sakura',
-              onChange: e => setField('pawStyle', e.target.value),
-            },
-              h('option', { value: 'sakura', key: 'sakura' }, '🌸 樱花猫爪（默认）'),
-              h('option', { value: 'sparkle', key: 'sparkle' }, '✨ 星芒'),
-              h('option', { value: 'heart', key: 'heart' }, '💗 爱心'),
-              h('option', { value: 'blossom', key: 'blossom' }, '🌸 小花'),
-            ),
-            h('div', { className: 'sa-paw-previews', role: 'group', 'aria-label': '猫爪提示样式预览' },
-              ...['sakura', 'sparkle', 'heart', 'blossom'].map((id) => {
-                const names = { sakura: '樱花猫爪', sparkle: '星芒', heart: '爱心', blossom: '小花' }
-                const current = ['sakura', 'sparkle', 'heart', 'blossom'].includes(value.pawStyle) ? value.pawStyle : 'sakura'
-                return h('button', {
-                  type: 'button', key: id, disabled,
-                  className: 'sa-paw-preview' + (current === id ? ' active' : ''),
-                  'aria-pressed': current === id,
-                  'aria-label': '提示样式：' + names[id] + (id === 'sakura' ? '（默认）' : ''),
-                  onClick: () => setField('pawStyle', id),
-                },
-                  h('img', { src: PAW_PREVIEWS[id], alt: '', draggable: false }),
-                  h('span', null, names[id]),
-                )
-              }),
-            ),
+          control: h('select', {
+            className: 'sa-select', 'aria-label': '悬浮会话框主体颜色', disabled,
+            value: ['auto', 'light', 'dark'].includes(value.drawerTheme) ? value.drawerTheme : 'auto',
+            onChange: e => setField('drawerTheme', e.target.value),
+          },
+            h('option', { value: 'auto', key: 'auto' }, '跟随 DSH'),
+            h('option', { value: 'light', key: 'light' }, '白色'),
+            h('option', { value: 'dark', key: 'dark' }, '深色'),
           ),
         }),
         h(Row, {
           label: '气泡材质',
-          desc: '圆团对话、自动状态与提示胶囊的底色和描边。云白是默认；还有樱花、米纸、薄荷。',
+          desc: '圆团对话、自动状态与提示胶囊的底色和描边。奶白是默认的 react-fukidashi 软气泡；DSH 深浅是同一形态的鲸尾气泡；樱花、米纸、薄荷是同一套纯色气泡。',
           disabled,
           control: h('select', {
             className: 'sa-select', 'aria-label': '气泡材质', disabled,
-            value: ['cloud', 'sakura', 'paper', 'mint'].includes(value.bubbleMaterial) ? value.bubbleMaterial : 'cloud',
+            value: ['cloud', 'dsh', 'dshlight', 'sakura', 'paper', 'mint'].includes(value.bubbleMaterial) ? value.bubbleMaterial : 'cloud',
             onChange: e => setField('bubbleMaterial', e.target.value),
           },
-            h('option', { value: 'cloud', key: 'cloud' }, '云白（默认）'),
+            h('option', { value: 'cloud', key: 'cloud' }, '奶白 · 软气泡（默认）'),
+            h('option', { value: 'dsh', key: 'dsh' }, 'DSH 原生 · 深色鲸尾'),
+            h('option', { value: 'dshlight', key: 'dshlight' }, 'DSH 原生 · 浅色鲸尾'),
             h('option', { value: 'sakura', key: 'sakura' }, '樱花'),
             h('option', { value: 'paper', key: 'paper' }, '米纸'),
             h('option', { value: 'mint', key: 'mint' }, '薄荷'),
@@ -696,7 +779,7 @@
         }),
         h(Row, {
           label: '气泡透明度',
-          desc: '调低时气泡底会变透；文字始终清晰。只影响圆团气泡与提示胶囊，不影响系统 toast。',
+          desc: '调低时气泡底会变透；文字始终清晰。只影响圆团气泡与提示胶囊，不影响系统 toast；DSH 原生固定实色。',
           disabled,
           control: h('select', {
             className: 'sa-select', 'aria-label': '气泡透明度', disabled,
@@ -712,11 +795,11 @@
         }),
         (() => {
           const gpal = ({
-            classic: [['本地 OCR', '薄荷绿', '#34D399'], ['原生看图', '琥珀金', '#FFBC54'], ['提示', '紫罗兰', '#C28AFF'], ['接管警示', '警示红', '#FF4D5E']],
-            sakura: [['本地 OCR', '樱粉', '#FF8FB5'], ['原生看图', '奶油黄', '#FFD166'], ['提示', '薄荷青', '#7EE0C8'], ['接管警示', '警示红', '#FF4D5E']],
+            classic: [['本地 OCR', '薄荷绿', '#34D399'], ['原生看图', '樱花粉', '#FF8FB5'], ['提示', '紫罗兰', '#C28AFF'], ['接管警示', '警示红', '#FF4D5E']],
+            sakura: [['本地 OCR', '樱花粉', '#FF8FB5'], ['原生看图', '奶油黄', '#FFD166'], ['提示', '薄荷青', '#7EE0C8'], ['接管警示', '警示红', '#FF4D5E']],
             ocean: [['本地 OCR', '海盐蓝', '#62C4EE'], ['原生看图', '珊瑚橙', '#FF9F7A'], ['提示', '柠檬金', '#FFE196'], ['接管警示', '警示红', '#FF4D5E']],
-            aurora: [['本地 OCR', '青绿', '#2DE2C4'], ['原生看图', '紫罗兰', '#B294FF'], ['提示', '樱粉', '#FF98C3'], ['接管警示', '警示红', '#FF4D5E']],
-          }[value.lookGlowTheme] || [['本地 OCR', '薄荷绿', '#34D399'], ['原生看图', '琥珀金', '#FFBC54'], ['提示', '紫罗兰', '#C28AFF'], ['接管警示', '警示红', '#FF4D5E']])
+            aurora: [['本地 OCR', '翡翠青', '#2DE2C4'], ['原生看图', '紫罗兰', '#B294FF'], ['提示', '樱花粉', '#FF98C3'], ['接管警示', '警示红', '#FF4D5E']],
+          }[value.lookGlowTheme] || [['本地 OCR', '薄荷绿', '#34D399'], ['原生看图', '樱花粉', '#FF8FB5'], ['提示', '紫罗兰', '#C28AFF'], ['接管警示', '警示红', '#FF4D5E']])
           const gwidth = ['slim', 'mid', 'thick', 'ultra'].includes(value.lookGlowWidth) ? value.lookGlowWidth : 'thick'
           const gspeed = ['slow', 'calm', 'brisk'].includes(value.lookGlowSpeed) ? value.lookGlowSpeed : 'calm'
           const gstrength = ['soft', 'standard', 'bright'].includes(value.lookGlowStrength) ? value.lookGlowStrength : 'standard'
@@ -729,32 +812,32 @@
           }
           return h(React.Fragment, null,
             h(Row, {
-              label: '看屏光配色',
-              desc: '看屏光用颜色告诉你 AI 在做什么：本地 OCR、原生看图、猫爪提示，还有你抢鼠标/抢操作时的红色警示。选一套主题，四种颜色一起换；整个设置面板的边框流光按它们依次各流一圈。',
+              label: '状态光效配色',
+              desc: '状态光效用颜色告诉你 AI 在做什么：本地 OCR、原生看图、猫爪提示，还有你抢鼠标/抢操作时的红色警示。选一套主题，四种颜色一起换；设置面板的边框会顺次预览当前主题的四种状态色。',
               disabled,
               control: h('select', {
-                className: 'sa-select', 'aria-label': '看屏光配色', disabled,
+                className: 'sa-select', 'aria-label': '状态光效配色', disabled,
                 value: ['classic', 'sakura', 'ocean', 'aurora'].includes(value.lookGlowTheme) ? value.lookGlowTheme : 'classic',
                 onChange: e => setField('lookGlowTheme', e.target.value),
               },
-                h('option', { value: 'classic', key: 'classic' }, '经典 · 薄荷绿 / 琥珀金 / 紫罗兰 / 警示红（默认）'),
-                h('option', { value: 'sakura', key: 'sakura' }, '樱花 · 樱粉 / 奶油黄 / 薄荷青 / 警示红'),
+                h('option', { value: 'classic', key: 'classic' }, '经典 · 薄荷绿 / 樱花粉 / 紫罗兰 / 警示红（默认）'),
+                h('option', { value: 'sakura', key: 'sakura' }, '樱花 · 樱花粉 / 奶油黄 / 薄荷青 / 警示红'),
                 h('option', { value: 'ocean', key: 'ocean' }, '海雾 · 海盐蓝 / 珊瑚橙 / 柠檬金 / 警示红'),
-                h('option', { value: 'aurora', key: 'aurora' }, '极光 · 青绿 / 紫罗兰 / 樱粉 / 警示红'),
+                h('option', { value: 'aurora', key: 'aurora' }, '极光 · 翡翠青 / 紫罗兰 / 樱花粉 / 警示红'),
               ),
             }),
-            h('div', { className: 'sa-glow-legend', role: 'group', 'aria-label': '当前看屏光四色：本地 OCR / 原生看图 / 提示 / 接管警示' },
+            h('div', { className: 'sa-glow-legend', role: 'group', 'aria-label': '当前状态光效四色：本地 OCR / 原生看图 / 提示 / 接管警示' },
               ...gpal.map(([role, name, color]) => h('span', { key: role },
                 h('i', { style: { background: color } }),
                 role + ' · ' + name
               )),
             ),
             h(Row, {
-              label: '看屏光厚度',
-              desc: '看屏光从屏幕边缘向内发光的厚度：细 24 / 中 44 / 厚 64（默认）/ 超厚 96px。',
+              label: '状态光效厚度',
+              desc: '状态光效从屏幕边缘向内发光的厚度：细 24 / 中 44 / 厚 64（默认）/ 超厚 96px。',
               disabled,
               control: h('select', {
-                className: 'sa-select', 'aria-label': '看屏光厚度', disabled, value: gwidth,
+                className: 'sa-select', 'aria-label': '状态光效厚度', disabled, value: gwidth,
                 onChange: e => setField('lookGlowWidth', e.target.value),
               },
                 h('option', { value: 'slim', key: 'slim' }, '细 · 24px'),
@@ -764,11 +847,11 @@
               ),
             }),
             h(Row, {
-              label: '看屏光速度',
+              label: '状态光效速度',
               desc: '流光绕屏一圈的时间：慢 6.5 秒 / 舒缓 4.5 秒（默认）/ 轻快 3.0 秒。',
               disabled,
               control: h('select', {
-                className: 'sa-select', 'aria-label': '看屏光速度', disabled, value: gspeed,
+                className: 'sa-select', 'aria-label': '状态光效速度', disabled, value: gspeed,
                 onChange: e => setField('lookGlowSpeed', e.target.value),
               },
                 h('option', { value: 'slow', key: 'slow' }, '慢 · 6.5s / 圈'),
@@ -777,11 +860,11 @@
               ),
             }),
             h(Row, {
-              label: '看屏光强度',
-              desc: '看屏光的亮度：柔和、标准（默认）、明亮。',
+              label: '状态光效强度',
+              desc: '状态光效的亮度：柔和、标准（默认）、明亮。',
               disabled,
               control: h('select', {
-                className: 'sa-select', 'aria-label': '看屏光强度', disabled, value: gstrength,
+                className: 'sa-select', 'aria-label': '状态光效强度', disabled, value: gstrength,
                 onChange: e => setField('lookGlowStrength', e.target.value),
               },
                 h('option', { value: 'soft', key: 'soft' }, '柔和'),
@@ -791,6 +874,19 @@
             }),
           )
         })(),
+        h(Row, {
+          label: '提示样式',
+          desc: '樱花猫爪是唯一的提示样式。调用 screen_hud 的 hint / point 时，它会滑到目标、落一圈涟漪并显示提示，只指路不点击。',
+          disabled,
+          control: h('div', { className: 'sa-paw-control' },
+            h('div', { className: 'sa-paw-previews', role: 'group', 'aria-label': '提示样式预览' },
+              h('div', { className: 'sa-paw-preview active' },
+                h('img', { src: PAW_PREVIEWS.sakura, alt: '', draggable: false }),
+                h('span', null, '樱花猫爪'),
+              ),
+            ),
+          ),
+        }),
       )
 
       const glowFrameOn = value.lookGlow !== false
@@ -815,11 +911,11 @@
         h('nav', { className: 'sa-toc', 'aria-label': '设置分类' },
           ...toc.map((it) => h('button', { type: 'button', className: 'sa-tocbtn', key: it[0], onClick: () => jump(it[0]) }, it[1])),
         ),
-        voiceCard, sessionCard, checkCard, lookCard, interfaceCard, hotkeyCard, startupCard, frontCard,
+        lookCard, checkCard, frontCard, sessionCard, voiceCard, interfaceCard, startupCard, hotkeyCard,
         h('div', null,
-          h('p', { className: 'sa-footer' }, '单击圆团可以展开或收起悬浮会话框；悬浮会话框会显示当前会话的思考、工具调用、文字回答和后台任务。'),
-          h('p', { className: 'sa-footer' }, '屏幕上的猫爪只是位置提示，不会代替你点击；真正的点击由电脑操控的蓝色指针完成。'),
-          h('p', { className: 'sa-footer sa-version' }, 'screen-act 0.61.2 · 设置立即保存并生效'),
+          h('p', { className: 'sa-footer' }, '点圆团，开合悬浮会话框；思考、工具、回答和后台任务都在里面。'),
+          h('p', { className: 'sa-footer' }, '猫爪只指路，不代点；真正的点击由电脑操控的蓝色指针完成。'),
+          h('p', { className: 'sa-footer sa-version' }, 'screen-act 0.62.0 · 设置立即保存并生效'),
         ),
       )
     }

@@ -1,0 +1,46 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { createInterruptGate } from '../lib/interrupt-gate.mjs'
+
+const ev = (type, data = {}) => ({ type, data, time: 1000 })
+
+test('interrupt gate: turn 活动跟踪 + 置锁幂等 + 只有新的用户消息解锁', () => {
+  const g = createInterruptGate({ now: () => 5000 })
+  assert.equal(g.isLatched('s1'), false)
+  g.noteEvent('s1', ev('turn/start', { turn: 3 }))
+  assert.equal(g.activeTurn('s1').turn, 3)
+  const a = g.latch('s1', 'user-input')
+  assert.equal(a.fresh, true)
+  assert.equal(a.at, 5000)
+  assert.equal(g.isLatched('s1'), true)
+  const b = g.latch('s1', 'stop')
+  assert.equal(b.fresh, false)
+  assert.equal(b.reason, 'user-input', '已锁时不覆盖原因')
+  g.noteEvent('s1', ev('turn/end', { reason: { kind: 'aborted' } }))
+  assert.equal(g.activeTurn('s1'), null)
+  assert.equal(g.isLatched('s1'), true, 'turn 结束不清锁')
+  g.noteEvent('s1', ev('turn/start', { turn: 4 }))
+  assert.equal(g.isLatched('s1'), true, '没有新用户消息的新 turn 也不清锁')
+  g.noteEvent('s1', ev('user/message', { source: { kind: 'runtime-context' } }))
+  assert.equal(g.isLatched('s1'), true, '系统注入消息不清锁')
+  g.noteEvent('s1', ev('user/message', { source: { kind: 'user' } }))
+  assert.equal(g.isLatched('s1'), false, '新的用户消息才清锁')
+})
+
+test('interrupt gate: 会话隔离、命令解锁、reset', () => {
+  const g = createInterruptGate()
+  g.latch('s1', 'stop')
+  assert.equal(g.isLatched('s2'), false)
+  const other = g.latch('s2', 'user-input')
+  assert.equal(other.fresh, true)
+  assert.equal(g.isLatched('s1'), true, '每个会话的锁互相隔离')
+  assert.equal(g.isLatched('s2'), true)
+  g.noteEvent('s2', ev('command/run', { source: { kind: 'user' } }))
+  assert.equal(g.isLatched('s2'), false)
+  assert.equal(g.isLatched('s1'), true, 's2 的解锁不影响 s1')
+  g.noteEvent('s2', ev('turn/start', { turn: 7 }))
+  g.latch('s2', 'stop')
+  g.reset()
+  assert.equal(g.isLatched('s2'), false)
+  assert.equal(g.activeTurn('s2'), null)
+})

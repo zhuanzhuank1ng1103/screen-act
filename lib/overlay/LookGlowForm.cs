@@ -39,11 +39,12 @@ class LookGlowForm : Form
     const double BREATH_AMP = 0.10;
     // v0.33.1 看屏光分色：绿 = 本地 OCR，金 = 原生视觉（蓝 = 官方 CUA 操作窗框，不归我们）。
     const int OCR_R = 52, OCR_G = 211, OCR_B = 153;
-    const int NATIVE_R = 255, NATIVE_G = 188, NATIVE_B = 84;
+    const int NATIVE_R = 255, NATIVE_G = 143, NATIVE_B = 181; // 原生看图=樱花粉 #FF8FB5
     // v0.43.2 提示模式：独立的紫罗兰边光，告诉用户“猫爪正在指路”。
     const int HINT_R = 194, HINT_G = 138, HINT_B = 255;
     // v0.55: 用户抢鼠标/抢操作 → 警示红看屏光
     const int TAKEOVER_R = 255, TAKEOVER_G = 77, TAKEOVER_B = 94;
+    const int WAITING_R = 168, WAITING_G = 139, WAITING_B = 255;
     string glowTheme = "classic";
     string lastGlowMode = "ocr";
     int targetR = OCR_R, targetG = OCR_G, targetB = OCR_B;
@@ -82,6 +83,8 @@ class LookGlowForm : Form
     IntPtr dibMemDc, dibBitmap, dibBits;
 
     DateTime showStart = DateTime.UtcNow, hideAt = DateTime.MinValue, fadeStart = DateTime.MinValue;
+    DateTime lastTickAt = DateTime.MinValue;
+    bool reduceMotion = false;
     double fadeFrom = 0, currentVis = 0;
     bool fading = false;
     bool showInCapture = false;
@@ -157,6 +160,11 @@ class LookGlowForm : Form
 
     void SetGlowMode(string mode)
     {
+        if (string.Equals(mode, "waiting", StringComparison.OrdinalIgnoreCase))
+        {
+            lastGlowMode = "waiting"; targetR = WAITING_R; targetG = WAITING_G; targetB = WAITING_B;
+            return;
+        }
         if (string.Equals(mode, "takeover", StringComparison.OrdinalIgnoreCase))
         {
             lastGlowMode = "takeover";
@@ -222,13 +230,15 @@ class LookGlowForm : Form
         }
     }
 
+    public void SetReduceMotion(bool v) { reduceMotion = v; }
+
     public void SetTheme(string theme)
     {
         glowTheme = string.IsNullOrEmpty(theme) ? "classic" : theme;
         SetGlowMode(lastGlowMode);
     }
 
-    // v0.33.1：两种看屏方式——OCR=薄荷绿；NATIVE=琥珀金。
+    // v0.33.1：两种看屏方式——OCR=薄荷绿；NATIVE=樱花粉。
     // 已经在亮（不是淡出中）时只平滑换色并续时，不重置亮度和相位，所以切换不会闪。
     public void ShowLook(string mode, int ttlMs)
     {
@@ -273,32 +283,68 @@ class LookGlowForm : Form
         if (lastGlowMode == "hint") StopOcr();
     }
 
+    protected override void OnFormClosed(FormClosedEventArgs e)
+    {
+        // Close()  Dispose() 前先停 30ms 定时器：否则旧 timer 可能在窗体释放后继续 Tick。
+        try { gtimer.Stop(); } catch { }
+        try { Visible = false; } catch { }
+        base.OnFormClosed(e);
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) { try { gtimer.Stop(); } catch { } }
+        base.Dispose(disposing);
+    }
+
     void TickGlow()
     {
-        var now = DateTime.UtcNow;
-        // 换色缓动（约 0.3s 90%）：绿↔金平滑切换，不硬跳。
-        curR += (targetR - curR) * 0.2;
-        curG += (targetG - curG) * 0.2;
-        curB += (targetB - curB) * 0.2;
-        packR = (int)Math.Round(curR); packG = (int)Math.Round(curG); packB = (int)Math.Round(curB);
-        if (!Visible) { gtimer.Stop(); return; }
-        if (fading)
+        if (IsDisposed || Disposing) { try { gtimer.Stop(); } catch { } return; }
+        try
         {
-            double p = (now - fadeStart).TotalMilliseconds / FADE_OUT_MS;
-            double v = fadeFrom * (1.0 - p);
-            if (v <= 0.01) { currentVis = 0; gtimer.Stop(); Visible = false; return; }
-            currentVis = Math.Max(0, v);
+            var now = DateTime.UtcNow;
+            // v0.5 B5：按时间的颜色过渡，约 240ms 到 90%；reduceMotion 时直接切换。
+            if (reduceMotion) { curR = targetR; curG = targetG; curB = targetB; }
+            else {
+                double tickDt = lastTickAt == DateTime.MinValue ? 30.0 : (now - lastTickAt).TotalMilliseconds;
+                tickDt = Math.Max(0.0, Math.Min(80.0, tickDt));
+                double k = 1.0 - Math.Exp(-tickDt / 100.0);
+                curR += (targetR - curR) * k; curG += (targetG - curG) * k; curB += (targetB - curB) * k;
+            }
+            lastTickAt = now;
+            packR = (int)Math.Round(curR); packG = (int)Math.Round(curG); packB = (int)Math.Round(curB);
+            if (!Visible) { gtimer.Stop(); return; }
+            if (fading)
+            {
+                double p = (now - fadeStart).TotalMilliseconds / FADE_OUT_MS;
+                double v = fadeFrom * (1.0 - p);
+                if (v <= 0.01) { currentVis = 0; gtimer.Stop(); Visible = false; return; }
+                currentVis = Math.Max(0, v);
+                RenderGlow(now, currentVis);
+                return;
+            }
+            if (now >= hideAt)
+            {
+                if (reduceMotion) { currentVis = 0; Visible = false; gtimer.Stop(); return; }
+                fading = true; fadeStart = now; fadeFrom = currentVis;
+                return;
+            }
+            double inP = reduceMotion ? 1.0 : (now - showStart).TotalMilliseconds / FADE_IN_MS;
+            currentVis = Math.Max(0, Math.Min(1, inP));
             RenderGlow(now, currentVis);
-            return;
         }
-        if (now >= hideAt)
+        catch (Exception ex)
         {
-            fading = true; fadeStart = now; fadeFrom = currentVis;
-            return;
+            // 不让 30ms timer 的异常变成 WinForms 未处理异常弹窗/崩溃；隐藏光效并把原因留在临时日志里。
+            try { gtimer.Stop(); } catch { }
+            try { Visible = false; } catch { }
+            try
+            {
+                File.AppendAllText(Path.Combine(Path.GetTempPath(), "screen-act-glow-error.log"),
+                    DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff") + " TickGlow: " + ex.ToString() + "\r\n");
+            }
+            catch { }
         }
-        double inP = (now - showStart).TotalMilliseconds / FADE_IN_MS;
-        currentVis = Math.Max(0, Math.Min(1, inP));
-        RenderGlow(now, currentVis);
     }
 
     static double Lobe(double t, double phase)
@@ -315,6 +361,16 @@ class LookGlowForm : Form
         int r = (packR * a) / 255;
         int g = (packG * a) / 255;
         int b = (packB * a) / 255;
+        return (a << 24) | (r << 16) | (g << 8) | b;
+    }
+
+    int PackGlowShade(int a, double shade)
+    {
+        if (a <= 0) return 0;
+        if (a > 255) a = 255;
+        if (shade < 0) shade = 0; else if (shade > 1.25) shade = 1.25;
+        int r = (int)(packR * shade * a / 255.0), g = (int)(packG * shade * a / 255.0), b = (int)(packB * shade * a / 255.0);
+        if (r > 255) r = 255; if (g > 255) g = 255; if (b > 255) b = 255;
         return (a << 24) | (r << 16) | (g << 8) | b;
     }
 
@@ -351,82 +407,79 @@ class LookGlowForm : Form
         }
     }
 
+    // B6/B5：像官方 CUA 操作时的窗框——细实线 + 极窄柔晕、圆角、无流动光和星尘。
     void RenderGlow(DateTime now, double vis)
     {
         Array.Clear(gpix, 0, gpix.Length);
-        double P = 2.0 * (gw + gh);
-        double lap = lastGlowMode == "hint" ? lapMs * 0.62 : lapMs;
-        double phase = ((now - showStart).TotalMilliseconds / lap) % 1.0;
-        if (phase < 0) phase += 1;
-        double breathe = 1.0 + BREATH_AMP * Math.Sin(now.TimeOfDay.TotalMilliseconds / 1000.0 * 2 * Math.PI / 4.4);
+        double nowSec = now.TimeOfDay.TotalSeconds;
+        double breathe = 1.0;
+        if (!reduceMotion)
+        {
+            if (lastGlowMode == "waiting")
+            {
+                double hb = nowSec % 1.5;
+                breathe = 1.0 + 0.14 * Math.Exp(-Math.Pow((hb - 0.12) / 0.08, 2.0)) + 0.08 * Math.Exp(-Math.Pow((hb - 0.36) / 0.10, 2.0));
+            }
+            else if (lastGlowMode == "hint")
+                breathe = 1.0 + 0.075 * Math.Sin(nowSec * 2.0 * Math.PI / Math.Max(1.4, 2.1 * lapMs / 4500.0));
+            else if (lastGlowMode == "takeover")
+                breathe = 1.0;
+            else
+                breathe = 1.0 + 0.07 * Math.Sin(nowSec * 2.0 * Math.PI / Math.Max(2.6, lapMs / 1000.0 * 1.2));
+        }
         double modeGain = lastGlowMode == "hint" ? 1.10 : 1.0;
-        // 每帧只算一次径向曲线（48 个 exp），像素循环里纯乘法。
-        double[] prof = new double[glowDepth];
-        for (int r = 0; r < glowDepth; r++)
+        double gain = vis * glowGain * modeGain * breathe;
+        int coreW = Math.Max(1, Math.Min(3, (int)Math.Round(glowDepth / 32.0)));
+        double haloW = Math.Max(12.0, glowDepth / 4.0);
+        double R = 16.0;
+        for (int y = 0; y < gh; y++)
         {
-            double core = Math.Exp(-(r * r) / (2.0 * CORE_SIGMA * CORE_SIGMA));
-            double halo = Math.Exp(-r / HALO_LEN);
-            double veil = Math.Exp(-r / VEIL_LEN);
-            prof[r] = (CORE_GAIN * core + HALO_GAIN * halo + VEIL_GAIN * veil) * 0.82;
-        }
-        for (int x = 0; x < gw; x++)
-        {
-            double tt = (x + 0.5) / P;
-            double tb = (gw + gh + (gw - 1 - x) + 0.5) / P;
-            double lb = Math.Max(Lobe(tt, phase), Lobe(tt, phase + 0.5));
-            double lbb = Math.Max(Lobe(tb, phase), Lobe(tb, phase + 0.5));
-            double eb = BASE_LEVEL * breathe + (1.0 - BASE_LEVEL) * lb;
-            double ebb = BASE_LEVEL * breathe + (1.0 - BASE_LEVEL) * lbb;
-            double hotb = lb * lb * lb * 0.55;
-            double hotbb = lbb * lbb * lbb * 0.55;
-            for (int r = 0; r < glowDepth; r++)
+            for (int x = 0; x < gw; x++)
             {
-                double pr = prof[r] * vis * modeGain * glowGain;
-                gpix[r * gw + x] = PackGlowHot((int)(255.0 * pr * eb + 0.5), hotb);
-                gpix[(gh - 1 - r) * gw + x] = PackGlowHot((int)(255.0 * pr * ebb + 0.5), hotbb);
+                double d = Math.Min(Math.Min(x, gw - 1 - x), Math.Min(y, gh - 1 - y));
+                double dx = x < R ? R - x : (x > gw - 1 - R ? x - (gw - 1 - R) : 0.0);
+                double dy = y < R ? R - y : (y > gh - 1 - R ? y - (gh - 1 - R) : 0.0);
+                if (dx > 0.0 && dy > 0.0) d = Math.Min(d, R - Math.Sqrt(dx * dx + dy * dy));
+                if (d < 0.0 || d > coreW + haloW) continue;
+                double a;
+                if (d <= coreW) a = 1.0;
+                else
+                {
+                    double u = (d - coreW) / haloW;
+                    a = 0.32 * (1.0 - u) * (1.0 - u);
+                }
+                // 官方 CUA：入场先从左右边中点向上下中心画开，而不是整圈同时出现。
+                if (!reduceMotion)
+                {
+                    double ageS = Math.Max(0.0, (now - showStart).TotalMilliseconds / 1000.0);
+                    if (ageS < 1.3)
+                    {
+                        double tp = ageS / 1.3;
+                        double prog = 0.5 * tp * tp * (3.0 - 2.0 * tp);
+                        double ax = Math.Abs(x - (gw - 1) * 0.5), ay = Math.Abs(y - (gh - 1) * 0.5);
+                        double nx = ax / (gw * 0.5), ny = ay / (gh * 0.5);
+                        double arc = nx > ny ? 0.5 * ny : 0.5 * (1.0 - nx);
+                        if (arc > prog + 0.004) continue;
+                    }
+                }
+                int alpha = (int)(255.0 * gain * a + 0.5);
+                if (alpha <= 0) continue;
+                if (d <= coreW)
+                {
+                    // 官方 shader 的 rim 是对角线渐变：边缘亮、中间略沉，再让高光有呼吸。
+                    double u = ((double)x * (gw - 1) + (double)y * (gh - 1)) / Math.Max(1.0, (double)(gw - 1) * (gw - 1) + (double)(gh - 1) * (gh - 1));
+                    double shade = 0.66 + 0.30 * Math.Pow(Math.Abs(2.0 * u - 1.0), 1.5);
+                    // 类似官方 sheen：边框四处柔亮高光，不要硬反光。
+                    double sx = (double)x / gw, sy = (double)y / gh;
+                    double s1 = Math.Exp(-((sx - 0.14) * (sx - 0.14) / (2.0 * 0.09 * 0.09) + (sy - 0.06) * (sy - 0.06) / (2.0 * 0.06 * 0.06)));
+                    double s2 = Math.Exp(-((sx - 0.86) * (sx - 0.86) / (2.0 * 0.09 * 0.09) + (sy - 0.94) * (sy - 0.94) / (2.0 * 0.06 * 0.06)));
+                    shade = Math.Min(1.18, shade + 0.22 * s1 + 0.16 * s2);
+                    gpix[y * gw + x] = PackGlowShade(alpha, shade);
+                }
+                else gpix[y * gw + x] = PackGlow(alpha);
             }
         }
-        for (int y = glowDepth; y < gh - glowDepth; y++)
-        {
-            double tl = (2 * gw + gh + (gh - 1 - y) + 0.5) / P;
-            double tr = (gw + y + 0.5) / P;
-            double ll = Math.Max(Lobe(tl, phase), Lobe(tl, phase + 0.5));
-            double lr = Math.Max(Lobe(tr, phase), Lobe(tr, phase + 0.5));
-            double el = BASE_LEVEL * breathe + (1.0 - BASE_LEVEL) * ll;
-            double er = BASE_LEVEL * breathe + (1.0 - BASE_LEVEL) * lr;
-            double hotl = ll * ll * ll * 0.55;
-            double hotr = lr * lr * lr * 0.55;
-            for (int r = 0; r < glowDepth; r++)
-            {
-                double pr = prof[r] * vis * modeGain * glowGain;
-                gpix[y * gw + r] = PackGlowHot((int)(255.0 * pr * el + 0.5), hotl);
-                gpix[y * gw + (gw - 1 - r)] = PackGlowHot((int)(255.0 * pr * er + 0.5), hotr);
-            }
-        }
-        // 星尘：顺着两道流光的尾巴撒几颗会眨眼的小星点
-        double nowMs = now.TimeOfDay.TotalMilliseconds;
-        double[] offs = { 0.010, 0.022, 0.036, 0.054 };
-        for (int k = 0; k < 2; k++)
-        {
-            for (int j = 0; j < offs.Length; j++)
-            {
-                double tt = phase + (k == 0 ? 0 : 0.5) - offs[j];
-                tt -= Math.Floor(tt);
-                double tw = 0.55 + 0.45 * Math.Sin(nowMs / 1000.0 * 2.2 + j * 1.9 + k * 2.3);
-                double inten = vis * glowGain * (0.45 + 0.45 * tw) * (1.0 - j * 0.16);
-                int sp = (int)(tt * P);
-                int d = 5 + ((j * 7 + k * 5) % 13);
-                int sx, sy;
-                if (sp < gw) { sx = sp; sy = d; }
-                else if (sp < gw + gh) { sx = gw - 1 - d; sy = sp - gw; }
-                else if (sp < 2 * gw + gh) { sx = gw - 1 - (sp - gw - gh); sy = gh - 1 - d; }
-                else { sx = d; sy = gh - 1 - (sp - 2 * gw - gh); }
-                AddSparkle(sx, sy, inten);
-            }
-        }
-
         Marshal.Copy(gpix, 0, dibBits, gpix.Length);
-
         IntPtr screenDc = GetDC(IntPtr.Zero);
         try
         {

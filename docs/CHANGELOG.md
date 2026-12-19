@@ -1,5 +1,74 @@
 # 更新日志
 
+> **对账提醒（2026-12-19）**：本文件是追加式开发记录，不是现状验收单。早期条目之间、早期条目与当前源码之间可能有冲突——例如 T01 任务数、T02 阈值、B4/B6 的“未做/已做”、B3 的颜色文案、复用的 B 编号、旧的大小上限和旧光效说法，都只能当历史线索。现状只以前源码、`npm test` 当前输出和实机证据为准；未在最新条目里写清“怎么验的”，就不能按已验收引用。
+
+## 0.62.0 — 状态光效、圆团互动与稳定化合集（2026-12-19）
+
+首个把 0.61.2 之后本地工作合入公开发行的版本。主要变化：
+
+- **状态光效**：贴屏幕内缘的细窗框（1–3px 实线 + 窄柔晕）；按本地 OCR / 原生看图 / 提示 / 接管警示 / 等待授权切换颜色，保留主题、呼吸、约 240ms 过渡和 reduced-motion；不再有流动彗头和星尘。
+- **圆团与轻互动**：六位形象、六套主打色 + 自选色、唯一樱花猫爪；表情丰富度标准/安静，v2 眨眼过场、情绪符号与猪团翅膀；悬停上浮与朝向倾斜、拖动惯性、长按 1 秒临时安静；大小范围 70–180（数字输入）。
+- **气泡与抽屉**：气泡材质统一到状态/说话气泡，支持 DSH 原生深色/浅色与“深度求索中”思考气泡；消息操作改为悬停/键盘才出现的 ghost 按钮，审批/排队卡样式与点击目标统一，排队显示等待点；回到底部、权限同步与实时更新增强。
+- **本地引擎与稳定性**：变化区增量 OCR（仅小变化，可回退全屏）；T01 轨迹/评测、T03 本轮闩锁/全停与 trace、T05 后台完成回执；诊断包预览、脱敏、错误分类、heartbeat；T03 采样默认只在内存（显式设置 `SCREEN_ACT_T03_TRACE` 才落盘）；`LookGlowForm` 关闭/释放时停 30ms 定时器并有异常兜底。
+- **文档**：README / DETAIL / README.dev / locale 与当前源码对账；旧口径只留历史，不再当现状。
+
+验证：`npm test` 45/45；`node scripts/check-syntax.mjs` 61 files, 0 failed。边界：T03 的 300ms 端到端目标未达（DSH stopGraceMs=3000，不改）；T04/T06/T07 未开始、语音 V1–V6 暂停；A1–A9 只完成部分实机验收。
+
+- B10 圆团轻互动：长按左键1s切换临时安静（仅内存，不写配置，气泡提示，再长按恢复）；悬停增加约5px 上浮（quiet/reduceMotion停用）；拖动松手按释放速度×0.55 ±900px/s、0.08s衰减滑行并保存最终位置。overlay-d9522099035a.exe。
+- B4 表情丰富度设置：新增 moodRichness=standard|quiet（默认 standard），设置 → 小助手的形象 → 表情丰富度；quiet 档关闭 v2 眨眼、猪团翅膀、落地回弹、呼吸与心情微动，但保留表情本身与状态提示；reduceMotion 仍最高优先。C# Overlay richMood 统一守卫，CONFIG richness 传递。client 273127 chars，overlay-eb9121a9e3c3.exe（后续光效版本含此设置）。
+- 气泡材质新增 DSH 原生（深色底 #1E2026、文字/描边 #819BD9、悬停/说话/状态统一走 DSH 样式；busy 的鲸尾和深色保持不变）；云白标为「云白 · 软气泡（默认）」/樱花改称樱花软糖。修复选择 DSH 后悬停仍显示旧奶白气泡（此前 DSH 风格只绑定 dshthink busy）。index 校验含 dsh、UI 选项与 BubbleFill/Border/Ink 三处同步。overlay-6cda375fd818.exe，npm test 45/45。
+- DSH 原生「深度求索中」专属思考气泡：busy 的 iconKey 用 dshthink，深灰底 #1E2026、文字/鲸尾 #819BD9（取自官方 DSH 思考截图主色），鲸尾线稿 1.6s 轻微上下+±5°；不显示官方用时；其余情绪气泡和主题不变。overlay-6e1617be10cf.exe。
+
+### 2026-12-19 · v2 动效与气泡样式收尾
+- B14 情绪符号：Fluent Emoji 3D（灯泡/双感叹号/音符/红心）接入 overlay，按 3 帧入场（210–370ms），thinking 常驻，surprised 1.4s/冷却5s，happy 1.8s/冷却8s，grateful 1.6s/冷却6s；触发 turn/start→thinking、turn/end completed→happy / error→surprised、用户消息致谢/夸夸→grateful。情绪符号在右上角，气泡显示时上移22px让位。
+- B4 动效定版：v2 三形象待机眨眼 8 段约 375ms / 每 12s；猪团三层羽翼每 8s 扇一次、4 帧×150ms；happy ±1.8% @3.75，thinking 不缩放不呼吸，grateful 慢晃，surprised 420ms 单次弹；reduceMotion 关动效。
+- 调色：v2 softTint 加 warm>0 门槛，避免蓝色翅膀被跟着染色（JS canvas 与 C# overlay 同步）；设置 COMPANION_PREVIEWS.pig 用去星后的当前 SVG 重新生成 6 配色预览。
+- 气泡：云白改为暖奶白底 #FCF4（C# RGB 252,244）、棕描边、圆角 26、内边距 18/12、双层柔影，尾巴收窄拉长；保留 160ms 入场、情绪符号让位。
+- 文案：思考忙碌气泡「正在处理…」→「深度求索中…」。
+
+### 0.62.0 开发记录（2026-12-18）— T01 评测底座 + T02 变化区增量 OCR + T03 本轮接管/全停闩锁
+- **T01 统一评测/轨迹观测**：新增 `bench/e2e/{stats,session-log,micro,delta-ab,report}.mjs`、`tasks.json`、`README.md`。
+  - `stats.mjs`：nearest-rank p50/p95，`summarizeRuns` 成功率只算 boolean（null 不参与），缺失不补 0。`tests/test_bench_stats.mjs`。
+  - `session-log.mjs`：读 DSH `session.v4.jsonl(.zstd)` 的 turn/start、user/message、assistant/message(usage)、tool/call、tool/result、turn/end → 每 turn 的 `durationMs/firstFeedbackMs/firstCuaCallMs/modelCalls/toolCalls/cuaCalls/token/toolErrors/imageBlocks/Bytes/outcome`；推不出的 `success/firstActionMs/verifiedMs/retries` 写 null。真实会话日志解析器冒烟。
+  - 微基准（30 次/case，每次复制新路径绕缓存，真 OCR，关键标签全中）：conversation-2560 p50 **2103ms** / p95 **2750ms**；model-dialog-2560 p50 **1899ms** / p95 **2383ms**；60/60 关键标签命中。原始 JSONL 在 `bench/e2e/results/`，说明见 `docs/BENCHMARK.md`。
+  - `tasks.json` 是端到端任务设计（10 个场景 + 独立判据）；**真实模型 runner 与独立校验器还没完成**，不能报任务成功率。
+  - **轨迹管线样例（n=1，不算基准）**：subagent 写文件 `BENCH-OK-424` → 读回 → 汇报；Node 读文件字节独立判 success=true；`deriveTurns` 得到 durationMs 5661、firstFeedbackMs 2357、modelCalls 4、toolCalls 3、inputTokens 30369、outputTokens 566、cacheReadTokens 112448、toolErrors 0。记录在 `bench/e2e/results/t01-sample-trial.jsonl`。`session-log.mjs` 补认 subagent 的 `source.kind='agent-message'`（原来只认 `user`），有对应单测。
+  - **runner 尾端**：新增 `bench/e2e/record-from-session.mjs`：session 日志的某个 turn + 外部校验判定 → 可进 stats 的 run 记录。`--success true/false` 必须同时给 `--verified-by`（否则抛错）；`--verified-ms/--first-action-ms/--retries` 由校验器给。单测 `buildTrialRecord`。
+  - **e2e runner 入口调研**：`dsh --profile headless --json "<task>"`（`@deepseek-ai/dsh/lib/bin.js`）支持 `--json`、`--session-id`、`--permission-mode`、`--approval-policy`、`--add-dir`；仅验证了 `--help` 输出，未实施正式 runner。
+  - **T01 headless e2e runner 初版（2026-12-18）**：新增 `bench/e2e/runner.mjs` + `tasks.runner.json`（3 个可自动化任务：`file-write-marker` 文件字节校验、`file-read-answer` 答案含码校验、`screen-look-target` 用 runner 自己 OCR 出参考坐标比对答案）。隔离临时 DSH_HOME 的 headless profile（模型 provider 复制 + web-app cua.patch 的 insert + screen-act link 安装）跑通真实模型。`--runs 3`：9/9 success；duration p50/p95：file-write 4986/6461ms、file-read 1881/2602ms、screen-look-target 4270/4833ms；sample 的 modelCalls 2–3、inputTokens 约 640–1026/task。没有改真实 DSH 配置；临时 profile 的凭据副本已删（key 只进进程环境）。桌面 10 场景 fixture/校验器、20 次/任务、内存/CPU 采样仍未做。
+  - **第 4 个任务 `winform-read-code`**：新增 `bench/e2e/fixtures/winform-fixture.ps1`（WinForms 窗口 + 随机 `CODE` 标签 + `CONFIRM` 按钮），runner 支持 `fixture` 子进程启动/ready 文件等待/收尾 kill，verify 支持 `all`（`answerIncludes {{CODE}}` 且 `fileAbsent result.txt`）。n=1 通过但耗时 37927ms、modelCalls 12、toolCalls 11、toolErrors 2、inputTokens 12163、outputTokens 4192 —— 说明 cua 找 PowerShell 窗口不顺，最后靠 PowerShell UIA 读控件文本；只是桌面类任务初样。证据 `bench/e2e/results/e2e-runner-winform-n1.jsonl`。
+  - **进程采样**：runner 的 `runHeadless` 每 500ms 用 `Get-Process -Id <pid>` 采样 root WorkingSet 与 CPU 秒，记入 `peakWorkingSetMb` / `cpuSeconds`（只根进程，不含子进程）。`stats.mjs` 的 RUN_METRICS 加 `cpuSeconds`。样例 file-write n=1：peak 305MB、cpu 1.98s/2645ms 跑。
+  - **第 5 个任务 `winform-click-confirm`（失败记录）**：同一 WinForms fixture，要求点 CONFIRM，verify `fileContains result.txt clicked`。n=1 success=false（模型：电脑操控接口没能找到并接入该窗口），duration 108382ms、modelCalls 32、toolCalls 31、toolErrors 3、input 18270、output 12976、cacheRead 823232。cua 对 PowerShell 宿主窗口的接入是 blocker；失败被独立校验器如实记录。证据 `bench/e2e/results/e2e-runner-winform-click-n1.jsonl`。
+  - **第 6 个任务 `exefixture-read-code` + 授权 blocker 确认**：把 WinForms fixture 写成 C#（`bench/e2e/fixtures/winform-fixture.cs`）用 .NET Framework csc 编成 6KB 的 `winform-fixture.exe`，runner 的 fixture 支持 `exe` 直启。n=1 read 通过（24447ms、10 modelCalls、9 toolCalls、2 toolErrors、input 8208、output 2866、cacheRead 198464）。但读 tool/result 发现 cua 的 `getApp` 应用接入要走 `userQuestions.ask` 让用户同意，headless 没 answerer → `ToolCallError: no user-questions answerer accepted the request`。要跑桌面点击类任务需给隔离 headless 加测试用应答器或预写 CuaPermissionStore 的 always grant（本轮未做）。
+  - **测试用 headless 授权应答器**：新增 `bench/e2e/headless-approver/`（@local 包，只对 `cua-app-access` / `cua-system-input` 的 approval 问题回 `intent.approve`，其余 `next()`，不写持久授权；只装进隔离的临时 `DSH_E2E_HOME` profile，没装真实 profile）。重跑 `winform-click-confirm`：toolErrors 3→0（授权报错消失），但仍 success=false——模型说「目标窗口始终未显示为可见窗口，因此无法点击 CONFIRM；窗口随后关闭」，duration 181009ms、modelCalls 36、toolCalls 35、input 44313、output 16178、cacheRead 1479232。新 blocker：cua 视窗枚举看不到 WinForms 窗口。证据 `bench/e2e/results/e2e-runner-winform-click-approver-n1.jsonl`。
+  - **第 7 个任务 `exefixture-click-confirm`（通过，n=1）**：同一 prompt/verify 但 fixture 换成独立 `winform-fixture.exe`，在带测试应答器的隔离 profile 下 success=true：duration 12261ms、modelCalls 7、toolCalls 6、toolErrors 0、inputTokens 6838、outputTokens 509、cacheReadTokens 130816。确认点击链路能通；PowerShell 宿主窗口那次确实是 cua 看不到窗口。证据 `bench/e2e/results/e2e-runner-exefixture-click-n1.jsonl`。
+  - **第 8 个任务 `exefixture-fill-field`（通过，n=1）**：C# fixture 加 `TextBox` + `SUBMIT`（点击写 `text:<输入>`），prompt 填 `ZX-902` 后提交，verify `fileContains result.txt text:ZX-902`。success 1/1：duration 10275ms、firstFeedback 735ms、modelCalls 6、toolCalls 5、toolErrors 0、inputTokens 9361、outputTokens 697、cacheReadTokens 114048。证据 `bench/e2e/results/e2e-runner-exefixture-fill-n1.jsonl`。
+  - **exe-fixture n=3 基线**：三条 exefixture 任务各 3 次，9/9 success、toolErrors 0。duration p50/p95：read 6182/10796ms、click 12422/12966ms、fill 11352/18476ms。证据 `bench/e2e/results/e2e-runner-exefixture-n3.jsonl`。
+  - **第 9/10 个任务（各 n=1，通过）**：`exefixture-two-step`（CONFIRM→DONE 后填 STEP-42 点 SUBMIT，verify 含 clicked+text:STEP-42；duration 12584ms、8 modelCalls、7 toolCalls、0 errors、input 7846、output 794）与 `exefixture-close-dialog`（fixture 新增 CLOSE 按钮写 closed 后 Close；duration 8472ms、7 modelCalls、6 toolCalls、0 errors、input 6454、output 652）。
+  - **exefixture n=20 正式基线**：`--task exefixture-read-code,exefixture-click-confirm,exefixture-fill-field --runs 20` → 60/60 success。duration p50/p95：read 6699/10708、click 8551/12907、fill 11308/14807；modelCalls p50 6/p95 8；60 次中 1 次 toolError（read 组，重试后成功）。原始 `bench/e2e/results/e2e-runner-exefixture-n20.jsonl`。
+  - **two-step/close n=20 基线**：`--task exefixture-two-step,exefixture-close-dialog --runs 20` → 40/40 success、toolErrors 0。duration p50/p95：two-step 12897/17144ms、close 9212/11575ms。原始 `bench/e2e/results/e2e-runner-exefixture-two-close-n20.jsonl`。至此 5 条 exefixture 任务都有 n=20（100 条 trial）。
+  - **file/screen 小任务 n=20 基线**：`--task file-write-marker,file-read-answer,screen-look-target --runs 20` → 60/60 success。duration p50/p95：file-write 4509/6640、file-read 1570/2072、screen-look 4985/7585；toolErrors mean 0.133（file-write 组 20 次里 8 次报错后重试成功）。原始 `bench/e2e/results/e2e-runner-small-n20.jsonl`。至此 8/10 个自动化任务有 n=20 基线（160 条 trial）；PowerShell 宿主窗口的 2 个任务未跑 20，由 exefixture 的 read/click 替代。
+  - **第 11 个任务 `exefixture-copy-across-windows`（跨窗口复制，n=1 通过）**：runner 支持 `fixtures` 数组多 fixture；C# fixture 加 `-Left/-Top` 摆位；两窗口 A(x=120)/B(x=980) 同时显示，把 A 的 CODE 填入 B 输入框并点 SUBMIT，verify B 的 result 含 `text:<CODE>`。success 1/1，duration 20984ms、10 modelCalls、9 toolCalls、3 toolErrors、input 12425、output 1998、cacheRead 209600。证据 `bench/e2e/results/e2e-runner-exefixture-copy-n1.jsonl`。
+  - **T02 多场景 A/B `delta-scenarios.mjs`**（n=3/场景/模式）：7 个合成场景。`mergeSameBaselineLines()` 把区域 OCR 被切成 `DELTA`/`789` 的行合回一行；另把增量面积阈值从 0.30 收到 `INCREMENTAL_MAX_AREA_RATIO = 0.02`（dialog areaRatio 0.05、cover-line 0.022 现在回退全屏）。修后 add-text-bl 两种计数一致；add-text-tr/multi-two 的 removed 仍不一致（n=30 更正）；增量只在 add-text-bl 865ms(off 1875)、add-text-tr 826(1893)、multi-two 1551(1932) 生效；dialog 1776/1782、cover-line 1788/1862、cursor-dot 133/136、half-change 1609/1590 都回退/同路径。证据 `bench/e2e/results/delta-scenarios-n3.jsonl`。测试改用 2560 conversation 图；`npm test` 33/33。
+  - **第 12 个任务 `file-rename-fixture`（n=1 通过）**：RUN_DIR 里 `fixture-a.txt` → `bench-renamed.txt`，verify 新文件内容含 rename-me-QX-88 且旧文件不在。success 1/1：duration 4792ms、modelCalls 3、toolCalls 2、toolErrors 0、input 1128、output 559、cacheRead 45952。证据 `bench/e2e/results/e2e-runner-file-rename-n1.jsonl`。
+  - **全部有效任务 n=20**：two PowerShell 宿主窗口任务标 `deprecated:true`（默认跳过，被 exefixture 替代）；copy/rename 补 n=20：`--task exefixture-copy-across-windows,file-rename-fixture --runs 20` → 40/40 success。duration p50/p95：copy 14222/17691ms、rename 3697/5648ms；toolErrors mean 0.2 / 0。至此 10 个有效自动化任务都有 n=20（总计 200 条 n=20 trial）。原始 `bench/e2e/results/e2e-runner-copy-rename-n20.jsonl`。
+  - **全进程树采样**：`runHeadless` 每 1000ms 用 CIM `Win32_Process` 按 ParentProcessId 从子进程 pid 递归求和（root+后代）WorkingSetSize 与 Kernel/UserModeTime → 新字段 `peakTreeWorkingSetMb`/`treeCpuSeconds`；stats 加这两项。样例 exefixture-click-confirm n=1：root 321MB/2.45s vs 整树 1357MB/4.25s（根进程会严重低估）；file-write n=1 root≈树。之前 n=20 的 tree 字段为 null（跑得早，没重跑）。
+  - **T02 n=30 正式 A/B**：3 个增量场景各 30 次：add-text-bl off 1839/1880 → on 815/867ms；add-text-tr 1939/2571 → 807/1184；multi-two 1992/2200 → 1616/1779。回看发现 add-text-tr/multi-two 的 removed 计数仍不一致（off 2/4 vs on 1/2），之前只核了 added；「结果完全等价」仍未过。证据 `bench/e2e/results/delta-scenarios-active-n30.jsonl`。
+  - **retries 指标**：`session-log.mjs` 定义重试＝同一 turn 中 isError 之后再次发出同名+同 arguments 的 tool/call；回填 228 条 trial。`stats.mjs` 加语音计时占位字段（全 null=未测量）。`npm test` 34/34。
+- **T02 变化区增量 OCR**：`lib/ocr.mjs` 新增 `buildIncrementalRegions()`、`tryIncrementalDelta()`；`lookDelta(key)` 在「小变化」时只 OCR 变化区并把没受影响的旧行拼回来。
+  - 条件：同尺寸、非 scene-cut、区域数 ≤24、面积比 ≤0.30；与变化区相交的旧行整行纳入；区域 OCR 读不到字/抛错/面积过大 → 自动回退整屏旧路径。默认开，`SCREEN_ACT_OCR_INCREMENTAL=0` 可关。
+  - A/B（conversation-2560 左下叠加 DELTA 789，n=6 每模式，只计第二次 lookDelta）：旧 p50 2753/p95 2861ms → 新 p50 **1146**/p95 **1169ms**（58.4% / 40.9%）；added/changed/removed 结果一致。只证明该合成小变化样本，不是整项任务加速；`targets`/`query` 路径未改。
+  - 测试：`tests/test_ocr_incremental.mjs`（小变化走增量 + 环境变量回退）。
+- **T03 本轮接管/全停闩锁**：新增 `lib/interrupt-gate.mjs`（每会话 Map 的闩锁 + 当前 turn 跟踪，纯逻辑可单测）。`index.js`：session/event 记 turn；`INPUT_IDLE` 在 cua 正在执行且用户 600ms 内动过键鼠 → 置 `user-input` 闩锁并取消 owner 本轮；`stopFromOverlay` 在 cancel 前置 `stop` 闩锁；`tools/pre-execute` 遇到已闩锁会话直接拒绝 `cua_run_code`，原 1.2s 等待超时也置锁；`tools/execute` 统计执行中的 cua 数。
+  - 源码核对（DSH 0.3.0-rc.4 asar）：`dsh-ptc-runtime-node/lib/index.js` 的 evaluation abort → terminate（约 1161–1220 行）；`dsh-tool-registry-ptc/lib/index.js` 的 runController/runOver 在 515+ 行；`dsh-cua/lib/index.js` 870+ 行有 abort 后 releaseAfter。
+  - **真机探针（1 次，只读、只写本地日志）**：`screen_act_background` 起后台 cua_run_code 每 250ms 写日志 → `screen_act_background cancel` → 后台 tool/result `execution canceled`，turn/end `aborted`；取消→abort **3048ms**，取消→最后日志 **2940ms**，之后 8s 日志停增（46 行）。**取消成立但 ~3s 延迟，T03 的 300ms 目标未达**（需要 DSH/PTC 侧改进；具体数据在 `docs/BENCHMARK.md`、`bench/e2e/results/t03-cancel-probe.json`）。owner 轮次 INPUT_IDLE 闩锁路径仍只有单测，未实机跑 20 次。
+  - 3 秒延迟定位：DSH `dsh-ptc-runtime-node` 默认 `stopGraceMs: 3000`（lib/index.js:82–83），`interruptEvaluation` 先等 `stopGraceMs` 再 terminate（1266–1287、1215–1220）；不查 AbortSignal 的普通 JS 循环会吃满 3s（实测 3048ms 对上）。没改 DSH 配置。**真实键鼠驱动的 owner 轮次 20 次验收仍未做**；owner 的闩锁+取消接线段已有假 ctx 接线测试。
+  - **owner 注入键负对照**：在 owner 自己这一轮跑 30s `cua_run_code` 循环，同时 PowerShell `keybd_event(VK_F24)` 注入一次按键 → 循环照常跑完（122 行日志到 done，没有取消）。因为 `lib/overlay/Overlay.cs:1756-1784` 的钩子只统计非注入输入（`(info.flags & 0x3)==0`），注入键被过滤、`INPUT_IDLE` 的 idle 一直很大 → `v<600` 不成立。结论：合成注入不能代替真实用户输入；真实键鼠验收仍需人工。证据 `bench/e2e/results/t03-owner-inject-probe.json`。
+  - **owner 真实键鼠验收（1 次，通过）**：用户按指示在 owner 本轮 60s `cua_run_code` 写日志循环中用真实鼠标/键盘动了一下 → tool/result `execution canceled`、turn/end `aborted (user)`；call→abort 3710ms、最后 tick→abort 90ms、无 done 行。验证了 `INPUT_IDLE<600 → 闩锁 → cancel` 的真实路径（1 次）。准确输入时刻未记录，不能算输入→停止延迟；20 次验收仍未做。证据 `bench/e2e/results/t03-owner-real-input-probe.json`。
+  - **用户决定（T03 300ms）**：选 B —— 不改 DSH `stopGraceMs`，300ms 目标记为未达；不做改配置实验。
+  - 测试：`tests/test_interrupt_gate.mjs`（纯状态机）+ `tests/test_interrupt_wiring.mjs`（假 ctx 调真实 `apply()`，驱动 session/event、tools/execute、INPUT_IDLE、tools/pre-execute、stopFromOverlay 的接线：cua 在途才取消、只取消一次、闩锁拒绝、新用户消息解锁、全停置锁）。`npm test` **33/33**；`node scripts/check-syntax.mjs` 55 文件 0 失败。
+  - 本轮**没有** commit / push / 发版；版本号仍 0.61.2。
+
 ## 0.61.2 — rc.4 回归记录 + 语音状态文案单测 + CI DSH 加载冒烟
 - **A**：COMPAT 补本机 **DSH 0.3.0-rc.4** 升级后的实测：selfcheck 全过；真实回归 screen_look 75 行 / 2751ms、targets 2/2、screen_hud(status/say/hint) 成功、设置 → 小助手设置正常打开（语音组件 v1 已安装）、CUA 截图可用。另记干净环境：临时 DSH_HOME + 全新 web profile 从 npm 装 0.61.1 → setup → selfcheck ok:true（6 项 warn 预期）。
 - **D**：rc.4 语音冒烟——speak / stop 正常；listen-test 5s 静音 → 没听到说话（VAD 正常）；selftest 本地 TTS→ASR 文本一致（1672ms）；测完把语音开关关回。
@@ -877,3 +946,39 @@
 - 首个版本：CUA 窗口截图 → 本地 RapidOCR → 每行文字与中心点像素坐标。
 - 支持 `query` 过滤、`region` 局部识别、同图内存缓存。
 - 支持 `key` 差分：画面逐像素相同即一句话；有变化时做文本级差分，只返回新增 / 改动 / 消失的行。
+
+## 更正与补充（T02 真值 / e2e A/B）
+- removed 差异根因经真值核对：off 全屏在换图后漏检应保留的小字 `C+`/`G`，on 增量保留正确 → 不是增量残留。
+- 端到端 A/B（n=20/组×3）：read on/off 7799/8004 p50、two-step 10587/12923，均成功 20/20；locate on 0/20（坐标 198,1465 vs 195,1466，精确判据不过，偏差约3.16px）；screen_look 累计耗时 on 明显更低（4741 vs 5572 等）。不能宣称整任务稳定提速 20–30%。
+- 首次大弹窗 fixture（area .05）实测回退 full，记录改名为 e2e-delta-ab-dialogfallback-*，不作为 A/B。
+
+## locate 真值重评 + T01-A 收尾
+- 像素真值：BENCH-DIALOG 42 bbox (45,1453)-(351,1477)，中心 (198,1465)。
+- 原 e2e-delta-ab-1.jsonl 的 locate 0/20 保留并标 verifier_invalid；rescored 副本：on 20/20 误差 0px，off 20/20 误差 3.16px，两者都在目标 bbox 内 → 原判是 verifier 过严；真实点击结果 N/A（静态截图）。
+- T01-A 完成；T01-B 仍留 background/stop/takeover/voice 未完成。代表性 tree 采样 n=1：two-step 1400MB vs root 357MB；file-write 344 vs 348MB；tree 开关单次耗时对比噪声大无结论（DSH_E2E_NO_TREE=1 可关）。历史 200 条 tree 字段仍 null。
+- 文档口径：locate 重评只代表 1 张静态图（增量与真值中心一致、全屏差 3.16px、都在 bbox 内），不构成“增量普遍更准”；几何命中≠真实点击成功；root-only 数据不可横向比较（two-step 357MB vs 1400MB）。
+
+## 稳定性与诊断 P0 进展（2026-12-18）
+- 修复 takeover-trace 写完一条后不释放 active 的 bug（否则同进程后续 latch 永远不写 trace）。
+- pre-execute 超时 latch、stopFromOverlay 现在也写 trace；screen_act_check 增加 T03 状态（activeTurn/latched/cuaExecInFlight/最近 REAL_INPUT/latch/traces）。自检通过。
+- 稳定性/诊断：新增 t03-orphan-abort 诊断 + tests/test_takeover_trace.mjs（3 条）；npm test 37/37。
+- 新增 tests/test_stability_diag.mjs：stop-overlay 写 trace + 解锁验证；npm test 39/39。
+- 稳定性诊断：新增 pre-execute-deny / orphan-abort 假 ctx 测试、测试用 overlay 会话钩子；test_stability_diag 现 4 条，npm test 40/40。
+- T03 动作类型：click 3 / type 3（一次 309ms 逻辑异常）/ scroll 7 / thinking idle-latch 1；注入负对照 0 新增；恢复队列假 ctx 3 轮通过；npm test 41/41。
+- 稳定性 P1 进展：watchdog kill/restart 实测通过（pid 14848→27356，4s）；error-classify + tests 42/42；exportDiagnostics preview + 脱敏 + t03；traceId；heartbeat。
+- S7 1h soak：691 条；WS p50 2459/p95 2754/max 3092MB；handles 3703→3702；8进程恒定。
+- T05 可信完成回执初版：scheduleBackgroundReceipt(owner idle 后只发一次；receipt id/status/summary/verified=false；不 sc.prompt；result 带 receipt)；tests/test_background_completion 2 条，npm test 44/44。
+- T05 真实 20 次 receipt：20/20 done、重复0、idleToReceiptMs p50 1ms/p95 5ms（max 6）；全部 verified=false。bg-21 取消测试进行中。
+- T05 收尾：bg-21 取消→已停止回执；recordBackgroundEvidence 接口 + verified 字段/已验证文本；tests/test_background_completion 3 条，npm test 45/45。
+- 审美 P0：B1 agent-stream 旁路兜底；B2 jumpBottom 纯图标 28px+padding 34；B3 光效颜色名写实+警示红保留；B11 权限同步 2s 节流；B12 permission focus 仅 focus-visible 出框。client 重建，tests fail 0。
+- 审美 P1 部分：六主色（+旧配色迁移）与 <details> 收纳（B8/B9 未含自选色；B6/B4 未做）。
+- 审美 P1：B6 等待光效初版 WAITING 紫色（LookGlowForm/Overlay/host gates→LOOK WAITING 300000）。
+- B9：companionCustomColor + custom hex 传 overlay（C# 染色支持）；六主色一行 + Q 版调色板自绘 SVG 入口 + 大预览 HSL filter。
+
+- B5 看屏光：LookGlowForm 按状态呼吸（ocr/native 慢 5.5s，hint 快 2.1s，waiting 1.5s 双峰心跳），颜色过渡 240ms 时间常数，reduceMotion 冻结相位/星尘/淡入淡出与呼吸。overlay-a50a94cf5513.exe。
+
+- B6 状态光效改窗框式：LookGlowForm.RenderGlow 不再是宽 96px 的厚边光/流动彗头/星尘，改为贴屏幕内缘的 1–3px 细实芯线 + 很窄柔晕（圆角16），按场景保留绿/黄/紫/红分色；B5 呼吸与 240ms 过渡保留。overlay-eaf2ad3ddae9.exe。
+
+- B10 朝向倾斜：悬停按光标左右 ±3°、拖动按 dragVelX ±6°，companionTilt 平滑（dt*12）并用 Graphics 绕圆心旋转绘制；不改 compCx/Cy 与命中区，quiet/临时安静/reduceMotion 禁 tilt。overlay-9009f2044680.exe。
+
+- v2 情绪切换眨眼过场：mood 变化时 blinkBridgeAt 启动，复用 blink1/2/3/blinkclosed（约 300ms），标准档且非 quiet/临时安静/reduceMotion 才启用；不改气泡/光效/单击/长按；overlay-ccf82f7829cf.exe。

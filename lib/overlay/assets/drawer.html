@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <link rel="stylesheet" href="katex/katex.min.css?v=0.29.8">
-<link rel="stylesheet" href="drawer.css?v=0.33.7">
+<link rel="stylesheet" href="drawer.css?v=0.61.6">
 </head>
 <body>
   <main id="panel" aria-label="对话抽屉">
@@ -30,7 +30,7 @@
     <div id="permissionmenu" hidden></div>
     <div id="transcriptWrap">
       <section id="transcript" role="log" aria-live="polite"></section>
-      <button id="jumpBottom" type="button" hidden><span aria-hidden="true">↓</span> 回到底部</button>
+      <button id="jumpBottom" type="button" hidden aria-label="回到底部" title="回到底部"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M5 9l7 7 7-7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
     </div>
     <section id="queueCard" class="gate-card queue-card" aria-live="polite" hidden></section>
     <section id="authNotice" class="gate-card auth-notice" aria-live="polite" hidden></section>
@@ -55,6 +55,6 @@
   </main>
   <script src="katex/katex.min.js?v=0.29.8"></script>
   <script src="highlight.min.js?v=0.32.0"></script>
-<script src="drawer.js?v=0.33.7"></script>
+<script src="drawer.js?v=0.61.4"></script>
 </body>
 </html>
