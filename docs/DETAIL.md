@@ -156,7 +156,7 @@ screen-act 的「眼睛」是 `screen_look`，「手」是官方 CUA（`cua_run_
 - **Ctrl+Alt+Space** — 一行输入条，把话直接发到接入的会话
 - **Ctrl+Alt+S** — 全停当前任务
 - **Ctrl+Alt+V** — 语音输入（可选，默认不占麦）：说完自动停，可自动朗读回复
-- **后台任务** — `screen_act_background` 把长任务放进独立会话，当前对话不等待
+- **后台任务** — `screen_act_background` 把长任务放进独立会话，当前对话不等待。可选传 `verifyPath`（应产出的文件绝对路径）和 `verifyContains`（期望文本）：任务完成后插件自己读文件独立检查，通过的回执才显示「已验证」
 - 全局热键可以在设置里修改或关闭
 
 ## 怎么用

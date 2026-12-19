@@ -158,7 +158,7 @@ screen-act 不只是用来提示的。**它负责看，官方 CUA 负责做**—
 - **置顶 + 托盘**：被窗口盖住会重新站到最上；托盘状态通知默认关闭，打开后圆团被挡住时才在托盘报状态（是否显示系统通知还取决于 Windows 勿扰等设置）
 - **全局热键**：`Ctrl+Alt+Space` 输入条、`Ctrl+Alt+S` 全停、`Ctrl+Alt+V` 语音输入
 - **语音默认关闭**：要用语音请到 设置 → 小助手设置 → 语音 里打开；不开就完全不会占麦
-- 长任务可以放到后台独立会话：`screen_act_background`
+- 长任务可以放到后台独立会话：`screen_act_background`（start 可选 `verifyPath` / `verifyContains`：完成后插件读文件独立检查，回执 `verifiedBy:file-check`）
 
 ### 🔔 授权不悄悄：只看悬浮会话框也知道要批准
 

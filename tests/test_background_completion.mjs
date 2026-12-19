@@ -103,3 +103,63 @@ test('T05: recordBackgroundEvidence(verified:true) → 回执 verified=true / �
     assert.doesNotMatch(rec.receipt.text, /未验证/)
   } finally { for (const c of h.cleanups) { try { c() } catch { } } }
 })
+
+test('T05 v2: start 带 verifyPath/verifyContains → 插件读文件独立检查 → verified=true (file-check)', async () => {
+  const { mkdtempSync, writeFileSync, rmSync } = await import('node:fs')
+  const { join } = await import('node:path')
+  const { tmpdir } = await import('node:os')
+  const dir = mkdtempSync(join(tmpdir(), 'screen-act-t05-verify-'))
+  const file = join(dir, 'out.txt')
+  writeFileSync(file, 'BENCH-OK from background task')
+  __overlayTest.backgroundTasks.clear()
+  const h = makeCtx()
+  h.sc.state = async () => ({ running: false, queue: [] })
+  apply(h.ctx, { ownerSessionId: 'owner-v1', autoStart: false, voiceEnabled: false, takeoverGuard: true })
+  try {
+    const bg = h.tools.get('screen_act_background')
+    const r = await bg.execute({ action: 'start', text: '写 out.txt', verifyPath: file, verifyContains: 'BENCH-OK' })
+    assert.equal(r.ok, true)
+    const emit = (sid, ev) => h.handlers.get('session/event')[0]({ id: sid }, ev)
+    emit('bg-session-1', { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'done' }] } } })
+    emit('bg-session-1', { type: 'turn/end', data: { reason: { kind: 'completed' } } })
+    await sleep(300)
+    const rec = __overlayTest.backgroundTasks.get('bg-session-1')
+    assert.equal(rec.receipt.verified, true, '文件存在且含指定文本 → 回执 verified=true')
+    assert.equal(rec.receipt.verifiedBy, 'file-check')
+    assert.match(rec.receipt.text, /已验证/)
+    assert.doesNotMatch(rec.receipt.text, /未验证/)
+    assert.equal(rec.evidence.verified, true)
+    assert.match(String(rec.evidence.detail), /含指定文本/)
+    assert.equal(h.promptCalls.length, 1, '验证不新起模型回合')
+  } finally {
+    for (const c of h.cleanups) { try { c() } catch { } }
+    try { rmSync(dir, { recursive: true, force: true }) } catch { }
+  }
+})
+
+test('T05 v2: verifyPath 文件不存在 → verified 保持 false（证据 detail 说明），不伪称已验证', async () => {
+  const { mkdtempSync, rmSync } = await import('node:fs')
+  const { join } = await import('node:path')
+  const { tmpdir } = await import('node:os')
+  const dir = mkdtempSync(join(tmpdir(), 'screen-act-t05-missing-'))
+  const file = join(dir, 'missing.txt')
+  __overlayTest.backgroundTasks.clear()
+  const h = makeCtx()
+  h.sc.state = async () => ({ running: false, queue: [] })
+  apply(h.ctx, { ownerSessionId: 'owner-v2', autoStart: false, voiceEnabled: false, takeoverGuard: true })
+  try {
+    const bg = h.tools.get('screen_act_background')
+    await bg.execute({ action: 'start', text: '写 missing.txt', verifyPath: file })
+    const emit = (sid, ev) => h.handlers.get('session/event')[0]({ id: sid }, ev)
+    emit('bg-session-1', { type: 'turn/end', data: { reason: { kind: 'completed' } } })
+    await sleep(300)
+    const rec = __overlayTest.backgroundTasks.get('bg-session-1')
+    assert.equal(rec.receipt.verified, false)
+    assert.match(rec.receipt.text, /未验证/)
+    assert.equal(rec.evidence.verified, false)
+    assert.match(String(rec.evidence.detail), /检查失败|不存在/i)
+  } finally {
+    for (const c of h.cleanups) { try { c() } catch { } }
+    try { rmSync(dir, { recursive: true, force: true }) } catch { }
+  }
+})

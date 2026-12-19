@@ -1,4 +1,4 @@
-// screen-act v0.63.3 · local-first desktop presence, aesthetics and stability batch
+// screen-act v0.63.4 · local-first desktop presence, aesthetics and stability batch
 /**
  * screen-act · Host 插件
  *
@@ -17,7 +17,7 @@ import { statusPhraseForEvent, createStatusPhraseGate } from './lib/status-phras
 import * as takeoverTrace from './lib/takeover-trace.mjs'
 import { classifyError } from './lib/error-classify.mjs'
 import { readFile, writeFile, unlink } from 'node:fs/promises'
-import { existsSync, readdirSync, readFileSync, mkdirSync, writeFileSync, rmSync, renameSync, appendFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, statSync, mkdirSync, writeFileSync, rmSync, renameSync, appendFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { homedir, release, tmpdir } from 'node:os'
@@ -1863,7 +1863,7 @@ function _findBackground(idOrSession) {
   return null
 }
 
-async function startBackgroundTask(text) {
+async function startBackgroundTask(text, verify = {}) {
   const sc = screenHostCtx?.get?.('sessionController')
   if (!sc || typeof sc.create !== 'function' || typeof sc.prompt !== 'function') return { ok: false, text: 'sessionController 不可用' }
   const taskText = String(text || '').trim()
@@ -1880,6 +1880,7 @@ async function startBackgroundTask(text) {
   const rec = {
     id: 'bg-' + (++backgroundSeq), sessionId: sid, status: 'running',
     task: taskText.slice(0, 200), lastText: '', startedAt: Date.now(), finishedAt: 0,
+    verifyPath: String(verify?.path || '').trim(), verifyContains: typeof verify?.contains === 'string' ? verify.contains : '',
   }
   backgroundTasks.set(sid, rec)
   scheduleDrawerPush(0)
@@ -1915,6 +1916,7 @@ function handleBackgroundEvent(sid, event) {
     rec.finishedAt = Date.now()
     scheduleDrawerPush(0)
     if (rec.status === 'done') { try { sendOverlay('TOAST 后台完成 · ' + rec.task.slice(0, 20)) } catch { } }
+    if (rec.status === 'done' && rec.verifyPath) { try { verifyBackgroundFile(rec) } catch { } }
     scheduleBackgroundReceipt(rec)
   }
 }
@@ -1966,6 +1968,28 @@ function recordBackgroundEvidence(idOrSession, info) {
     at: Date.now(),
   }
   return { ok: true, verified, verifiedBy: rec.evidence.verifiedBy }
+}
+
+/** T05：`screen_act_background start` 的 verifyPath/verifyContains → 插件自己读文件做确定性独立检查
+ *  （不信模型自述）。文件存在且（若有）含指定文本才 verified=true。 */
+function verifyBackgroundFile(rec) {
+  if (!rec || !rec.verifyPath) return
+  let verified = false
+  let detail = ''
+  try {
+    const st = statSync(rec.verifyPath)
+    if (!st.isFile()) detail = '不是文件：' + rec.verifyPath
+    else if (rec.verifyContains) {
+      if (st.size > 8 * 1024 * 1024) detail = '文件超过 8MB，未做内容检查'
+      else {
+        verified = readFileSync(rec.verifyPath, 'utf8').includes(rec.verifyContains)
+        detail = verified ? '文件存在且含指定文本' : '文件存在但不含指定文本'
+      }
+    } else { verified = true; detail = '文件存在' }
+  } catch (error) {
+    detail = '检查失败：' + String(error?.message ?? error).slice(0, 200)
+  }
+  try { recordBackgroundEvidence(rec.id, { verified, verifiedBy: 'file-check', detail }) } catch { }
 }
 
 /** owner 的 turn/end 到达 = 这一刻 owner 已经空闲，直接 flush 待发回执，不等下一次 250ms 轮询（自动 goal_round 紧接着来时会错过空闲窗）。 */
@@ -4017,6 +4041,8 @@ const BACKGROUND_TOOL = {
     '双轨：把耗时/独立的后台任务派到一个新建的普通 DSH 会话里执行，不占用当前对话，也不修改 owner。' +
     'action=start：text 传任务，立即返回 backgroundId 和 sessionId；list：查看所有后台任务；' +
     'result：id 传 backgroundId 或 sessionId，取回该任务最后一段 assistant 正文；cancel：id 传 backgroundId 或 sessionId，取消执行。' +
+    '可选 verifyPath / verifyContains（action=start）：声明任务应产出的文件绝对路径与（可选）必须包含的文本；' +
+    '完成后插件自己读文件做独立检查，通过则回执 verified=true（verifiedBy=file-check）。' +
     '后台会话会出现在主窗口侧栏，是真正的 DSH 会话；结果不会自动插进当前对话，用 result 取。',
   parameters: {
     type: 'object',
@@ -4024,6 +4050,8 @@ const BACKGROUND_TOOL = {
       action: { type: 'string', enum: ['start', 'list', 'result', 'cancel'] },
       text: { type: 'string', description: 'start 的任务内容' },
       id: { type: 'string', description: 'backgroundId 或 sessionId（result / cancel 用）' },
+      verifyPath: { type: 'string', description: '可选（start）：该任务应产出的文件绝对路径；完成后插件读它做独立检查（file-check）' },
+      verifyContains: { type: 'string', description: '可选（start）：verifyPath 文件必须包含的文本' },
     },
     required: ['action'],
     additionalProperties: false,
@@ -4032,7 +4060,7 @@ const BACKGROUND_TOOL = {
   timeoutMs: 60_000,
   async execute(args) {
     const a = String(args?.action ?? '')
-    if (a === 'start') return await startBackgroundTask(args?.text)
+    if (a === 'start') return await startBackgroundTask(args?.text, { path: args?.verifyPath, contains: args?.verifyContains })
     if (a === 'list') {
       const list = [...backgroundTasks.values()]
       return { ok: true, text: list.length ? list.map((t) => `${t.id} · ${t.status} · ${shortSessionId(t.sessionId)} · ${t.task.slice(0, 80)}`).join('\n') : '没有后台任务' }

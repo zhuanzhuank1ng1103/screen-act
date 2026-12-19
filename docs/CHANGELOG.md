@@ -2,6 +2,15 @@
 
 > **对账提醒（2026-12-19）**：本文件是追加式开发记录，不是现状验收单。早期条目之间、早期条目与当前源码之间可能有冲突——例如 T01 任务数、T02 阈值、B4/B6 的“未做/已做”、B3 的颜色文案、复用的 B 编号、旧的大小上限和旧光效说法，都只能当历史线索。现状只以前源码、`npm test` 当前输出和实机证据为准；未在最新条目里写清“怎么验的”，就不能按已验收引用。
 
+## 0.63.4 — 2026-12-20（本地候选，待真实端到端验证）
+
+T05 独立验证入口：`screen_act_background start` 可带 `verifyPath` / `verifyContains`。
+
+- 后台任务 turn/end(done) 时，插件自己 `statSync`/`readFileSync` 检查该文件：存在（且含期望文本）→ 调 `recordBackgroundEvidence(..., {verified:true, verifiedBy:'file-check', detail})` → 回执 `verified=true` /「已验证」；缺失 / 不含 / 检查失败 → verified=false 并在 evidence.detail 说明。不看模型自述。
+- 文件 >8MB 跳过内容检查；只读，不执行任何命令。新增 `statSync` import、`verifyBackgroundFile(rec)`；turn/end 的 done 分支调用。
+- 测试：`tests/test_background_completion.mjs` 加 2 条（命中→verified=true/file-check；文件缺失→verified=false+detail）；npm test 75/75、check 68/0。
+- 边界：还没跑真实后台任务的端到端（收到 verified=true 回执）；目前是自动测试的假 ctx。0.63.4 本地候选，未发布。
+
 ## 0.63.3 — 2026-12-20
 
 T03 v3：按 DSH CUA 的 input 语义，“只在真正用系统鼠标/键盘时”才保护。
