@@ -517,6 +517,36 @@ const TOOL = {
       }))
     }
     if (Array.isArray(args?.targets) && args.targets.length > 0) {
+      // S4（v2）：targets + window → 先试 UIA（有名字的控件，~350ms）；全部 target 都被控件名包含式命中才用；
+      // 否则回退原来的 OCR targets（比如 target 是屏幕正文文字而不是控件名）。
+      if (typeof args?.window === 'string' && args.window.trim() && args.region === undefined && args.elements !== true) {
+        try {
+          const uia = await readElements({ window: args.window, maxElements: args.maxElements ?? 120, types: args.types })
+          if (uia.ok) {
+            const conv = await elementsInShot(shot, uia)
+            const norm = (s) => String(s).toLowerCase().replace(/\s+/g, '')
+            const hit = conv.elements.filter((e) => args.targets.some((t) => norm(e.name).includes(norm(t))))
+            const allFound = args.targets.every((t) => conv.elements.some((e) => norm(e.name).includes(norm(t))))
+            if (allFound && hit.length) {
+              const body = hit.map((e) => `[${e.type}] ${e.name} (${e.x},${e.y},${e.w},${e.h})${e.enabled ? '' : ' 不可用'}`)
+              const head = `${conv.width}×${conv.height} · UIA ${uia.elapsedMs}ms · targets 全命中 · 坐标为中心点=(x+w/2, y+h/2)/截图像素（UIA-first）`
+              return finalize({
+                mode: 'targets',
+                then: 'uia',
+                width: conv.width,
+                height: conv.height,
+                elapsedMs: uia.elapsedMs,
+                window: uia.window,
+                total: uia.total,
+                count: args.targets.length,
+                missing: [],
+                elements: hit.map((e) => ({ ...e, cx: Math.round(e.x + e.w / 2), cy: Math.round(e.y + e.h / 2) })),
+                text: `${head}\n${body.join('\n')}`,
+              })
+            }
+          }
+        } catch { }
+      }
       return finalize(await lookTargets(shot, {
         targets: args.targets,
         stateKey,
