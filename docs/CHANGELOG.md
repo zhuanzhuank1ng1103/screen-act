@@ -14,7 +14,7 @@ T05 独立验证入口：`screen_act_background start` 可带 `verifyPath` / `ve
 - T02 targets 增量真实截图验证（2026-12-20）：Edge 2560×1528 两张真图 diff=scene-cut→回退全屏（符合设计）；加小块变体 minor 0.004/1 region → 全屏 2638ms vs 增量 663ms，3/3 命中（T04DELTA 123）。
 - T04 小提示（0.63.4）：`screen_look elements` 拿到 0 个控件（uia.total===0，如 QQ）时，文本追加一行提示：改用官方 CUA 的 accessibility tree 或 OCR（实测 QQ 0 控件 / official 576 行）。
 - **T02 小项（0.63.4）**：`screen_look` 的 `targets` 带 `key` 时也走增量 —— 新增 ocr.mjs `lookAllWithState`（与 lookDelta 共用 screenState：小变化只 OCR 变化区并与旧行合并；逐像素相同直接复用）；index.js 把 stateKey 传给 lookTargets；返回值加 `incremental`。不带 key 的 targets 仍全屏。测试：test_ocr_incremental 加 1 条；**npm test 76/76**、check 68/0。- 测试隔离（2026-12-20）：回执写文件路径可用 `SCREEN_ACT_T05_RECEIPTS_DIR` 覆盖；`tests/test_background_completion.mjs` 用临时目录（实测真实 `t05-receipts.jsonl` 359→359 行不变，不再污染证据文件）。
-- **真实端到端（2026-12-20 03:12–03:14，n=1）**：`screen_act_background start` 带 verifyPath/verifyContains → `bg-1 · done` → 目标文件 20 字节含 `BENCH-T05-VERIFY-OK` → turn/end 后回执 `verified:true, verifiedBy:"file-check", evidence.detail:"文件存在且含指定文本", idleToReceiptMs:5, text:"后台任务完成 · bg-1 · OK · 已验证"`。前置：模型 provider 从 nn1 换 zz4 后才能调起 screen_act_background。仍只 1 次样本；0.63.4 本地候选，未发布。
+- **真实端到端（2026-12-20 03:12–03:14，n=1）**：`screen_act_background start` 带 verifyPath/verifyContains → `bg-1 · done` → 目标文件 20 字节含 `BENCH-T05-VERIFY-OK` → turn/end 后回执 `verified:true, verifiedBy:"file-check", evidence.detail:"文件存在且含指定文本", idleToReceiptMs:5, text:"后台任务完成 · bg-1 · OK · 已验证"`。（更正）此前「要换 zz4 才能调起」是误判：nn1/zz4 的 request/header 都是 65 个工具且 schema 相同；当时 nn1 下没调用到是我没真正发出该调用。之后 nn1 下 screen_act_background list 成功。仍只 1 次样本；0.63.4 本地候选，未发布。
 
 ## 0.63.3 — 2026-12-20
 
