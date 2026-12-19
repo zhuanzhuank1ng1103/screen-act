@@ -208,7 +208,7 @@ screen_hud({ action: 'hint', x: 640, y: 360, label: '点：保存' })
 
 `screen_look` 的参数按需用：`targets` 只查目标、`marks: true` 给候选画框编号、`expect` / `expectGone` 验证操作结果、`key` 只报屏幕变化、`elements: true, window` 用系统 UIA 找没文字的图标控件、`crop` / `grid` 看局部。
 
-回归：`npm test`（当前 45 条：坐标换算、OCR 快照与增量、client 构建一致、HELLO 协议、Config schema、voice 清单/状态、诊断 zip、T01 统计与 trace 解析、T03 本轮闩锁/trace/stability 接线、后台回执等）。
+回归：`npm test`（当前 78 条：坐标换算、OCR 快照与增量、client 构建一致、HELLO 协议、Config schema、voice 清单/状态、诊断 zip、T01 统计与 trace 解析、T03 v3 接管/全停 接线、后台回执 file-check 等）。
 
 评测：本地 OCR 微基准与 DSH 会话日志的逐 turn 轨迹解析在 `bench/e2e/`（`npm run bench:micro`、`npm run bench:report -- <jsonl|zstd>`）；口径、已有基线与未完成项见 [bench/e2e/README.md](bench/e2e/README.md) 和 [docs/BENCHMARK.md](docs/BENCHMARK.md)。
 

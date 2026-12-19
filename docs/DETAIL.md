@@ -59,7 +59,7 @@ screen-act 的「眼睛」是 `screen_look`，「手」是官方 CUA（`cua_run_
 | 点某个按钮 | `targets: ['保存', '取消']` | 只要目标的坐标；名称近似也能认 |
 | 不确定目标长什么样 | `marks: true` | 候选文字画框编号的标注图 |
 | 点完有没有生效 | `expect` / `expectGone` | 逐条说「出现了 / 已消失 / 还在」 |
-| 只想看变化 | 传 `key`（如 `win.windowId`） | 与上次同屏相比，只报新增、改动、消失 |
+| 只想看变化 | 传 `key`（如 `win.windowId`） | 与上次同屏相比，只报新增、改动、消失；`targets` 带 `key` 也走增量 OCR |
 | 图标按钮没文字 | `elements: true, window` | 系统 UIA 给控件名和矩形 |
 | 一小块看不清 | `crop` 放大 / `grid` 先看编号格 | 局部放大图或 A1..D3 取景图 |
 
