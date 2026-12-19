@@ -4,6 +4,8 @@
 
 ## 0.63.5 — 2026-12-20（本地候选）
 
+- S5 图像预算 guidance：能 UIA elements 的别截图；要截图只 region/crop 小块、别反复整屏 inspect。
+
 - S4 UIA-first targets 自动路由：screen_look({targets, window}) 先 UIA elements（357ms 全命中）→ 全命中就返回（then:uia）；否则回退 OCR（实测 2113ms fallback）。
 
 - S1/S2（2026-12-20）：guidance 加「少回合」批处理指示；screen_look 的 TOOL_DESCRIPTION 2,481→~560 字、screen_hud description 1,148→365 字。WPF 2 局：19.5s/7 calls/14,879 in 与 13.0s/6 calls/8,588 in（中位 16.2s/6.5 calls/11.7k in vs 基线 23.9s/9/20.2k；n=2、与 S1 混合，不能定论）。
