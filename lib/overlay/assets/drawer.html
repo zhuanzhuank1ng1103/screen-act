@@ -4,10 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <link rel="stylesheet" href="katex/katex.min.css?v=0.29.8">
-<link rel="stylesheet" href="drawer.css?v=0.61.6">
+<link rel="stylesheet" href="drawer.css?v=0.63.0-p9e">
 </head>
 <body>
-  <main id="panel" aria-label="对话抽屉">
+  <main id="panel" aria-label="悬浮会话窗">
     <header class="top">
       <div class="top-left">
         <button id="permission" type="button" data-tip="切换会话权限" aria-haspopup="menu" aria-expanded="false" aria-label="会话权限">
@@ -24,13 +24,13 @@
       </div>
       <div class="top-right">
         <button id="stop" type="button" data-tip="停止生成" aria-label="停止生成" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2.4"/></svg></button>
-        <button id="close" type="button" data-tip="收起抽屉" aria-label="收起抽屉"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg></button>
+        <button id="close" type="button" data-tip="收起悬浮窗" aria-label="收起悬浮窗"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg></button>
       </div>
     </header>
     <div id="permissionmenu" hidden></div>
     <div id="transcriptWrap">
       <section id="transcript" role="log" aria-live="polite"></section>
-      <button id="jumpBottom" type="button" hidden aria-label="回到底部" title="回到底部"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M5 9l7 7 7-7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <button id="jumpBottom" type="button" hidden aria-label="回到底部" data-tip="回到底部"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M5 9l7 7 7-7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
     </div>
     <section id="queueCard" class="gate-card queue-card" aria-live="polite" hidden></section>
     <section id="authNotice" class="gate-card auth-notice" aria-live="polite" hidden></section>
@@ -55,6 +55,6 @@
   </main>
   <script src="katex/katex.min.js?v=0.29.8"></script>
   <script src="highlight.min.js?v=0.32.0"></script>
-<script src="drawer.js?v=0.61.4"></script>
+<script src="drawer.js?v=0.63.0-p9e"></script>
 </body>
 </html>

@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "screen-act",
-    "description": "Desktop perception with a little personality for DeepSeek Harness. Local OCR turns on-screen text into precise coordinates at zero token cost; a thin, colour-coded window-frame glow says whether it is reading, viewing, pointing — or has stepped back for you. A paw points without clicking; real clicks and typing go through DSH official CUA. A companion in six forms and six colours-plus-custom comes with expressive moods, emotion symbols and selectable bubble styles. Quiet, local, and respectful of your screen.",
+    "description": "screen-act gives DeepSeek Harness a sense of the desktop: local OCR turns on-screen text into precise coordinates without uploading screenshots or spending API tokens. A colour-coded status glow, non-clicking paw hints, six expressive companions, and a floating conversation panel make what the AI is doing visible; questions and approvals stay in sync between DSH and the panel, queued messages can be collapsed, and review cards can be tucked away. Real clicks and typing stay with DSH official CUA.",
     "detail": "docs/DETAIL.md"
   }
 }

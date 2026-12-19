@@ -27,6 +27,15 @@
   }
 }
 * { box-sizing: border-box; }
+/* P9：面板里所有滚动区（gate-card / q-queue-text / codeblock …）都跟抽屉主题走。
+   注意：不要再加 scrollbar-width / scrollbar-color——Chromium 一旦看到标准属性，
+   就会忽略下面的 ::-webkit-scrollbar 自定义，退回带箭头/白边的系统滚动条。 */
+#panel *::-webkit-scrollbar { width: 6px; height: 6px; background: transparent; }
+#panel *::-webkit-scrollbar-thumb { background: var(--line); border: 0; border-radius: 999px; box-shadow: none; }
+#panel *::-webkit-scrollbar-thumb:hover { background: var(--muted); }
+#panel *::-webkit-scrollbar-track { background: transparent; border: 0; box-shadow: none; }
+#panel *::-webkit-scrollbar-button { display: none; width: 0; height: 0; background: transparent; border: 0; }
+#panel *::-webkit-scrollbar-corner { background: transparent; }
 html, body { height: 100%; margin: 0; background: var(--bg); overflow: hidden; }
 body { font-family: "Microsoft YaHei UI", "Segoe UI", system-ui, sans-serif; color: var(--ink); }
 #panel {
@@ -76,7 +85,7 @@ button:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 55%, 
 #close svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; }
 #close:hover { background: var(--hover); border-color: var(--line); color: var(--ink); transform: translateY(-1px) scale(1.04); box-shadow: 0 2px 8px rgba(20, 24, 35, .08); }
 #close:active { transform: scale(.92); }
-#tooltip { position: absolute; left: 0; top: 0; z-index: 40; max-width: calc(100% - 16px); padding: 5px 9px; border-radius: 8px; background: var(--ink); color: var(--bg); font-size: 11.5px; line-height: 1.35; white-space: nowrap; pointer-events: none; opacity: 0; transform: translateY(3px); transition: opacity .12s ease, transform .12s ease; box-shadow: 0 4px 14px rgba(0, 0, 0, .15); }
+#tooltip { position: absolute; left: 0; top: 0; z-index: 40; max-width: calc(100% - 16px); padding: 5px 9px; border-radius: 8px; background: var(--ink); color: var(--bg); font-size: 11.5px; line-height: 1.35; white-space: normal; overflow-wrap: anywhere; pointer-events: none; opacity: 0; transform: translateY(3px); transition: opacity .12s ease, transform .12s ease; box-shadow: 0 4px 14px rgba(0, 0, 0, .15); }
 #tooltip.show { opacity: .96; transform: translateY(0); }
 #transcript { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 4px 16px 34px; display: flex; flex-direction: column; gap: 10px; }
 #transcript::-webkit-scrollbar { width: 6px; }
@@ -216,6 +225,11 @@ body[data-theme="dark"] {
 .gate-icon.warn { background: #c47a17; }
 .gate-kicker { font-size: 11.5px; font-weight: 650; letter-spacing: .3px; color: var(--gate, var(--accent)); }
 .gate-progress { margin-left: auto; font-size: 10.5px; color: var(--muted); background: var(--card); border: 1px solid var(--line); border-radius: 999px; padding: 1px 7px; white-space: nowrap; }
+.gate-close { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; padding: 0; margin-left: 1px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--muted); font-size: 17px; line-height: 1; opacity: .82; }
+.gate-close:hover, .gate-close:focus-visible { opacity: 1; color: var(--ink); background: var(--hover); border-color: var(--line); transform: none; box-shadow: none; }
+.gate-toggle { flex: none; height: 26px; padding: 0 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--muted); font-size: 10.5px; line-height: 1; white-space: nowrap; }
+.gate-toggle:hover, .gate-toggle:focus-visible { color: var(--ink); border-color: var(--accent); background: var(--hover); transform: none; box-shadow: none; }
+.queue-card.is-collapsed .gate-top { margin-bottom: 0; }
 .gate-header { font-size: 11.5px; font-weight: 600; color: var(--muted); margin: 0 0 3px; }
 .gate-question { font-size: 14px; line-height: 1.5; font-weight: 600; white-space: pre-wrap; overflow-wrap: anywhere; margin: 2px 0 5px; }
 .gate-detail { font-size: 12px; line-height: 1.5; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; margin: 0 0 6px; }
@@ -341,3 +355,30 @@ html[data-theme="dark"] { background-color: #17181c; color-scheme: dark; }
 .msg-act:active:not(:disabled), .cb-copy:active:not(:disabled), .gate-primary:active:not(:disabled), .gate-danger:active:not(:disabled), .gate-nav:active:not(:disabled), .gate-quiet:active:not(:disabled), .q-queue-actions button:active:not(:disabled) { transform: translateY(0) scale(.96); }
 .msg-act:disabled, .cb-copy:disabled { opacity: .5; cursor: default; }
 #replyCancel { width: 28px; height: 28px; border-radius: 8px; }
+
+/* P3: native-like queue / approval / auth cards (neutral DSH-like surface) */
+.gate-card { border-radius: 14px; border: 1px solid var(--line); background: var(--card); box-shadow: none; }
+.approval-card, .auth-notice, .queue-card, .question-card { border-color: var(--line); background: var(--card); }
+.gate-top { gap: 6px; margin-bottom: 5px; }
+.gate-icon { width: 16px; height: 16px; font-size: 12px; }
+.gate-icon.warn { width: 16px; height: 16px; background: transparent; color: #d58c1c; }
+.gate-kicker { font-size: 12.5px; font-weight: 620; letter-spacing: 0; color: var(--ink); }
+.gate-progress { margin-left: auto; padding: 0; border: 0; border-radius: 0; background: transparent; font-size: 10.5px; color: var(--muted); }
+.approval-tool { margin: 1px 0 2px; font-size: 11px; }
+.approval-tool-name { padding: 1px 5px; border-color: var(--line); border-radius: 5px; background: var(--bg); font-size: 10.5px; }
+.approval-text { margin-top: 4px; font-size: 12.5px; line-height: 1.55; }
+.gate-actions { gap: 6px; margin-top: 10px; padding-top: 9px; border-top: 1px solid color-mix(in srgb, var(--line) 76%, transparent); }
+.gate-primary { border-radius: 8px; border-color: var(--accent); background: var(--accent); color: #fff; font-weight: 600; box-shadow: none; }
+.gate-primary:hover:not(:disabled) { filter: brightness(1.06); transform: none; box-shadow: none; }
+.gate-danger { border-radius: 8px; border-color: var(--line); background: transparent; color: var(--muted); }
+.gate-danger:hover:not(:disabled) { border-color: color-mix(in srgb, #d24b5f 35%, var(--line)); background: color-mix(in srgb, #d24b5f 8%, var(--bg)); color: #d24b5f; transform: none; box-shadow: none; }
+.queue-card .gate-icon { display: none; }
+.queue-card .gate-kicker { color: var(--muted); font-weight: 600; }
+.gate-top + .q-queue-row, .q-queue-row { margin-top: 5px; padding: 7px 8px 8px; border: 1px solid color-mix(in srgb, var(--line) 74%, transparent); border-radius: 10px; background: var(--bg); }
+.q-queue-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px 8px; }
+.q-state { grid-column: 1; grid-row: 1; padding-top: 0; font-size: 10.5px; }
+.q-queue-actions { grid-column: 2; grid-row: 1; gap: 4px; }
+.q-queue-text { grid-column: 1 / -1; grid-row: 2; max-height: 60px; font-size: 12.5px; line-height: 1.45; }
+.q-queue-actions .gate-primary { border-color: var(--line); background: transparent; color: var(--ink); font-weight: 500; box-shadow: none; }
+.q-queue-actions .gate-primary:hover:not(:disabled) { border-color: var(--accent); background: var(--hover); color: var(--ink); filter: none; }
+.q-queue-actions button { height: 32px; padding: 0 10px; border-radius: 8px; font-size: 11.5px; }

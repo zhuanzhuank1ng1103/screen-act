@@ -1,4 +1,4 @@
-// screen-act v0.62.1 · local-first desktop presence, aesthetics and stability batch
+// screen-act v0.63.0 · local-first desktop presence, aesthetics and stability batch
 /**
  * screen-act · Host 插件
  *
@@ -13,6 +13,7 @@ import { startOverlay, stopOverlay, sendOverlay, overlayStatus, shotToScreen, ch
 import { zipStore } from './lib/diag-zip.mjs'
 import { recordVoice, playWav } from './lib/voice.mjs'
 import { createInterruptGate } from './lib/interrupt-gate.mjs'
+import { statusPhraseForEvent, createStatusPhraseGate } from './lib/status-phrases.mjs'
 import * as takeoverTrace from './lib/takeover-trace.mjs'
 import { classifyError } from './lib/error-classify.mjs'
 import { readFile, writeFile, unlink } from 'node:fs/promises'
@@ -25,6 +26,7 @@ import { execFileSync, spawn } from 'node:child_process'
 import z from '@deepseek-ai/schemastery'
 
 export const inject = ['tools']
+const V2_COMPANION_SHAPES = new Set(['cat', 'ghost', 'pig'])
 
 // ---- v0.60/0.61：语音唤醒栈（45MB）按需下载：清单、SHA-256 校验、重试、解压兜底、状态 ----
 const VOICE_KWS_BUNDLED_DIR = join(dirname(fileURLToPath(import.meta.url)), 'voice-kws')
@@ -209,7 +211,7 @@ export const Config = z.object({
   fullscreenYield: z.boolean().default(true).volatile(),
   topmostReassert: z.boolean().default(true).volatile(),
   takeoverGuard: z.boolean().default(true).volatile(),
-  trayStatus: z.boolean().default(true).volatile(),
+  trayStatus: z.boolean().default(false).volatile(),
   lookGlow: z.boolean().default(true).volatile(),
   lookFeedback: z.union(['both', 'glow', 'bubble']).default('both').volatile(),
   // v0.35 个性外观面板：默认保持现有画面
@@ -250,6 +252,8 @@ let screenHostCtx = null
 let overlayRecentSteers = []
 let autoStateTimer = null
 let autoStateLastKey = ''
+const statusPhraseGate = createStatusPhraseGate()
+let lastStatusPhrase = ''
 let autoStateInFlight = false
 let screenConfig = null
 let lastOverlayConfigKey = ''
@@ -530,29 +534,49 @@ const TOOL = {
 const LOOK_GLOW_TTL_MS = 15000
 const NATIVE_GLOW_TTL_MS = 5000
 const READ_IMAGE_GLOW_TTL_MS = 2400
+let lastLookFeedbackAt = 0
+let cuaNativeGlowUntil = 0
+let cuaNativeGlowTimer = null
+function cuaNativeGlowActive() { return cuaExecInFlight > 0 || Date.now() < cuaNativeGlowUntil }
+function syncLookDual() { try { sendOverlay('LOOKDUAL ' + (cuaNativeGlowActive() ? '1' : '0')) } catch { } }
+function noteCuaNativeGlow(ms) {
+  cuaNativeGlowUntil = Math.max(cuaNativeGlowUntil, Date.now() + ms)
+  syncLookDual()
+  if (cuaNativeGlowTimer) clearTimeout(cuaNativeGlowTimer)
+  cuaNativeGlowTimer = setTimeout(() => {
+    cuaNativeGlowTimer = null
+    if (Date.now() >= cuaNativeGlowUntil) { cuaNativeGlowUntil = 0; syncLookDual() }
+  }, Math.max(1, cuaNativeGlowUntil - Date.now()) + 60)
+  try { cuaNativeGlowTimer.unref?.() } catch { }
+}
+function sendLookCommand(mode, ms) {
+  const dual = cuaNativeGlowActive() ? ' DUAL' : ''
+  return sendOverlay(`LOOK ${mode} ${Math.max(0, Math.round(Number(ms) || 0))}${dual}`)
+}
 async function withLookGlow(run) {
   const ui = readUiConfig()
   const feedback = ui.lookFeedback
   const glowOn = ui.lookGlow === true && feedback !== 'bubble'
   const bubbleOn = feedback !== 'glow' || !ui.lookGlow
-  const lit = glowOn ? sendOverlay(`LOOK OCR ${LOOK_GLOW_TTL_MS}`) : false
-  if (bubbleOn) { try { sendOverlay('TOAST 在看了…') } catch { } }
+  const lit = glowOn ? sendLookCommand('OCR', LOOK_GLOW_TTL_MS) : false
+  if (bubbleOn) { lastLookFeedbackAt = Date.now(); try { sendOverlay('TOAST 在看了…') } catch { } }
   let result
   try { result = await run() }
   catch (error) {
-    if (lit) sendOverlay('LOOK OCR 0')
-    if (bubbleOn) { try { sendOverlay('TOAST 这次没看清') } catch { } }
+    if (lit) sendLookCommand('OCR', 0)
+    if (bubbleOn) { lastLookFeedbackAt = Date.now(); try { sendOverlay('TOAST 这次没看清') } catch { } }
     throw error
   }
   if (lit) {
     // v0.33.1 分色：本地 OCR=薄荷绿；OCR 不可靠 → 原生看图 = 樱花粉（续亮 5s，不立刻清）。
     if (result && typeof result === 'object' && result.nativeVision?.used) {
-      sendOverlay(`LOOK NATIVE ${NATIVE_GLOW_TTL_MS}`)
+      sendLookCommand('NATIVE', NATIVE_GLOW_TTL_MS)
     } else {
-      sendOverlay('LOOK OCR 0')
+      sendLookCommand('OCR', 0)
     }
   }
   if (bubbleOn) {
+    lastLookFeedbackAt = Date.now()
     try { sendOverlay('TOAST ' + (result && typeof result === 'object' && result.nativeVision?.used ? '看完了 · 用了原生视觉' : '看完了')) } catch { }
   }
   return result
@@ -1257,7 +1281,7 @@ function scheduleDrawerPush(delay = 80) {
     const wait = !!(questionGate || approvalGate)
     if (wait !== waitingGlowShown) {
       waitingGlowShown = wait
-      try { sendOverlay(wait ? 'LOOK WAITING 300000' : 'LOOK WAITING 0') } catch { }
+      try { sendLookCommand('WAITING', wait ? 300000 : 0) } catch { }
       if (wait) { try { sendOverlay('SAY -|think|' + (questionGate ? '要你选一下' : '要你同意一下')) } catch { } }
     }
     pushDrawerState()
@@ -1288,7 +1312,9 @@ function pushDrawerState() {
   if (transcript.owner !== ownerSession) return
   const drawerTheme = (() => { const t = readUiConfig().drawerTheme; return t === 'auto' ? readDshTheme() : t })()
   const drawerBg = drawerTheme === 'dark' ? 'dark' : 'light'
-  if (drawerBg !== lastDrawerBgSent) { if (sendOverlay('DRAWERBG ' + drawerBg)) lastDrawerBgSent = drawerBg }
+  // Always resend: after a plugin reload the new overlay starts with drawerBgTheme="light";
+  // relying on a remembered "last sent" can leave the hit-test underlay white behind the dark webview.
+  sendOverlay('DRAWERBG ' + drawerBg)
   const payload = {
     type: 'state',
     viewProtocol: 2,
@@ -1304,10 +1330,11 @@ function pushDrawerState() {
     streaming: (agentStreamOwner === ownerSession ? agentStreamText : '') || (streamFollow.owner === ownerSession ? streamFollow.text : ''),
     backgrounds: [...backgroundTasks.values()].filter((t) => t.status === 'running' || (t.finishedAt && Date.now() - t.finishedAt < 120000))
       .slice(-4).map((t) => ({ id: t.id, task: t.task, status: t.status })),
-    question: questionGate ? { id: questionGate.id, questions: questionGate.questions, error: questionGate.error || '' } : null,
+    question: questionGate && questionGate.kind !== 'auth' ? { id: questionGate.id, questions: questionGate.questions, error: questionGate.error || '' } : null,
     approval: approvalGate ? approvalGate.view : null,
     queue: drawerQueue,
-    authNotice: cuaAuthNotices.size ? [...cuaAuthNotices.values()][cuaAuthNotices.size - 1] : null,
+    authNotice: questionGate && questionGate.kind === 'auth' ? questionGate.view
+      : (cuaAuthNotices.size ? [...cuaAuthNotices.values()][cuaAuthNotices.size - 1] : null),
     itemsRev: Number(transcript.rev) || 0,
     items: transcript.items.slice(-120).map(_publicDrawerItem),
   }
@@ -1397,7 +1424,14 @@ function buildCuaAuthNotice(rawQ) {
   else if (isSystem) title = pickZh(disp.question) || '允许智能体直接控制你的键盘和鼠标吗？'
   else title = pickZh(disp.question) || String(rawQ?.question || '').trim().slice(0, 120) || '有一项授权请求等你确认'
   const detail = pickZh(disp.detail) || ''
-  return { kind: isApp ? 'app' : isSystem ? 'system' : 'approval', title: title.slice(0, 200), detail: detail.slice(0, 600), appName: appName.slice(0, 80), at: Date.now() }
+  return {
+    kind: isApp ? 'app' : isSystem ? 'system' : 'approval',
+    title: title.slice(0, 200), detail: detail.slice(0, 600), appName: appName.slice(0, 80), at: Date.now(),
+    approve: String(intent?.approve || '').trim().slice(0, 160),
+    reject: String(intent?.reject || '').trim().slice(0, 160),
+    approveText: pickZh(disp.approve) || '允许',
+    questionId: String(rawQ?.id || '').slice(0, 80),
+  }
 }
 
 /** 放行 DSH 原生授权卡，同时给小助手悬浮会话框挂一条只读的「等待授权」提醒（不参与回答）。 */
@@ -1428,41 +1462,93 @@ function onQuestionRequest(request, next) {
   if (typeof next !== 'function') return undefined
   let questions = []
   try { questions = _sanitizeQuestionList(request?.questions) } catch { questions = [] }
-  // CUA 的应用授权（cua-app-access）与系统键鼠授权（cua-system-input）是 DSH 原生审批卡：
-  // 不抽到小助手悬浮会话框（那样悬浮会话框没显示时 getApp 永远等不到授权），改为放行 + 只读提醒。
   const rawApproval = Array.isArray(request?.questions)
-    ? request.questions.find((q) => q && (q.id === 'cua-app-access' || q.id === 'cua-system-input' || q.intent?.kind === 'approval'))
+    ? request.questions.find((q) => q && q.intent?.kind === 'approval')
     : null
-  if (rawApproval) return forwardCuaApproval(request, rawApproval, next)
-  if (questions.some((q) => q.intentKind === 'approval')) return next()
   const agentId = String(request?.agent?.id || '')
   const deferReason = !overlayStatus().running ? 'overlay-not-running' : !ownerSession ? 'no-owner' : agentId !== ownerSession ? 'agent-mismatch' : questionGate ? 'gate-busy' : !questions.length ? 'empty' : readUiConfig().showCompanion === false ? 'showCompanion-false' : ''
   if (deferReason) return next()
   const id = randomUUID()
+  const callerSignal = request?.signal
+  const nativeCtl = new AbortController()
+  let swapped = false
+  try { request.signal = nativeCtl.signal; swapped = request.signal === nativeCtl.signal } catch { }
   return new Promise((resolve, reject) => {
-    const gate = { id, questions, resolve, reject, next, signal: request?.signal, onAbort: null, error: '' }
-    questionGate = gate
-    if (gate.signal?.aborted) {
-      questionGate = null
-      reject(_questionError('ask_user_question 已中止', 'ASK_ABORTED'))
-      return
+    let finished = false
+    const gate = {
+      id, questions, resolve: null, reject: null, next,
+      signal: callerSignal, onAbort: null, error: '',
+      kind: rawApproval ? 'auth' : 'question',
+      view: null,
+    }
+    if (rawApproval) {
+      const view = buildCuaAuthNotice(rawApproval)
+      view.id = id
+      view.questionId = String(rawApproval.id || (questions[0] && questions[0].id) || '')
+      gate.view = view
+    }
+    const closeGate = () => {
+      try { _detachGate(gate) } catch { }
+      if (questionGate === gate) questionGate = null
+      scheduleDrawerPush(0)
+    }
+    const finish = (value, closeNative) => {
+      if (finished) return
+      finished = true
+      closeGate()
+      if (closeNative && swapped) { try { nativeCtl.abort() } catch { } }
+      resolve(value)
+    }
+    const fail = (error, closeNative) => {
+      if (finished) return
+      finished = true
+      closeGate()
+      if (closeNative && swapped) { try { nativeCtl.abort() } catch { } }
+      reject(error)
+    }
+    gate.resolve = (answers) => finish(answers, true)
+    gate.reject = (error) => fail(error, true)
+    gate.handBack = () => {
+      if (finished) return
+      if (questionGate === gate) { questionGate = null; scheduleDrawerPush(0) }
+      // 原生卡已经在等待同一个请求；这里只撤掉悬浮窗镜像，不能再次调用 next()。
     }
     gate.onAbort = () => {
-      if (questionGate !== gate) return
-      _detachGate(gate)
-      questionGate = null
-      scheduleDrawerPush(0)
-      reject(_questionError('ask_user_question 已中止', 'ASK_ABORTED'))
+      if (finished) return
+      try { if (swapped) nativeCtl.abort(callerSignal?.reason) } catch { }
+      fail(_questionError('ask_user_question 已中止', 'ASK_ABORTED'), false)
     }
-    gate.signal?.addEventListener('abort', gate.onAbort, { once: true })
+    questionGate = gate
+    try { callerSignal?.addEventListener('abort', gate.onAbort, { once: true }) } catch { }
+    if (callerSignal?.aborted) {
+      gate.onAbort()
+      return
+    }
     try { sendOverlay('DRAWER 1') } catch { }
     scheduleDrawerPush(0)
+    let nativeResult
+    try { nativeResult = next() } catch (error) {
+      fail(error, false)
+      return
+    }
+    Promise.resolve(nativeResult).then((answer) => {
+      if (finished) return
+      finished = true
+      closeGate()
+      resolve(answer)
+    }, (error) => {
+      if (finished) return
+      finished = true
+      closeGate()
+      reject(error)
+    })
   })
 }
 
 function _handBackQuestionGate() {
   const gate = questionGate
   if (!gate) return
+  if (typeof gate.handBack === 'function') { gate.handBack(); return }
   _detachGate(gate)
   questionGate = null
   scheduleDrawerPush(0)
@@ -1493,19 +1579,65 @@ function onApprovalRequest(request, next) {
     || readUiConfig().showCompanion === false) return next()
   if (request?.signal?.aborted) return Promise.resolve('cancelled')
   const id = randomUUID()
-  return new Promise((resolve) => {
-    const gate = { id, resolve, next, signal: request?.signal, onAbort: null, view: _approvalViewOf(request, id) }
+  const callerSignal = request?.signal
+  const nativeCtl = new AbortController()
+  let swapped = false
+  // 只给原生 UI 一个可单独 abort 的派生 signal；approval 服务此前已捕获调用方原 signal，
+  // 因此这里的 abort 只移除原生待确认卡，不会取消已经获准的工具执行。
+  try { request.signal = nativeCtl.signal; swapped = request.signal === nativeCtl.signal } catch { }
+  return new Promise((resolve, reject) => {
+    let finished = false
+    const gate = { id, resolve: null, reject: null, next, signal: callerSignal, onAbort: null, view: _approvalViewOf(request, id) }
+    const closeGate = () => {
+      try { _detachGate(gate) } catch { }
+      if (approvalGate === gate) approvalGate = null
+      scheduleDrawerPush(0)
+    }
+    const finish = (outcome, closeNative) => {
+      if (finished) return
+      finished = true
+      closeGate()
+      if (closeNative && swapped) { try { nativeCtl.abort() } catch { } }
+      resolve(outcome)
+    }
+    gate.resolve = (outcome) => finish(outcome, true)
+    gate.reject = (error) => {
+      if (finished) return
+      finished = true
+      closeGate()
+      if (swapped) { try { nativeCtl.abort() } catch { } }
+      reject(error)
+    }
+    gate.handBack = () => {
+      if (finished) return
+      if (approvalGate === gate) { approvalGate = null; scheduleDrawerPush(0) }
+      // 原生卡已经在等待同一个请求；这里只撤掉悬浮窗镜像，不能再次调用 next()。
+    }
     approvalGate = gate
     gate.onAbort = () => {
-      if (approvalGate !== gate) return
-      _detachGate(gate)
-      approvalGate = null
-      scheduleDrawerPush(0)
-      resolve('cancelled')
+      if (finished) return
+      try { if (swapped) nativeCtl.abort(callerSignal?.reason) } catch { }
+      finish('cancelled', false)
     }
-    gate.signal?.addEventListener('abort', gate.onAbort, { once: true })
+    callerSignal?.addEventListener('abort', gate.onAbort, { once: true })
     try { sendOverlay('DRAWER 1') } catch { }
     scheduleDrawerPush(0)
+    let nativeResult
+    try { nativeResult = next() } catch (error) {
+      finish('unavailable', false)
+      return
+    }
+    Promise.resolve(nativeResult).then((outcome) => {
+      if (finished) return
+      finished = true
+      closeGate()
+      resolve(outcome)
+    }, () => {
+      if (finished) return
+      finished = true
+      closeGate()
+      resolve('unavailable')
+    })
   })
 }
 
@@ -1608,6 +1740,7 @@ function _handBackOpenGates() {
   if (questionGate) _handBackQuestionGate()
   if (approvalGate) {
     const gate = approvalGate
+    if (typeof gate.handBack === 'function') { gate.handBack(); return }
     _detachGate(gate)
     approvalGate = null
     scheduleDrawerPush(0)
@@ -2068,6 +2201,12 @@ async function runSelfCheck(exec) {
   } catch (error) {
     add('t03-state', 'T03 状态（诊断）', 'warn', '读取状态失败：' + String(error?.message || error).slice(0, 120))
   }
+
+  try {
+    const sp = statusPhraseGate.snapshot()
+    add('status-phrase', '状态短句（诊断）', 'ok',
+      `已发=${lastStatusPhrase || '—'} · 本轮=${sp.count} 条 · 最近=${sp.lastKey || '—'}`)
+  } catch { }
 
   const failed = checks.filter((c) => c.status === 'fail').length
   const warned = checks.filter((c) => c.status === 'warn').length
@@ -2906,7 +3045,7 @@ function announceUserTakeover() {
   lastUserTakeoverNoticeAt = now
   try { sendOverlay('SAY shy|wave|你接管鼠标啦，我先停手，等你～') } catch { }
   try { sendOverlay('STATUS hand|先等你忙完') } catch { }
-  try { if (readUiConfig().lookGlow) sendOverlay('LOOK TAKEOVER 2800') } catch { }
+  try { if (readUiConfig().lookGlow) sendLookCommand('TAKEOVER', 2800) } catch { }
 }
 
 // T03：用户在 turn 进行中动了键鼠 → 取消 owner 当前这一轮（闩锁已经在调用前置上）。
@@ -3015,8 +3154,10 @@ async function pollAutoStatus() {
     const q = Array.isArray(st?.queue) ? st.queue.length : 0
     const key = `${running ? 1 : 0}|${q}`
     if (key !== autoStateLastKey) {
+      const wasRunning = autoStateLastKey.startsWith('1|')
       autoStateLastKey = key
       sendOverlay(`BUSY ${running ? 1 : 0}|${q}`)
+      if (running && !wasRunning && V2_COMPANION_SHAPES.has(readUiConfig().companionShape)) sendOverlay('MOOD thinking')
       scheduleDrawerPush(0)
     }
   } catch { /* 轮询失败静默，下一拍再试 */ } finally {
@@ -3110,7 +3251,7 @@ function readUiConfig() {
     fullscreenYield: cfgValue(c?.fullscreenYield, true) === true,
     topmostReassert: cfgValue(c?.topmostReassert, true) === true,
     takeoverGuard: cfgValue(c?.takeoverGuard, true) === true,
-    trayStatus: cfgValue(c?.trayStatus, true) === true,
+    trayStatus: cfgValue(c?.trayStatus, false) === true,
     lookGlow: cfgValue(c?.lookGlow, true) === true,
     lookFeedback: ['both','glow','bubble'].includes(cfgValue(c?.lookFeedback, 'both')) ? cfgValue(c?.lookFeedback, 'both') : 'both',
     pawStyle: 'sakura',
@@ -3243,6 +3384,13 @@ export function apply(ctx, config) {
   try {
     disposeApprovalGate = ctx.on('approval/request', (request, next) => onApprovalRequest(request, next), { prepend: true })
   } catch { disposeApprovalGate = null }
+  try {
+    ctx.effect(() => ctx.on('cua/operation-submit', (payload) => {
+      try {
+        if (String(payload?.sessionId || '') === ownerSession) noteCuaNativeGlow(60000)
+      } catch { }
+    }), 'screen-act: cua native glow overlap')
+  } catch { }
   ctx.effect(() => {
     const disposeLook = ctx.tools.register(TOOL)
     const disposeHud = ctx.tools.register(HUD)
@@ -3274,22 +3422,42 @@ export function apply(ctx, config) {
       if (backgroundTasks.has(sid)) handleBackgroundEvent(sid, event)
       if (!ownerSession || sid !== ownerSession) return
       const t = String(event.type || '')
-      if (t === 'turn/end') { try { flushBackgroundReceiptsNow(Number(event.time) || Date.now()) } catch { } }
+      try {
+        if (t === 'turn/start') statusPhraseGate.startTurn(`${sid}:${event.data?.turn ?? ''}`)
+        const cand = statusPhraseForEvent(event)
+        const critical = !!(questionGate || approvalGate || cuaAuthNotices.size > 0)
+          || Date.now() - lastUserTakeoverNoticeAt < 5000
+          || Date.now() - lastLookFeedbackAt < 2500
+        if (cand && overlayStatus().running && !critical && statusPhraseGate.consider(cand, Date.now())) {
+          lastStatusPhrase = cand.text
+          sendOverlay('TOAST ' + cand.text)
+        }
+      } catch { }
+      if (t === 'turn/end') {
+        try {
+          if (cuaNativeGlowUntil) {
+            cuaNativeGlowUntil = 0
+            if (cuaNativeGlowTimer) { clearTimeout(cuaNativeGlowTimer); cuaNativeGlowTimer = null }
+            syncLookDual()
+          }
+        } catch { }
+        try { flushBackgroundReceiptsNow(Number(event.time) || Date.now()) } catch { }
+      }
       if (t === 'turn/end' && streamFollow.owner === ownerSession && streamFollow.text) {
         streamFollow.text = ''
       }
-      if (t === 'turn/start') { try { if (['cat','ghost','pig'].includes(readUiConfig().companionShape) && Date.now() - lastGratefulAt > 1800) sendOverlay('MOOD thinking') } catch { } }
+      if (t === 'turn/start') { try { if (V2_COMPANION_SHAPES.has(readUiConfig().companionShape)) sendOverlay('MOOD thinking') } catch { } }
       if (t === 'turn/end') {
         agentStreamText = ''; agentStreamOwner = ''
         try {
           const rk = String(event.data?.reason?.kind || '')
-          const v2m = ['cat','ghost','pig'].includes(readUiConfig().companionShape)
+          const v2m = V2_COMPANION_SHAPES.has(readUiConfig().companionShape)
           if (v2m && rk === 'completed') sendOverlay('MOOD happy')
           else if (v2m && rk === 'error') sendOverlay('MOOD surprised')
         } catch { }
       }
       if (t === 'user/message') {
-        try { const ut = _contentText(event.data); if (/谢谢|感谢|辛苦|太棒|好棒|真棒|喜欢|爱你/.test(ut) && ['cat','ghost','pig'].includes(readUiConfig().companionShape)) { lastGratefulAt = Date.now(); sendOverlay('MOOD grateful') } } catch { }
+        try { const ut = _contentText(event.data); if (/谢谢|感谢|辛苦|太棒|好棒|真棒|喜欢|爱你/.test(ut) && V2_COMPANION_SHAPES.has(readUiConfig().companionShape)) { lastGratefulAt = Date.now(); sendOverlay('MOOD grateful') } } catch { }
       }
       if (t === 'assistant/message' && voiceInitiatedTurn) {
         const reply = _contentText(event.data?.message)
@@ -3342,7 +3510,7 @@ export function apply(ctx, config) {
           const ownedCall = !ownerSession || !caller || caller === ownerSession
           // v0.33.1 状态光效分色：原生 read_image（或在 PTC 里 inspect()）→ 樱花粉，和本地 OCR 薄荷绿区分。
           if ((toolName === 'read_image' || toolName === 'inspect') && ownedCall) {
-            if (overlayStatus().running) { try { sendOverlay(`LOOK NATIVE ${READ_IMAGE_GLOW_TTL_MS}`) } catch { } }
+            if (overlayStatus().running) { try { sendLookCommand('NATIVE', READ_IMAGE_GLOW_TTL_MS) } catch { } }
             return next()
           }
           if (toolName !== 'cua_run_code') return next()
@@ -3386,7 +3554,7 @@ export function apply(ctx, config) {
           }
           try {
             const argsText = JSON.stringify(exec?.arguments ?? '')
-            if (/\binspect\s*\(/.test(argsText)) sendOverlay(`LOOK NATIVE ${READ_IMAGE_GLOW_TTL_MS}`)
+            if (/\binspect\s*\(/.test(argsText)) sendLookCommand('NATIVE', READ_IMAGE_GLOW_TTL_MS)
           } catch { }
           return next()
         } catch { try { return await next() } catch { return { kind: 'allow' } } }
@@ -3398,14 +3566,14 @@ export function apply(ctx, config) {
       disposeCuaDrawerYield = ctx.on('tools/execute', async (exec, next) => {
         let hid = false
         const isCua = String(exec?.name || '') === 'cua_run_code'
-        if (isCua) { cuaExecInFlight++; takeoverTrace.cuaStarted() }
+        if (isCua) { cuaExecInFlight++; takeoverTrace.cuaStarted(); syncLookDual() }
         try {
           if (isCua && drawerOpenState && overlayStatus().running) {
             hid = !!sendOverlay('DRAWER 0')
           }
         } catch { }
         try { return await next() } finally {
-          if (isCua) cuaExecInFlight = Math.max(0, cuaExecInFlight - 1)
+          if (isCua) { cuaExecInFlight = Math.max(0, cuaExecInFlight - 1); syncLookDual() }
           if (hid && !drawerOpenState) { try { sendOverlay('DRAWER 1') } catch { } }
         }
       })
@@ -3569,8 +3737,8 @@ const HUD = {
       if (!readUiConfig().lookGlow) return { ok: false, text: '状态光效已在设置里关闭（设置 → 小助手设置 → 界面与显示 → 状态光效）。' }
       const ms = Math.max(0, Math.min(60000, Number.isFinite(Number(args?.ms)) ? Number(args.ms) : 15000))
       const mode = ['native', 'hint', 'takeover'].includes(args?.mode) ? args.mode : 'ocr'
-      const sent = sendOverlay(`LOOK ${mode.toUpperCase()} ` + Math.round(ms))
-      const glowNames = { classic: ['薄荷绿', '樱花粉', '紫罗兰', '警示红'], sakura: ['樱花粉', '奶油黄', '薄荷青', '警示红'], ocean: ['海盐蓝', '珊瑚橙', '柠檬金', '警示红'], aurora: ['翡翠青', '紫罗兰', '樱花粉', '警示红'] }[readUiConfig().lookGlowTheme] || ['薄荷绿', '樱花粉', '紫罗兰', '警示红']
+      const sent = sendLookCommand(mode.toUpperCase(), ms)
+      const glowNames = { classic: ['薄荷绿', '樱花粉', '紫罗兰', '警示红'], sakura: ['晚霞橙', '湖光青', '月光白', '警示红'], ocean: ['海盐蓝', '琥珀棕', '银雾灰', '警示红'], aurora: ['星云紫', '柠檬黄', '晴空蓝', '警示红'] }[readUiConfig().lookGlowTheme] || ['薄荷绿', '樱花粉', '紫罗兰', '警示红']
       const modeLabel = mode === 'native' ? '原生看图（' + glowNames[1] + '）' : mode === 'hint' ? '提示模式（' + glowNames[2] + '）' : mode === 'takeover' ? '接管警示（' + glowNames[3] + '）' : '本地 OCR（' + glowNames[0] + '）'
       return { ok: sent, text: sent ? `${modeLabel}状态光效已点亮 ${Math.round(ms / 100) / 10} 秒` : 'overlay 没在运行' }
     }
@@ -3621,7 +3789,7 @@ const HUD = {
       const holdMs = Number.isFinite(holdWanted) && holdWanted > 0 ? Math.max(500, Math.min(60000, Math.round(holdWanted))) : 0
       const cmd = action === 'ripple' ? `RIPPLE ${sx} ${sy}` : holdMs > 0 ? `POINTHOLD ${holdMs} ${sx} ${sy}${label ? ` ${label}` : ''}` : `POINT ${sx} ${sy}${label ? ` ${label}` : ''}`
       // 提示模式：同一停留时长点亮一圈紫罗兰色边光，和 OCR / 原生看图的光色区分。
-      if (action !== 'ripple') sendOverlay('LOOK HINT ' + Math.min(60000, holdMs > 0 ? holdMs : 1500))
+      if (action !== 'ripple') sendLookCommand('HINT', Math.min(60000, holdMs > 0 ? holdMs : 1500))
       const sent = sendOverlay(cmd)
       const what = action === 'hint' ? '猫爪提示（不点击）' : action === 'point' ? '猫爪提示（不点击，point）' : 'ripple'
       return { ok: sent, x: sx, y: sy, via, text: sent ? `${what} → (${sx},${sy}) [${via}]${label ? ` 标签「${label}」` : ''}${holdMs > 0 ? ` 停留 ${holdMs}ms` : ''}` : 'overlay 没在运行，指令未发送' }

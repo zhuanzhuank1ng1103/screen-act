@@ -2,6 +2,36 @@
 
 > **对账提醒（2026-12-19）**：本文件是追加式开发记录，不是现状验收单。早期条目之间、早期条目与当前源码之间可能有冲突——例如 T01 任务数、T02 阈值、B4/B6 的“未做/已做”、B3 的颜色文案、复用的 B 编号、旧的大小上限和旧光效说法，都只能当历史线索。现状只以前源码、`npm test` 当前输出和实机证据为准；未在最新条目里写清“怎么验的”，就不能按已验收引用。
 
+## 0.63.0 — 2026-12-20 已发布（审美与互动大修）
+
+本次发布把审美、互动与稳定性收在一起：设置页新增 DSH 原生样式的开关与状态光效预览；状态光效用官方 BorderColor 算法同源渲染并支持四套主题、双光内圈与性能缓存；悬浮会话框可折叠排队消息、收起审批/授权/提问卡，并修掉了深色主题下的横线；六位小伙伴、气泡材质、状态短句、全屏/抢输入保护等继续可用。各节保留的是当轮开发记录，其中“未 commit/push/npm”指当轮状态。
+
+- 设置页：环境部署/自检按钮改用 DSH 主题变量；单樱花猫爪大预览改为小胶囊；四色状态光效图例不再换行、窄屏字号自适应；`lookFeedback` 文案改为“反馈组合 / 状态光效 + 气泡（默认）/ 仅状态光效 / 仅气泡”。
+- 气泡材质统一：`DrawCompanionBubble` 的 busy（“深度求索中…”）不再用 `isDshThink` 强制 DSH 深色、边框、字色或非软气泡；普通/悬停/思考/状态气泡都跟随 `bubbleMaterial`。`isDshThink` 仅保留鲸尾图标；停止 chip 只在 dsh/dshlight 材质走 DSH 蓝色。
+- 版本号候选 0.63.0；未 commit / 未 push / 未发 npm。
+
+### 0.63.0 P1 状态短句（开发中）
+
+- 新增 `lib/status-phrases.mjs` 与 `tests/test_status_phrases.mjs`（4条）：根据 turn/start、tool/call、assistant 可见文本、tool/result.isError、turn/end 映射成短句；`createStatusPhraseGate` 4.5s 最小间隔、同 key18s、每 turn 8 条、priority>=30 走1.2s快速通道、同文去重、新turn重置。只读 message 的 text 块，不看 reasoning。
+- 宿主在 ownerSession 的 session/event 中接线 TOAST；授权/提问/接管/看屏反馈期间让路，不改总站/接管关键气泡。`screen_act_check` 增加「状态短句（诊断）」；实机读到过跑个命令看看…/有发现啦并连拍抓到图。`npm test` 49/49，语法64/0，verify:local OK。未 commit/push/npm。
+
+### 0.63.0 P2 v1/v2 互动隔离 + 思考表情
+
+- Overlay 新增 `IsV2Companion()`（cat/ghost/pig）：hover 上浮/倾斜、拖动倾斜、长按 1s 临时安静、richMood 动画仅 v2；v1 的 mouse move 不进入拖动；shape 切到 v1 清 emotionKey/dragging/longPress/hover或tilt/tempQuiet。单击开合仍对所有 shape 共用原路径。
+- host turn/start 对 v2 无条件 `MOOD thinking`（移除最近感谢 1.8s 的抑制），pollAutoStatus 在 running 首次为真（含重载恢复）时也为 v2 补发；Overlay 显示 thinking 表情 + 持久灯泡符号。实拍 `p2-thinking-after-reload-crop.png`。csc编译成功、49/49、verify:local OK。
+- 全局鼠标长按 v2 1.25s →「已临时安静」、松手不开抽屉；v2 拖 120px → pos 2417.24→2297.32 并保存、不开抽屉；v1 blob 拖 120px 位置不变，但首次松手误开抽屉（回归）→ v1 鼠标移动≥5px 取消本次 click，重测不再开抽屉。测后恢复 pig/cloud/1.4/lookGlow true/原位置。拖拽惯性滑行距离未量化；v2 五表情静态可辨沿用 a6；cat/ghost/v1另两形象未逐个实拍。
+
+### 0.63.0 P3 队列/审批/授权卡原生风格
+
+- `drawer.css` 将 `.gate-card` 改中性 `var(--card)` 底 + 1px `var(--line)` 边、无重投影；审批/授权/队列共用。审批卡改小橙提示符、浅色正文、蓝主按钮+描边拒绝、按钮区分隔线；队列每行独立圆角小卡（首行等待状态+置顶/删除，次行消息）。
+- 真实 drawer 资产无头验收重跑：A1 仍全 true；A2 action hover/focus、32px targets 等全 true；按钮高 [32,32]/[32,32,32]；深/浅对比最低6.97/5.35且无<4.5；queue dots存在。初版 `.gate-progress` 用 --faint 导致 3.92/2.71，已改回 --muted 并重跑。截图 a2-approval/queue-dark/light.png。P4 授权同步未动；未commit/push/npm。
+
+### 0.63.0 P4 授权双向同步（进行中）
+
+- 根因：旧 `approval/request` / `user-questions/request` prepend 中间件不调用 `next()`，DSH 原生卡被吞；CUA 授权只读提醒。
+- 新桥：先 `next()` 让原生卡显示 + 悬浮 gate 镜像；给 request 的 signal 换成派生 `AbortController.signal`，原生先答清 gate，悬浮先答 resolve 后 abort 派生 signal 让原生 PendingApproval 自移除。`handBack` 只撤悬浮不再重复 next；原 signal abort 同步派生。`onApprovalRequest`、`onQuestionRequest`、`_handBack*`、`pushDrawerState`、`buildCuaAuthNotice`、drawer `renderAuthNotice` 已改；CUA 授权卡可按 intent.approve/reject 实际标签允许/拒绝。
+- `tests/test_dual_gate_mirror.mjs` 5条通过；`npm test` 54/54、check65/0、verify:local OK。真实 DSH 页面“原生+悬浮同屏、任一边答后另一边消失”待验（remote 是否认派生 signal 是风险点）。未 commit/push/npm。
+
 ## 0.62.1 — T03 误锁修复与发布一致性（2026-12-19）
 
 - **T03 误锁修复**：`INPUT_IDLE` 只在 `cuaExecInFlight > 0`（`cua_run_code` 真正执行中）才按用户输入置闩锁 + cancel；模型思考/等待中用户打字或移动鼠标不再锁死整个 turn。真正执行 CUA 时 pre-execute 的 600ms 静默门（最多等 1.2s，超时拒绝并锁）保留。新用户消息清旧锁时同时清掉圆团“先等你忙完”状态。`tests/test_interrupt_wiring.mjs` 已改（思考中不误锁 → CUA 进行中闩锁/cancel → 拒绝/解锁 → 全停仍锁）；`npm test` 45/45 通过。
@@ -988,3 +1018,67 @@
 - B10 朝向倾斜：悬停按光标左右 ±3°、拖动按 dragVelX ±6°，companionTilt 平滑（dt*12）并用 Graphics 绕圆心旋转绘制；不改 compCx/Cy 与命中区，quiet/临时安静/reduceMotion 禁 tilt。overlay-9009f2044680.exe。
 
 - v2 情绪切换眨眼过场：mood 变化时 blinkBridgeAt 启动，复用 blink1/2/3/blinkclosed（约 300ms），标准档且非 quiet/临时安静/reduceMotion 才启用；不改气泡/光效/单击/长按；overlay-ccf82f7829cf.exe。
+
+### 0.63.0 收尾小修：悬浮窗按钮 tooltip
+
+- 排队置顶/删除、等待发送、回到底部（以及同类的附件/路径/会话长标题）从原生 title 改为 data-tip + 面板内自定义 tooltip；底部自动上翻、长文本可换行；所有 title 移除。drawer HTML 的 CSS/JS 资源版本升 0.63.0 防缓存。
+- 右上关闭的 data-tip/aria-label 由「收起抽屉」改「收起悬浮窗」，main aria-label 改「悬浮会话窗」。
+- 验证：drawer-acceptance p4Detail pass（两 tip 都完全在 420x620 panel 内，title=null）；真实 overlay UIA 按钮名=收起悬浮窗；npm test54/54、check65/0、verify:local OK。未commit/push/npm。
+
+
+### 0.63.0 P5 状态光效：预览同步 + 光泽升级 + 双光内外圈
+
+- 设置预览统一称「状态光效预览」，反馈选项 aria-label 改「状态光效与气泡反馈方式」；预览 ring/blur/opacity 档位对齐实机。真实设置页操作：厚度 ultra96→细24 成功并截图变薄；关状态光效 → lookGlow:false 复选框未勾、预览边框消失、screen_hud glow 被拒；之后恢复 lookGlow:true/ultra/slow/soft。
+- LookGlowForm.RenderGlow 重写：1–4px 亮芯 + 对角渐变 + 四点 sheen + 三段指数 bloom 覆盖所选厚度 + 流动高光 + 1.3s 两侧中点展开；保留四色主题/速度/强度/reduceMotion。
+- Host 监听 cua/operation-submit（60s 窗口）+ cuaExecInFlight>0 → LOOKDUAL；Overlay `SetCuaCoexistence` 将状态光效内缩 14–28px 成内圈，外沿留给原生钻蓝外圈。实拍 p5-glow-frames/frame-012（贴边外圈）与 p5-dual-frames/frame-040（内缩内圈，顶部亮带 y≈22–36）。无 glow 异常日志。
+- 新增 tests/test_glow_dual.mjs 2 条（DUAL 开关/ turn end/ lookGlow=false 不发 glow）；npm test 56/56、check66/0、verify:local OK。构建 client.js 273795 chars；新 overlay exe overlay-11db30ac7e4f.exe。未commit/push/npm。
+
+### 0.63.0 P6 设置开关原生化与文案打磨
+
+- `.sa-check` 全部重做为 DSH 主题滑动开关：42×24，未选 bg-layer-2 + label-secondary 圆点；选中 color-mix(brand-primary 26%, bg-layer-2) 轨道 + brand-primary 圆点 + 55% 边框；focus-visible/disabled/hover 保留。13 个 CheckBox 都走同一 `.sa-check`。
+- “界面与显示”长描述压成简单短句（悬浮会话框显示名/自动状态跟随/反馈组合/状态光效/全屏让路/置顶重举/抢输入保护/托盘），真实设置页布局正常。托盘状态通知默认由 true 改 false（schema、readUiConfig、client DEFAULTS、UI checked），当前用户原值 false。
+- 实机：13 个 CheckBox 都有 Toggle 模式；真实 Toggle 抽查 autoStatus true→false→true、trayStatus false→true→false、fullscreenYield 默认true→false→true、reduceMotion false→true→false（cordis.patch.yml 读回）。勿扰可能吞系统弹窗，未以“看到气泡”为通过条件，未改系统通知设置。
+- 文案：locale zh/en、package description、README 首段改简单专业的新定位（不再“细窗框”）；DETAIL 更新旧光效/旧气泡材质/旧 v1-v2 互动/只读授权/默认全开说法；README.dev 同步。历史 CHANGELOG 保持不改。
+- 术语统一：所有用户可见“薄荷青”改“薄荷绿”；圆团 mint 配色名与描述、樱花状态光效提示色（值也统一到 52,211,153/#34D399）、settings gpal 两处、index glowNames 同步。历史 CHANGELOG 原样保留。
+- 测试：test_config_schema 新增 trayStatus 默认 false、无旧文案、滑块 CSS 断言；npm test 57/57、check66/0、verify:local OK。client 274593 chars；overlay-b50167a08fea.exe。未 commit/push/npm。
+
+### 0.63.0 P7 状态光效官方级复刻（MIT port，未同步预览）
+
+- 参考本机 @deepseek-ai/dsh-cua-animations@0.3.0-rc.4 的 MIT BorderColor.h/Border.hlsl，LookGlowForm 新增 RenderGlowOfficial 精确移植 shadow/glow/light/progress/arrival/metrics/pixel；旧近似保留为 legacy 不调用。base/mid/accent 从当前状态色派生，保留四主题与厚度/速度/强度/双光内缩；不加钴蓝改色。
+- 性能：纯CPU官方公式单线程3295ms/帧→Parallel.For 125–255ms/入场帧；seconds≥2定格缓存（key=尺寸/厚度/颜色/双环/强度/mode）命中后16–18ms/帧；调试计时/nz已删除。
+- 实拍 p7-glow-frames3/frame-015 薄荷绿（37,114,87）；主题色全换新且不重复：sakura 晚霞橙/湖光青/月光白；ocean 海盐蓝/琥珀棕/银雾灰（修掉双蓝）；aurora 星云紫/柠檬黄/晴空蓝；警示红通用。实测 sakura/ocean/aurora OCR 色及 aurora native/hint 色正确，配置恢复 classic/ultra/slow/soft。
+- 本轮未同步设置预览。npm test57/57, check66/0, verify:local OK。未commit/push/npm。
+
+### 0.63.0 P8 官方光效性能修复（鼠标卡顿）
+
+- P7官方移植入场每帧Parallel全屏(125–255ms/帧×2.9s)会占满多核，导致鼠标卡；官方GPU shader无此开销。P8改为官方定格帧一次缓存+入场用官方border_progress的32档淡入；缓存key+透明度未变提前return；颜色snap避免缓存连续失效；Parallel限min(8,逻辑核/2)。P8c CPU峰2.86 CPU秒/0.5s（P8b3.94），稳态0.125 vs idle0.074；实拍top20均59.0、薄荷绿(37,114,87)。仍有首帧一次性算帧尖峰。预览未同步。npm test57/57 check66/0 verify OK。
+
+### 0.63.0 P9 悬浮窗白线、队列折叠与审核卡关闭
+
+- 根因：仅 #transcript 自定义滚动条，gate-card/q-queue-text overflow auto 走 WebView 默认浅色滚动条，偶发白竖线。改 #panel * 全主题 thin 滚动条；light/dark 均用 --line/--muted/transparent。
+- 队列顶部新增 收起/展开（queueCollapsed）；收起仅保留标题条，队列清空重置；原有置顶/删除不变。
+- question/approval/authNotice 顶部新增 × 本地关闭（dismiss id/key），不提交/不取消/不拒绝；同请求刷新保持隐藏，请求消失或换新自动清。原有取消/拒绝/允许按钮语义不变。drawer.html v bump0.63.0-p9。
+- fixture 420宽验证：panel scroll=client418, queueCard382=382；折叠rows0；三卡 hidden；light/dark截图无白线。新增 tests/test_drawer_ui.mjs，npm test60/60 check67/0 verify OK。预览未同步，未commit/push/npm。
+
+### 0.63.0 P10 设置页预览同步 P8 最终光效
+
+- 删旧 CSS .sa-glowframe::before/::after + sa-glow-cycle 旋转流光；新增 client.src/35-glow-preview.js Canvas 以官方 BorderColor 静态公式同源渲染（saGBorderPixel 等），官方 MIT 注释。
+- GlowPreviewCanvas 挂到 settings；四主题色轮播每4.5s，每色用官方 GProgress 做透明度入场（按 lapMs/4500 调速度约1.9/1.3/0.9s）；厚度 th/slim..ultra、强度 gain .72/1/1.25；reduceMotion 首色静态；lookGlow=false 不挂载。
+- 速度 UI 文案更正为“亮起时展开的快慢”，选项慢/舒缓/轻快约1.9/1.3/0.9s；显示实时变化。
+- 实机：新 canvas 出现，4.7s色变采样粉→绿；UI 超厚→细24预览变薄，经典→樱花橙调；设置写入 sakura/slim/calm/bright后已恢复 classic/ultra/slow/soft。npm test61/61 check67/0 verify OK。未commit/push/npm。
+
+### 0.63.0 P9b 白线真因修正（DRAWERBG）
+
+- P9 的滚动条诊断是次级问题：去掉 scrollbar-width/color 后箭头消失，但白线仍在。真因是 DrawChatDrawer 的命中底颜色看 C# drawerBgTheme；重载后 overlay 默认light，而 host 只在 lastDrawerBgSent 不同才发 DRAWERBG → 不发送，深色WebView盖住后仅边缘露1px白底。
+- 修复：index.js 每次 pushDrawerState 都发 DRAWERBG；C# DRAWERBG 用 UI 线程切 DefaultBackgroundColor 并在 init/Nav 按当前 theme 设。实拍 x2287 白线(255)→(23,24,28)，亮竖run564→14；临时WebView探针/日志已移除；保留主题 ::-webkit 滚动条（撤销display:none覆盖），query0.63.0-p9e。61/61 check67/0 verify OK。未commit/push/npm。
+
+### 0.63.0 P11 收尾验收（部分）
+
+- 新增 P9b DRAWERBG 无条件和 DefaultBackgroundColor 同步静态测试，以及 RenderGlowOfficial coexist inset/cache key static guard；npm test63/63 verify OK。
+- 待补：p9e 终态白线抓屏（用户Edge遮挡）与官方版双光内圈实拍（cua_run_code 最近296ms有输入被T03正确拦下，别重试）。无功能性改动。
+
+### 0.63.0 P11 收尾验收完成
+
+- p9e 终态 drawer 白线复核通过：drawer 真实可见（bbox 1868,56–2284,672），x2287=(48,50,58) 为 panel border，x2288=DSH bg (21,21,23)，无白线。图 p11-r3-drawer.png。
+- 官方 RenderGlowOfficial DUAL 内圈实拍补齐：screen_hud glow → cua_run_code 内 seed 1.8s 后截屏（cuaExecInFlight true），1707×1067，顶部 y0–27 背景 (27,27,28)、y28 起海盐蓝亮芯 (38,64,142)，top20=27.3 vs 普通58.2。p11-dual-inflight.png。
+- 63/63、check67/0、verify OK；测试后恢复 lookGlow:false / ocean。未commit/push/npm。

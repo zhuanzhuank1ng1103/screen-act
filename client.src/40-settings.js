@@ -417,9 +417,9 @@ const avg = (r + g + b) / 3, warm = r - b, w = Math.max(0, Math.min(1, (avg - 12
 
       const gpal = ({
         classic: [['本地 OCR', '薄荷绿', '#34D399'], ['原生看图', '樱花粉', '#FF8FB5'], ['提示', '紫罗兰', '#C28AFF'], ['接管警示', '警示红', '#FF4D5E']],
-        sakura: [['本地 OCR', '樱花粉', '#FF8FB5'], ['原生看图', '奶油黄', '#FFD166'], ['提示', '薄荷青', '#7EE0C8'], ['接管警示', '警示红', '#FF4D5E']],
-        ocean: [['本地 OCR', '海盐蓝', '#62C4EE'], ['原生看图', '珊瑚橙', '#FF9F7A'], ['提示', '柠檬金', '#FFE196'], ['接管警示', '警示红', '#FF4D5E']],
-        aurora: [['本地 OCR', '翡翠青', '#2DE2C4'], ['原生看图', '紫罗兰', '#B294FF'], ['提示', '樱花粉', '#FF98C3'], ['接管警示', '警示红', '#FF4D5E']],
+        sakura: [['本地 OCR', '晚霞橙', '#FF8F5A'], ['原生看图', '湖光青', '#2ED3C6'], ['提示', '月光白', '#E6F1FF'], ['接管警示', '警示红', '#FF4D5E']],
+        ocean: [['本地 OCR', '海盐蓝', '#3366FF'], ['原生看图', '琥珀棕', '#C58B5C'], ['提示', '银雾灰', '#C3CBD9'], ['接管警示', '警示红', '#FF4D5E']],
+        aurora: [['本地 OCR', '星云紫', '#A17CFF'], ['原生看图', '柠檬黄', '#F4D35E'], ['提示', '晴空蓝', '#4DC9FF'], ['接管警示', '警示红', '#FF4D5E']],
       }[value.lookGlowTheme] || [['本地 OCR', '薄荷绿', '#34D399'], ['原生看图', '樱花粉', '#FF8FB5'], ['提示', '紫罗兰', '#C28AFF'], ['接管警示', '警示红', '#FF4D5E']])
       const gwidth = ['slim', 'mid', 'thick', 'ultra'].includes(value.lookGlowWidth) ? value.lookGlowWidth : 'thick'
       const gspeed = ['slow', 'calm', 'brisk'].includes(value.lookGlowSpeed) ? value.lookGlowSpeed : 'calm'
@@ -427,9 +427,9 @@ const avg = (r + g + b) / 3, warm = r - b, w = Math.max(0, Math.min(1, (avg - 12
       const gvars = {
         '--sa-glow-c1': gpal[0][2], '--sa-glow-c2': gpal[1][2], '--sa-glow-c3': gpal[2][2], '--sa-glow-c4': gpal[3][2], '--sa-glow-tint': gpal[0][2],
         '--sa-glow-dur': { slow: '6.5s', calm: '4.5s', brisk: '3.0s' }[gspeed],
-        '--sa-glow-ring': { slim: '1.2px', mid: '2.2px', thick: '3.2px', ultra: '4.8px' }[gwidth],
-        '--sa-glow-blur': { slim: '5px', mid: '8px', thick: '12px', ultra: '18px' }[gwidth],
-        '--sa-glow-op': { soft: '0.40', standard: '0.55', bright: '0.69' }[gstrength],
+        '--sa-glow-ring': { slim: '1.6px', mid: '2.2px', thick: '3.2px', ultra: '4.2px' }[gwidth],
+        '--sa-glow-blur': { slim: '6px', mid: '10px', thick: '16px', ultra: '24px' }[gwidth],
+        '--sa-glow-op': { soft: '0.41', standard: '0.60', bright: '0.78' }[gstrength],
       }
       const shape = COMPANION_SHAPES.find((s) => s.id === value.companionShape) || COMPANION_SHAPES[0]
       const shapePalettePreview = (COMPANION_PREVIEWS[shape.id] || COMPANION_PREVIEWS.blob || {})
@@ -588,7 +588,7 @@ const avg = (r + g + b) / 3, warm = r - b, w = Math.max(0, Math.min(1, (avg - 12
         sectionHead('06', '界面与显示', '悬浮会话框和状态展示在屏幕上的样子。'),
         h(Row, {
           label: '悬浮会话框显示名',
-          desc: '悬浮会话框顶部显示的短名，2–6 个字；留空或不足 2 个字用默认「主会话」。完整会话名悬停在标题上可见。',
+          desc: '顶栏短名 2–6 字；悬停看全名。',
           disabled,
           control: h('input', {
             type: 'text', className: 'sa-select', style: { minWidth: 160, width: 180 },
@@ -607,7 +607,7 @@ const avg = (r + g + b) / 3, warm = r - b, w = Math.max(0, Math.min(1, (avg - 12
         }),
         h(Row, {
           label: '自动状态跟随',
-          desc: '忙碌时气泡自动显示「深度求索中…」，完成后自动收起；不用一直点开悬浮会话框看进度。',
+          desc: '忙碌时自动显示进度，完成后收起。',
           disabled,
           control: h('input', { type: 'checkbox', className: 'sa-check', 'aria-label': '自动状态跟随', checked: value.autoStatus !== false, disabled, onChange: e => setField('autoStatus', e.target.checked) }),
         }),
@@ -625,48 +625,48 @@ const avg = (r + g + b) / 3, warm = r - b, w = Math.max(0, Math.min(1, (avg - 12
           ),
         }),
         h(Row, {
-          label: '看屏反馈',
-          desc: '看屏时除了状态光效，要不要也冒气泡：两个都提示 / 仅看屏光 / 仅气泡。关掉「状态光效」时始终用气泡。',
+          label: '反馈组合',
+          desc: '看屏提示：状态光效、气泡或一起。',
           disabled,
           control: h('select', {
-            className: 'sa-select', 'aria-label': '看屏反馈方式', disabled,
+            className: 'sa-select', 'aria-label': '状态光效与气泡反馈方式', disabled,
             value: ['both','glow','bubble'].includes(value.lookFeedback) ? value.lookFeedback : 'both',
             onChange: e => setField('lookFeedback', e.target.value),
           },
-            h('option', { value: 'both', key: 'both' }, '光效 + 气泡（默认）'),
-            h('option', { value: 'glow', key: 'glow' }, '仅看屏光'),
+            h('option', { value: 'both', key: 'both' }, '状态光效 + 气泡（默认）'),
+            h('option', { value: 'glow', key: 'glow' }, '仅状态光效'),
             h('option', { value: 'bubble', key: 'bubble' }, '仅气泡'),
           ),
         }),
         h(Row, {
           label: '状态光效',
-          desc: '看屏时屏幕四周亮起流光，用颜色表示它在做什么：本地 OCR、原生看图、猫爪提示，以及你抢鼠标时的红色警示。关掉就没有状态光效。',
+          desc: '四周流光，颜色表示当前状态。',
           disabled,
           control: h('input', { type: 'checkbox', className: 'sa-check', 'aria-label': '状态光效', checked: value.lookGlow !== false, disabled, onChange: e => setField('lookGlow', e.target.checked) }),
         }),
         h(Row, {
           label: '全屏让路',
-          desc: '你全屏看电影、开会或玩游戏时，圆团、气泡、悬浮会话框、猫爪与状态光效主动退场；退出全屏后恢复。',
+          desc: '全屏时自动隐藏，退出后恢复。',
           disabled,
           control: h('input', { type: 'checkbox', className: 'sa-check', 'aria-label': '全屏让路', checked: value.fullscreenYield !== false, disabled, onChange: e => setField('fullscreenYield', e.target.checked) }),
         }),
         h(Row, {
           label: '置顶重举',
-          desc: '窗口化的置顶窗口盖住圆团时，把它重新举到最上面。关掉后不抢置顶。',
+          desc: '被置顶窗口挡住时重新举到最上。',
           disabled,
           control: h('input', { type: 'checkbox', className: 'sa-check', 'aria-label': '置顶重举', checked: value.topmostReassert !== false, disabled, onChange: e => setField('topmostReassert', e.target.checked) }),
         }),
         h(Row, {
           label: '抢输入保护',
-          desc: '调用电脑操作前，若检测到你正在用鼠标/键盘，会先停手并冒泡提示；关掉后不做这项检测。',
+          desc: '你用键鼠时先让路，不抢操作。',
           disabled,
           control: h('input', { type: 'checkbox', className: 'sa-check', 'aria-label': '抢输入保护', checked: value.takeoverGuard !== false, disabled, onChange: e => setField('takeoverGuard', e.target.checked) }),
         }),
         h(Row, {
           label: '托盘状态通知',
-          desc: '圆团被遮挡或让路时，在系统托盘显示处理中/已完成，并在完成时提醒。',
+          desc: '让路时显示托盘进度，完成后提醒。',
           disabled,
-          control: h('input', { type: 'checkbox', className: 'sa-check', 'aria-label': '托盘状态通知', checked: value.trayStatus !== false, disabled, onChange: e => setField('trayStatus', e.target.checked) }),
+          control: h('input', { type: 'checkbox', className: 'sa-check', 'aria-label': '托盘状态通知', checked: value.trayStatus === true, disabled, onChange: e => setField('trayStatus', e.target.checked) }),
         }),
       )
 
@@ -796,9 +796,9 @@ const avg = (r + g + b) / 3, warm = r - b, w = Math.max(0, Math.min(1, (avg - 12
         (() => {
           const gpal = ({
             classic: [['本地 OCR', '薄荷绿', '#34D399'], ['原生看图', '樱花粉', '#FF8FB5'], ['提示', '紫罗兰', '#C28AFF'], ['接管警示', '警示红', '#FF4D5E']],
-            sakura: [['本地 OCR', '樱花粉', '#FF8FB5'], ['原生看图', '奶油黄', '#FFD166'], ['提示', '薄荷青', '#7EE0C8'], ['接管警示', '警示红', '#FF4D5E']],
-            ocean: [['本地 OCR', '海盐蓝', '#62C4EE'], ['原生看图', '珊瑚橙', '#FF9F7A'], ['提示', '柠檬金', '#FFE196'], ['接管警示', '警示红', '#FF4D5E']],
-            aurora: [['本地 OCR', '翡翠青', '#2DE2C4'], ['原生看图', '紫罗兰', '#B294FF'], ['提示', '樱花粉', '#FF98C3'], ['接管警示', '警示红', '#FF4D5E']],
+            sakura: [['本地 OCR', '晚霞橙', '#FF8F5A'], ['原生看图', '湖光青', '#2ED3C6'], ['提示', '月光白', '#E6F1FF'], ['接管警示', '警示红', '#FF4D5E']],
+            ocean: [['本地 OCR', '海盐蓝', '#3366FF'], ['原生看图', '琥珀棕', '#C58B5C'], ['提示', '银雾灰', '#C3CBD9'], ['接管警示', '警示红', '#FF4D5E']],
+            aurora: [['本地 OCR', '星云紫', '#A17CFF'], ['原生看图', '柠檬黄', '#F4D35E'], ['提示', '晴空蓝', '#4DC9FF'], ['接管警示', '警示红', '#FF4D5E']],
           }[value.lookGlowTheme] || [['本地 OCR', '薄荷绿', '#34D399'], ['原生看图', '樱花粉', '#FF8FB5'], ['提示', '紫罗兰', '#C28AFF'], ['接管警示', '警示红', '#FF4D5E']])
           const gwidth = ['slim', 'mid', 'thick', 'ultra'].includes(value.lookGlowWidth) ? value.lookGlowWidth : 'thick'
           const gspeed = ['slow', 'calm', 'brisk'].includes(value.lookGlowSpeed) ? value.lookGlowSpeed : 'calm'
@@ -806,14 +806,14 @@ const avg = (r + g + b) / 3, warm = r - b, w = Math.max(0, Math.min(1, (avg - 12
           const gvars = {
             '--sa-glow-c1': gpal[0][2], '--sa-glow-c2': gpal[1][2], '--sa-glow-c3': gpal[2][2], '--sa-glow-c4': gpal[3][2], '--sa-glow-tint': gpal[0][2],
             '--sa-glow-dur': { slow: '6.5s', calm: '4.5s', brisk: '3.0s' }[gspeed],
-            '--sa-glow-ring': { slim: '1.2px', mid: '2.2px', thick: '3.2px', ultra: '4.8px' }[gwidth],
-            '--sa-glow-blur': { slim: '5px', mid: '8px', thick: '12px', ultra: '18px' }[gwidth],
-            '--sa-glow-op': { soft: '0.40', standard: '0.55', bright: '0.69' }[gstrength],
+            '--sa-glow-ring': { slim: '1.6px', mid: '2.2px', thick: '3.2px', ultra: '4.2px' }[gwidth],
+            '--sa-glow-blur': { slim: '6px', mid: '10px', thick: '16px', ultra: '24px' }[gwidth],
+            '--sa-glow-op': { soft: '0.41', standard: '0.60', bright: '0.78' }[gstrength],
           }
           return h(React.Fragment, null,
             h(Row, {
               label: '状态光效配色',
-              desc: '状态光效用颜色告诉你 AI 在做什么：本地 OCR、原生看图、猫爪提示，还有你抢鼠标/抢操作时的红色警示。选一套主题，四种颜色一起换；设置面板的边框会顺次预览当前主题的四种状态色。',
+              desc: '设置面板四周的预览会按当前主题依次显示本地 OCR / 原生看图 / 提示 / 接管警示四种颜色，并随厚度、速度、强度实时变化。关闭状态光效时，预览也一起关闭。',
               disabled,
               control: h('select', {
                 className: 'sa-select', 'aria-label': '状态光效配色', disabled,
@@ -821,9 +821,9 @@ const avg = (r + g + b) / 3, warm = r - b, w = Math.max(0, Math.min(1, (avg - 12
                 onChange: e => setField('lookGlowTheme', e.target.value),
               },
                 h('option', { value: 'classic', key: 'classic' }, '经典 · 薄荷绿 / 樱花粉 / 紫罗兰 / 警示红（默认）'),
-                h('option', { value: 'sakura', key: 'sakura' }, '樱花 · 樱花粉 / 奶油黄 / 薄荷青 / 警示红'),
-                h('option', { value: 'ocean', key: 'ocean' }, '海雾 · 海盐蓝 / 珊瑚橙 / 柠檬金 / 警示红'),
-                h('option', { value: 'aurora', key: 'aurora' }, '极光 · 翡翠青 / 紫罗兰 / 樱花粉 / 警示红'),
+                h('option', { value: 'sakura', key: 'sakura' }, '樱花 · 晚霞橙 / 湖光青 / 月光白 / 警示红'),
+                h('option', { value: 'ocean', key: 'ocean' }, '海雾 · 海盐蓝 / 琥珀棕 / 银雾灰 / 警示红'),
+                h('option', { value: 'aurora', key: 'aurora' }, '极光 · 星云紫 / 柠檬黄 / 晴空蓝 / 警示红'),
               ),
             }),
             h('div', { className: 'sa-glow-legend', role: 'group', 'aria-label': '当前状态光效四色：本地 OCR / 原生看图 / 提示 / 接管警示' },
@@ -848,15 +848,15 @@ const avg = (r + g + b) / 3, warm = r - b, w = Math.max(0, Math.min(1, (avg - 12
             }),
             h(Row, {
               label: '状态光效速度',
-              desc: '流光绕屏一圈的时间：慢 6.5 秒 / 舒缓 4.5 秒（默认）/ 轻快 3.0 秒。',
+              desc: '亮起时展开的快慢：慢约 1.9 秒 / 舒缓约 1.3 秒（默认）/ 轻快约 0.9 秒。亮起后保持稳定。',
               disabled,
               control: h('select', {
                 className: 'sa-select', 'aria-label': '状态光效速度', disabled, value: gspeed,
                 onChange: e => setField('lookGlowSpeed', e.target.value),
               },
-                h('option', { value: 'slow', key: 'slow' }, '慢 · 6.5s / 圈'),
-                h('option', { value: 'calm', key: 'calm' }, '舒缓 · 4.5s / 圈（默认）'),
-                h('option', { value: 'brisk', key: 'brisk' }, '轻快 · 3.0s / 圈'),
+                h('option', { value: 'slow', key: 'slow' }, '慢 · 约 1.9s'),
+                h('option', { value: 'calm', key: 'calm' }, '舒缓 · 约 1.3s（默认）'),
+                h('option', { value: 'brisk', key: 'brisk' }, '轻快 · 约 0.9s'),
               ),
             }),
             h(Row, {
@@ -892,6 +892,14 @@ const avg = (r + g + b) / 3, warm = r - b, w = Math.max(0, Math.min(1, (avg - 12
       const glowFrameOn = value.lookGlow !== false
       return h('section', { className: 'sa-settings' + (glowFrameOn ? ' sa-glowframe' + (value.reduceMotion ? ' still' : '') : ''), 'aria-label': '小助手设置', style: glowFrameOn ? gvars : undefined },
         h('style', null, CSS),
+        glowFrameOn ? h(GlowPreviewCanvas, {
+          themeKey: value.lookGlowTheme,
+          colors: gpal.map((x) => x[2]),
+          width: gwidth,
+          speed: gspeed,
+          strength: gstrength,
+          reduceMotion: value.reduceMotion === true,
+        }) : null,
         !writable && snap.status !== 'loading'
           ? h('p', { className: 'sa-warn', role: 'status' }, '当前配置暂不可编辑（只读状态）。')
           : null,
@@ -915,7 +923,7 @@ const avg = (r + g + b) / 3, warm = r - b, w = Math.max(0, Math.min(1, (avg - 12
         h('div', null,
           h('p', { className: 'sa-footer' }, '点圆团，开合悬浮会话框；思考、工具、回答和后台任务都在里面。'),
           h('p', { className: 'sa-footer' }, '猫爪只指路，不代点；真正的点击由电脑操控的蓝色指针完成。'),
-          h('p', { className: 'sa-footer sa-version' }, 'screen-act 0.62.1 · 设置立即保存并生效'),
+          h('p', { className: 'sa-footer sa-version' }, 'screen-act 0.63.0 · 设置立即保存并生效'),
         ),
       )
     }

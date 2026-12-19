@@ -409,6 +409,12 @@ class Overlay : Form
         emotionUntil = DateTime.Now.AddMilliseconds(k == "surprised" ? 1400 : k == "happy" ? 1800 : 1600);
     }
 
+    // v1（圆团/星宝/云朵）只保留点击开合等基础行为；下列轻互动只属于 v2。
+    bool IsV2Companion()
+    {
+        return cfgCompanionShape == "cat" || cfgCompanionShape == "ghost" || cfgCompanionShape == "pig";
+    }
+
     // ---------- 小助手的形象：配色 ----------
     // 原始素材是绿色本体 + 深色五官 + 蓝色泪滴。只对绿色像素做 HSV 色相/饱和/明度换算，
     // 所以换色后眼睛和泪滴仍保持原样，六个情绪表情也会一起换色。
@@ -1183,7 +1189,7 @@ class Overlay : Form
             drawerWeb = new Microsoft.Web.WebView2.WinForms.WebView2();
             drawerWeb.Visible = false;
             drawerWeb.AllowExternalDrop = false;
-            drawerWeb.DefaultBackgroundColor = Color.White;
+            drawerWeb.DefaultBackgroundColor = drawerBgTheme == "dark" ? Color.FromArgb(23, 24, 28) : Color.White;
             drawerWeb.CoreWebView2InitializationCompleted += (s, e) =>
             {
                 try
@@ -1221,6 +1227,7 @@ class Overlay : Form
                         if (!ne.IsSuccess) return;
                         drawerWebPageLoaded = true;
                         drawerWebReady = true;
+                        try { drawerWeb.DefaultBackgroundColor = drawerBgTheme == "dark" ? Color.FromArgb(23, 24, 28) : Color.White; } catch { }
                         foreach (var asset in chatAssets)
                         {
                             try { core.PostWebMessageAsString("ASSET\t" + asset.Key + "\t" + asset.Value); } catch { }
@@ -1465,7 +1472,7 @@ class Overlay : Form
                         if (k == "show") { companionVisible = v == "1"; if (!companionVisible) sayText = ""; }
                         else if (k == "glow") { if (v == "off" || v == "soft" || v == "strong") cfgGlow = v; }
                         else if (k == "color") { if ((v.Length == 7 && v[0] == '#') || v == "original" || v == "ocean" || v == "lavender" || v == "peach" || v == "amber" || v == "sakura" || v == "cloud" || v == "mint" || v == "butter" || v == "cocoa") cfgCompanionColor = v; }
-                        else if (k == "shape") { if (v == "blob" || v == "star" || v == "cloud" || v == "cat" || v == "ghost" || v == "pig") { cfgCompanionShape = v; if (v != "cat" && v != "ghost" && v != "pig") emotionKey = ""; } }
+                        else if (k == "shape") { if (v == "blob" || v == "star" || v == "cloud" || v == "cat" || v == "ghost" || v == "pig") { cfgCompanionShape = v; if (!IsV2Companion()) { emotionKey = ""; dragging = false; pressedOnCompanion = false; longPressHandled = false; hoverScale = 1f; hoverLift = 0f; companionTilt = 0f; tempQuiet = false; } } }
                         else if (k == "reduce") cfgReduceMotion = v == "1";
                         else if (k == "richness") cfgMoodRichness = v == "quiet" ? "quiet" : "standard";
                         else if (k == "font")
@@ -1528,7 +1535,7 @@ class Overlay : Form
             case "LOOK":
                 {
                     if (!cfgLookGlow) { if (lookGlow != null) lookGlow.StopOcr(); return; }
-                    var p = arg.Split(new[] { ' ' }, 2, StringSplitOptions.RemoveEmptyEntries);
+                    var p = arg.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
                     string lookMode = p.Length >= 1 ? p[0].ToUpperInvariant() : "";
                     if (lookMode == "OCR" || lookMode == "NATIVE" || lookMode == "HINT" || lookMode == "TAKEOVER" || lookMode == "WAITING")
                     {
@@ -1536,12 +1543,17 @@ class Overlay : Form
                         if (p.Length >= 2) int.TryParse(p[1], out ms);
                         if (lookGlow != null)
                         {
+                            bool coexist = p.Length >= 3 && string.Equals(p[2], "DUAL", StringComparison.OrdinalIgnoreCase);
+                            lookGlow.SetCuaCoexistence(coexist);
                             if (ms > 0) lookGlow.ShowLook(lookMode.ToLowerInvariant(), ms);
                             else lookGlow.StopOcr();
                         }
                     }
                     return;
                 }
+            case "LOOKDUAL":
+                if (lookGlow != null) lookGlow.SetCuaCoexistence(arg.Trim() == "1");
+                return;
             case "CHATBEGIN":
                 chatBuild = new List<ChatLine>();
                 return;
@@ -1609,6 +1621,16 @@ class Overlay : Form
                 }
             case "DRAWERBG":
                 drawerBgTheme = arg.Trim().ToLowerInvariant();
+                try
+                {
+                    var dw = drawerWeb;
+                    if (dw != null && !dw.IsDisposed)
+                    {
+                        var bg = drawerBgTheme == "dark" ? Color.FromArgb(23, 24, 28) : Color.White;
+                        dw.BeginInvoke((Action)(() => { try { dw.DefaultBackgroundColor = bg; } catch { } }));
+                    }
+                }
+                catch { }
                 return;
             case "DRAWER":
                 {
@@ -1947,19 +1969,20 @@ class Overlay : Form
             hoverArmAt = DateTime.MinValue;
             hoverLastInside = DateTime.MinValue;
         }
+        bool v2Now = IsV2Companion();
         bool hoverReady = hoverArmAt != DateTime.MinValue && (now - hoverArmAt).TotalMilliseconds >= 180;
-        hoverScale += ((hoveringCompanion && !dragging && !cfgReduceMotion && cfgMoodRichness != "quiet" && !tempQuiet ? 1.04f : 1f) - hoverScale) * Math.Min(1f, dt * 14f);
-        hoverLift += ((hoveringCompanion && !dragging && !cfgReduceMotion && cfgMoodRichness != "quiet" && !tempQuiet ? -5f : 0f) - hoverLift) * Math.Min(1f, dt * 12f);
+        hoverScale += ((v2Now && hoveringCompanion && !dragging && !cfgReduceMotion && cfgMoodRichness != "quiet" && !tempQuiet ? 1.04f : 1f) - hoverScale) * Math.Min(1f, dt * 14f);
+        hoverLift += ((v2Now && hoveringCompanion && !dragging && !cfgReduceMotion && cfgMoodRichness != "quiet" && !tempQuiet ? -5f : 0f) - hoverLift) * Math.Min(1f, dt * 12f);
         bob += hoverLift;
         float tiltTarget = 0f;
-        bool tiltAllowed = !cfgReduceMotion && cfgMoodRichness != "quiet" && !tempQuiet;
+        bool tiltAllowed = v2Now && !cfgReduceMotion && cfgMoodRichness != "quiet" && !tempQuiet;
         if (tiltAllowed)
         {
             if (dragging) tiltTarget = (float)Math.Max(-6.0, Math.Min(6.0, dragVelX / 1200.0 * 6.0));
             else if (hoveringCompanion && cfgCompanionScale > 0.01f) tiltTarget = (float)Math.Max(-3.0, Math.Min(3.0, (mp.X - compCx) / (60f * cfgCompanionScale) * 3.0));
         }
         companionTilt += (tiltTarget - companionTilt) * Math.Min(1f, dt * 12f);
-        if (pressedOnCompanion && !dragging && !longPressHandled && (now - pressStartedAt).TotalMilliseconds >= 1000)
+        if (v2Now && pressedOnCompanion && !dragging && !longPressHandled && (now - pressStartedAt).TotalMilliseconds >= 1000)
         {
             longPressHandled = true; tempQuiet = !tempQuiet;
             quietNoticeText = tempQuiet ? "已临时安静" : "已恢复动作"; quietNoticeUntil = now.AddSeconds(1.8);
@@ -2013,7 +2036,7 @@ class Overlay : Form
                 else if (bb < 300) drawMood = mood;
                 else { blinkBridgeAt = DateTime.MinValue; blinkBridging = false; }
             }
-            bool richMood = !cfgReduceMotion && cfgMoodRichness != "quiet" && !tempQuiet;
+            bool richMood = v2Now && !cfgReduceMotion && cfgMoodRichness != "quiet" && !tempQuiet;
             bool canBlink = richMood && !blinkBridging && mood == "neutral" && (cfgCompanionShape == "cat" || cfgCompanionShape == "ghost" || cfgCompanionShape == "pig");
             if (canBlink)
             {
@@ -2432,6 +2455,13 @@ class Overlay : Form
     {
         if (!pressedOnCompanion) return;
         Point sp = PointToScreen(e.Location);
+        if (!IsV2Companion())
+        {
+            // v1 不拖动/不倾斜/不触发长按；但鼠标已经明显移动时也不能把松手当单击。
+            double vdx = sp.X - pressX, vdy = sp.Y - pressY;
+            if (vdx * vdx + vdy * vdy >= 25) pressedOnCompanion = false;
+            return;
+        }
         if (!dragging)
         {
             double dx = sp.X - pressX, dy = sp.Y - pressY;
@@ -2591,7 +2621,7 @@ class Overlay : Form
         Bitmap ic = null;
         bool isSpin = em == null && iconKey == "spin";
         bool isDshThink = em == null && iconKey == "dshthink";
-        bool softStyle = cfgBubbleMaterial == "cloud" && !isDshThink;
+        bool softStyle = cfgBubbleMaterial == "cloud";
         if (em == null && !string.IsNullOrEmpty(iconKey) && !isSpin) Icons.TryGetValue(iconKey, out ic);
         float leftSize = em != null ? EMOJI_SIZE : (isSpin ? 16f : (isDshThink ? 24f : (ic != null ? 20f : 0f)));
         float gap = leftSize > 0 ? 8f : 0f;
@@ -2636,11 +2666,8 @@ class Overlay : Form
 
         g.SmoothingMode = SmoothingMode.AntiAlias;
         bool dshLight = cfgBubbleMaterial != "dsh";
-        Color dshFill = dshLight ? Color.FromArgb(236, 234, 242, 255) : Color.FromArgb(236, 30, 32, 38);
-        Color dshLine = dshLight ? Color.FromArgb(160, 159, 186, 229) : Color.FromArgb(118, 129, 155, 217);
-        Color dshInk = dshLight ? Color.FromArgb(58, 86, 150) : Color.FromArgb(129, 155, 217);
-        Color bodyFill = isDshThink ? dshFill : BubbleFill();
-        Color bodyLine = isDshThink ? dshLine : BubbleBorder();
+        Color bodyFill = BubbleFill();
+        Color bodyLine = BubbleBorder();
         // v0.33：柔影 + 暖白底 + 淡粉细边；尾巴改成两颗圆点，和猫爪提示气泡同款。
         float br = softStyle ? Math.Min(16f, h / 2f) : Math.Min(26f, h / 2f);
         using (var shadow = RoundRect(x - 2f, by + 4f, w + 4f, h + 4f, Math.Min(28f, h / 2f + 2f)))
@@ -2698,7 +2725,7 @@ class Overlay : Form
         }
 
         g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
-        using (var txt = new SolidBrush(isDshThink ? dshInk : BubbleInk()))
+        using (var txt = new SolidBrush(BubbleInk()))
         {
             float ty = by + (h - textBlockH) / 2f;
             foreach (var l in lines)
@@ -2721,7 +2748,7 @@ class Overlay : Form
             g.TranslateTransform(ccx, ccy - 1.1f * hov);
             g.ScaleTransform(cs, cs);
             g.TranslateTransform(-ccx, -ccy);
-            bool dshStop = isDshThink || cfgBubbleMaterial == "dsh" || cfgBubbleMaterial == "dshlight";
+            bool dshStop = cfgBubbleMaterial == "dsh" || cfgBubbleMaterial == "dshlight";
             if (chipDanger)
             {
                 using (var pth = RoundRect(chipX, chipY, chipW, chipH, 13f))

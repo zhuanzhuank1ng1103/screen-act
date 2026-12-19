@@ -85,6 +85,11 @@ class LookGlowForm : Form
     DateTime showStart = DateTime.UtcNow, hideAt = DateTime.MinValue, fadeStart = DateTime.MinValue;
     DateTime lastTickAt = DateTime.MinValue;
     bool reduceMotion = false;
+    bool coexistNative = false;
+    int[] p7Cache = null;
+    string p7CacheKey = "";
+    string p7DrawnKey = "";
+    int p7DrawnOp = -1;
     double fadeFrom = 0, currentVis = 0;
     bool fading = false;
     bool showInCapture = false;
@@ -176,9 +181,9 @@ class LookGlowForm : Form
             lastGlowMode = "hint";
             switch (glowTheme)
             {
-                case "sakura": targetR = 126; targetG = 224; targetB = 200; break;
-                case "ocean": targetR = 255; targetG = 225; targetB = 150; break;
-                case "aurora": targetR = 255; targetG = 152; targetB = 195; break;
+                case "sakura": targetR = 230; targetG = 241; targetB = 255; break;
+                case "ocean": targetR = 195; targetG = 203; targetB = 217; break;
+                case "aurora": targetR = 77; targetG = 201; targetB = 255; break;
                 default: targetR = HINT_R; targetG = HINT_G; targetB = HINT_B; break;
             }
             return;
@@ -189,13 +194,13 @@ class LookGlowForm : Form
         switch (glowTheme)
         {
             case "sakura":
-                if (native) { r = 255; g = 209; b = 102; } else { r = 255; g = 143; b = 181; }
+                if (native) { r = 46; g = 211; b = 198; } else { r = 255; g = 143; b = 90; }
                 break;
             case "ocean":
-                if (native) { r = 255; g = 159; b = 122; } else { r = 98; g = 196; b = 238; }
+                if (native) { r = 197; g = 139; b = 92; } else { r = 51; g = 102; b = 255; }
                 break;
             case "aurora":
-                if (native) { r = 178; g = 148; b = 255; } else { r = 45; g = 226; b = 196; }
+                if (native) { r = 244; g = 211; b = 94; } else { r = 161; g = 124; b = 255; }
                 break;
             default:
                 if (native) { r = NATIVE_R; g = NATIVE_G; b = NATIVE_B; } else { r = OCR_R; g = OCR_G; b = OCR_B; }
@@ -232,6 +237,15 @@ class LookGlowForm : Form
 
     public void SetReduceMotion(bool v) { reduceMotion = v; }
 
+    // 原生 DSH CUA 钻蓝边框正在亮时，状态光效内缩为内圈，把屏幕最外沿留给原生外圈。
+    public void SetCuaCoexistence(bool on)
+    {
+        if (coexistNative == on) return;
+        coexistNative = on;
+        try { if (Visible && !IsDisposed && !fading) RenderGlowOfficial(DateTime.UtcNow, currentVis); }
+        catch { }
+    }
+
     public void SetTheme(string theme)
     {
         glowTheme = string.IsNullOrEmpty(theme) ? "classic" : theme;
@@ -256,10 +270,10 @@ class LookGlowForm : Form
             if (!Visible)
             {
                 // 分层窗在第一次 UpdateLayeredWindow 前不会显示；先铺全透明面再 Show，避免黑屏闪一下。
-                RenderGlow(now, 0.0);
+                RenderGlowOfficial(now, 0.0);
                 Visible = true;
             }
-            RenderGlow(now, 0.0);
+            RenderGlowOfficial(now, 0.0);
         }
         if (!gtimer.Enabled) gtimer.Start();
         ReassertTopMost();
@@ -303,14 +317,9 @@ class LookGlowForm : Form
         try
         {
             var now = DateTime.UtcNow;
-            // v0.5 B5：按时间的颜色过渡，约 240ms 到 90%；reduceMotion 时直接切换。
-            if (reduceMotion) { curR = targetR; curG = targetG; curB = targetB; }
-            else {
-                double tickDt = lastTickAt == DateTime.MinValue ? 30.0 : (now - lastTickAt).TotalMilliseconds;
-                tickDt = Math.Max(0.0, Math.Min(80.0, tickDt));
-                double k = 1.0 - Math.Exp(-tickDt / 100.0);
-                curR += (targetR - curR) * k; curG += (targetG - curG) * k; curB += (targetB - curB) * k;
-            }
+            // P8：直接切到目标色，避免颜色渐变期间缓存 key 每帧失效、重新跑全屏官方公式。
+            // 颜色切换本来就发生在模式切换的瞬间；静态画面则一秒以下就对准新色。
+            curR = targetR; curG = targetG; curB = targetB;
             lastTickAt = now;
             packR = (int)Math.Round(curR); packG = (int)Math.Round(curG); packB = (int)Math.Round(curB);
             if (!Visible) { gtimer.Stop(); return; }
@@ -320,7 +329,7 @@ class LookGlowForm : Form
                 double v = fadeFrom * (1.0 - p);
                 if (v <= 0.01) { currentVis = 0; gtimer.Stop(); Visible = false; return; }
                 currentVis = Math.Max(0, v);
-                RenderGlow(now, currentVis);
+                RenderGlowOfficial(now, currentVis);
                 return;
             }
             if (now >= hideAt)
@@ -331,7 +340,7 @@ class LookGlowForm : Form
             }
             double inP = reduceMotion ? 1.0 : (now - showStart).TotalMilliseconds / FADE_IN_MS;
             currentVis = Math.Max(0, Math.Min(1, inP));
-            RenderGlow(now, currentVis);
+            RenderGlowOfficial(now, currentVis);
         }
         catch (Exception ex)
         {
@@ -408,7 +417,7 @@ class LookGlowForm : Form
     }
 
     // B6/B5：像官方 CUA 操作时的窗框——细实线 + 极窄柔晕、圆角、无流动光和星尘。
-    void RenderGlow(DateTime now, double vis)
+    void RenderGlowLegacy(DateTime now, double vis)
     {
         Array.Clear(gpix, 0, gpix.Length);
         double nowSec = now.TimeOfDay.TotalSeconds;
@@ -429,8 +438,28 @@ class LookGlowForm : Form
         }
         double modeGain = lastGlowMode == "hint" ? 1.10 : 1.0;
         double gain = vis * glowGain * modeGain * breathe;
-        int coreW = Math.Max(1, Math.Min(3, (int)Math.Round(glowDepth / 32.0)));
-        double haloW = Math.Max(12.0, glowDepth / 4.0);
+        // 清晰亮芯随厚度从 2px 到 4px；bloom 用三层指数衰减覆盖所选厚度。
+        int coreW = Math.Max(1, Math.Min(4, (int)Math.Round(1.2 + glowDepth / 36.0)));
+        // 原生 CUA 边框在外沿时，状态光效内缩成内圈。内缩量随厚度变化 14–28px。
+        double inset = coexistNative ? Math.Max(14.0, Math.Min(28.0, glowDepth * 0.28)) : 0.0;
+        double reach = Math.Max(8.0, glowDepth - inset);
+        double[] haloAlpha = null;
+        if (reach > coreW)
+        {
+            haloAlpha = new double[257];
+            double n = Math.Max(1.0, reach - coreW);
+            for (int i = 0; i <= 256; i++)
+            {
+                double u = i / 256.0;
+                double e = u * n;
+                double a = 0.52 * Math.Exp(-e / (n * 0.12))
+                         + 0.22 * Math.Exp(-e / (n * 0.34))
+                         + 0.12 * Math.Exp(-e / (n * 0.72));
+                a = Math.Min(1.0, a + 0.14 * (1.0 - u) * (1.0 - u));
+                haloAlpha[i] = a * (1.0 - u * u);
+            }
+        }
+        double flowPhase = (nowSec * 1000.0 / Math.Max(1000.0, lapMs)) % 1.0;
         double R = 16.0;
         for (int y = 0; y < gh; y++)
         {
@@ -440,14 +469,10 @@ class LookGlowForm : Form
                 double dx = x < R ? R - x : (x > gw - 1 - R ? x - (gw - 1 - R) : 0.0);
                 double dy = y < R ? R - y : (y > gh - 1 - R ? y - (gh - 1 - R) : 0.0);
                 if (dx > 0.0 && dy > 0.0) d = Math.Min(d, R - Math.Sqrt(dx * dx + dy * dy));
-                if (d < 0.0 || d > coreW + haloW) continue;
-                double a;
-                if (d <= coreW) a = 1.0;
-                else
-                {
-                    double u = (d - coreW) / haloW;
-                    a = 0.32 * (1.0 - u) * (1.0 - u);
-                }
+                if (d < 0.0) continue;
+                double depth = d - inset;
+                if (depth < 0.0 || depth > reach) continue;
+                double reveal = 1.0;
                 // 官方 CUA：入场先从左右边中点向上下中心画开，而不是整圈同时出现。
                 if (!reduceMotion)
                 {
@@ -460,23 +485,41 @@ class LookGlowForm : Form
                         double nx = ax / (gw * 0.5), ny = ay / (gh * 0.5);
                         double arc = nx > ny ? 0.5 * ny : 0.5 * (1.0 - nx);
                         if (arc > prog + 0.004) continue;
+                        reveal = Math.Max(0.0, Math.Min(1.0, (prog + 0.004 - arc) / 0.008));
                     }
                 }
-                int alpha = (int)(255.0 * gain * a + 0.5);
-                if (alpha <= 0) continue;
-                if (d <= coreW)
+                double sx = (double)x / gw, sy = (double)y / gh;
+                double diag = ((double)x * (gw - 1) + (double)y * (gh - 1)) / Math.Max(1.0, (double)(gw - 1) * (gw - 1) + (double)(gh - 1) * (gh - 1));
+                double flow = 0.0;
+                if (!reduceMotion)
                 {
-                    // 官方 shader 的 rim 是对角线渐变：边缘亮、中间略沉，再让高光有呼吸。
-                    double u = ((double)x * (gw - 1) + (double)y * (gh - 1)) / Math.Max(1.0, (double)(gw - 1) * (gw - 1) + (double)(gh - 1) * (gh - 1));
-                    double shade = 0.66 + 0.30 * Math.Pow(Math.Abs(2.0 * u - 1.0), 1.5);
-                    // 类似官方 sheen：边框四处柔亮高光，不要硬反光。
-                    double sx = (double)x / gw, sy = (double)y / gh;
+                    double ang = Math.Atan2(y - (gh - 1) * 0.5, x - (gw - 1) * 0.5) / (2.0 * Math.PI) + 0.5;
+                    double phase2 = flowPhase + 0.5;
+                    if (phase2 >= 1.0) phase2 -= 1.0;
+                    flow = Math.Max(Lobe(ang, flowPhase), Lobe(ang, phase2));
+                }
+                if (depth <= coreW)
+                {
+                    // 官方 rim：对角线渐变 + 四处柔亮 sheen（不硬反光）。
+                    double shade = 0.66 + 0.30 * Math.Pow(Math.Abs(2.0 * diag - 1.0), 1.5);
                     double s1 = Math.Exp(-((sx - 0.14) * (sx - 0.14) / (2.0 * 0.09 * 0.09) + (sy - 0.06) * (sy - 0.06) / (2.0 * 0.06 * 0.06)));
                     double s2 = Math.Exp(-((sx - 0.86) * (sx - 0.86) / (2.0 * 0.09 * 0.09) + (sy - 0.94) * (sy - 0.94) / (2.0 * 0.06 * 0.06)));
-                    shade = Math.Min(1.18, shade + 0.22 * s1 + 0.16 * s2);
+                    double s3 = Math.Exp(-((sx - 0.90) * (sx - 0.90) / (2.0 * 0.10 * 0.10) + (sy - 0.18) * (sy - 0.18) / (2.0 * 0.07 * 0.07)));
+                    double s4 = Math.Exp(-((sx - 0.12) * (sx - 0.12) / (2.0 * 0.10 * 0.10) + (sy - 0.84) * (sy - 0.84) / (2.0 * 0.07 * 0.07)));
+                    shade = Math.Min(1.25, shade + 0.26 * s1 + 0.20 * s2 + 0.12 * s3 + 0.10 * s4 + 0.16 * flow);
+                    int alpha = (int)(255.0 * gain * reveal + 0.5);
+                    if (alpha > 0) gpix[y * gw + x] = PackGlowShade(alpha, shade);
+                }
+                else
+                {
+                    int idx = (int)((depth - coreW) / Math.Max(1.0, reach - coreW) * 256.0);
+                    if (idx < 0) idx = 0; if (idx > 256) idx = 256;
+                    double a = haloAlpha == null ? 0.0 : haloAlpha[idx];
+                    int alpha = (int)(255.0 * gain * a * reveal + 0.5);
+                    if (alpha <= 0) continue;
+                    double shade = Math.Min(1.25, 0.88 + 0.24 * Math.Pow(Math.Abs(2.0 * diag - 1.0), 1.5) + 0.20 * flow);
                     gpix[y * gw + x] = PackGlowShade(alpha, shade);
                 }
-                else gpix[y * gw + x] = PackGlow(alpha);
             }
         }
         Marshal.Copy(gpix, 0, dibBits, gpix.Length);
@@ -493,5 +536,204 @@ class LookGlowForm : Form
         {
             if (screenDc != IntPtr.Zero) ReleaseDC(IntPtr.Zero, screenDc);
         }
+    }
+
+    // -------------------------------------------------------------------------
+    // P7 official-grade port. Adapted from @deepseek-ai/dsh-cua-animations
+    // (MIT License, Copyright (c) 2026 DeepSeek), native/window-border/BorderColor.h.
+    // The exact settled/entrance geometry, Gaussian shadow/glow, light falloff,
+    // sheen, rim, bloom and surge are kept; colors are derived from the active
+    // screen-act state color so OCR / native / hint / takeover keep their hues.
+    // -------------------------------------------------------------------------
+    struct GlowColor { public double R, G, B, A; }
+    static GlowColor GZero() { return new GlowColor(); }
+    static GlowColor GRgb(double r, double g, double b, double a) { GlowColor c = new GlowColor(); c.R = r; c.G = g; c.B = b; c.A = a; return c; }
+    static GlowColor GScale(GlowColor c, double s) { return GRgb(c.R * s, c.G * s, c.B * s, c.A * s); }
+    static GlowColor GOver(GlowColor f, GlowColor b) { return GRgb(f.R + (1 - f.A) * b.R, f.G + (1 - f.A) * b.G, f.B + (1 - f.A) * b.B, f.A + (1 - f.A) * b.A); }
+    static GlowColor GMix(GlowColor a, GlowColor b, double u) { return GRgb(a.R + (b.R - a.R) * u, a.G + (b.G - a.G) * u, a.B + (b.B - a.B) * u, a.A + (b.A - a.A) * u); }
+    static double GClip(double v) { return Math.Min(1.0, Math.Max(0.0, v)); }
+    static double GSmooth(double e0, double e1, double x) { double t = GClip((x - e0) / (e1 - e0)); return t * t * (3.0 - 2.0 * t); }
+    static double GShadow(double depth, double blur)
+    {
+        double x = Math.Max(0.0, depth) * 1.41421356 / blur;
+        double t = 1.0 / (1.0 + 0.3275911 * x);
+        double p = t * (0.254829592 + t * (-0.284496736 + t * (1.421413741 + t * (-1.453152027 + t * 1.061405429))));
+        return 0.5 * p * Math.Exp(-x * x);
+    }
+    static double GGlow(double ex, double ey, double depth, double radius, double blur)
+    {
+        double farther = Math.Max(ex, ey);
+        if (farther >= 3.0 * blur) return GShadow(depth, blur);
+        double fit = GClip(2.0 - radius / (1.5 * blur));
+        double u = 0.25 * blur * blur + 0.0145 * radius * radius;
+        double v = 0.25 * blur * blur + 0.0558 * radius * radius;
+        double p = ex + ey - 0.4467 * radius, q = ex - ey;
+        double cutout = 0.03416 * radius * radius * (1.0 / Math.Sqrt(u * v)) * Math.Exp(-0.25 * (p * p / u + q * q / v));
+        double nearer = depth + fit * (Math.Min(ex, ey) - depth);
+        return 1.0 - (1.0 - GShadow(nearer, blur)) * (1.0 - GShadow(farther, blur)) + fit * cutout;
+    }
+    static GlowColor GLight(double distance, double strength, GlowColor peak, GlowColor middle, GlowColor basec)
+    {
+        if (distance >= 1.0) return GZero();
+        if (distance < 0.35) return GScale(GMix(GScale(peak, 0.6), GScale(middle, 0.27), distance / 0.35), strength);
+        if (distance < 0.72) return GScale(GMix(GScale(middle, 0.27), GScale(basec, 0.072), (distance - 0.35) / 0.37), strength);
+        return GScale(basec, strength * 0.072 * (1.0 - distance) / 0.28);
+    }
+    static double GProgress(double seconds)
+    {
+        if (seconds >= 1.3) return 0.5;
+        double low = 0.0, high = 1.0;
+        for (int i = 0; i < 20; i++)
+        {
+            double t = 0.5 * (low + high);
+            if (t * (0.84 + t * (1.42 * t - 1.26)) < seconds / 1.3) low = t; else high = t;
+        }
+        double eased = 0.5 * (low + high);
+        return 0.5 * eased * eased * (3.0 - 2.0 * eased);
+    }
+    static double GArrival(double arc)
+    {
+        return 1.3 * (0.5 - Math.Sin(Math.Asin(1.0 - 2.0 * GClip(0.5 + 2.0 * arc)) / 3.0)) * (0.84 + (0.5 - Math.Sin(Math.Asin(1.0 - 2.0 * GClip(0.5 + 2.0 * arc)) / 3.0)) * (1.42 * (0.5 - Math.Sin(Math.Asin(1.0 - 2.0 * GClip(0.5 + 2.0 * arc)) / 3.0)) - 1.26));
+    }
+    static double[] GMetrics0(double w, double h, double seconds)
+    {
+        double diag = Math.Sqrt(w * w + h * h);
+        return new double[] { GProgress(seconds), 1.0 / (0.36 * diag), 1.0 / (0.38 * diag), 1.0 / (0.30 * diag) };
+    }
+    static double[] GMetrics1(double w, double h, double radius)
+    {
+        double turn = Math.Max(0.0, radius - 1.5);
+        double spanX = w - 3.0 - 2.0 * turn, spanY = h - 3.0 - 2.0 * turn;
+        double quarter = 1.57079633 * turn;
+        return new double[] { 1.0 / (w * w + h * h), turn, quarter, 2.0 * (spanX + spanY) + 4.0 * quarter };
+    }
+    static GlowColor GBorderPixel(double x, double y, double w, double h, double radius, double scale, double seconds, double[] m0, double[] m1, GlowColor basec, GlowColor mid, GlowColor accent, double th)
+    {
+        double dx = radius - Math.Min(x, w - x);
+        double dy = radius - Math.Min(y, h - y);
+        double depth = radius - Math.Sqrt(Math.Max(dx, 0.0) * Math.Max(dx, 0.0) + Math.Max(dy, 0.0) * Math.Max(dy, 0.0)) - Math.Min(Math.Max(dx, dy), 0.0);
+        double coverage = GClip(0.5 + depth * scale);
+        if (coverage == 0.0) return GZero();
+        double ex = radius - dx, ey = radius - dy;
+        GlowColor bloom = GOver(GScale(mid, 0.6 * GGlow(ex, ey, depth, radius, 12.0 * th)),
+            GOver(GScale(mid, 0.27 * GGlow(ex, ey, depth, radius, 14.4 * th)), GScale(basec, 0.6 * GGlow(ex, ey, depth, radius, 24.0 * th))));
+        GlowColor sheen = GLight(Math.Sqrt((x - 0.14 * w) * (x - 0.14 * w) + (y - 0.06 * h) * (y - 0.06 * h)) * m0[1], 0.72, accent, mid, basec);
+        sheen = GOver(GLight(Math.Sqrt((x - 0.86 * w) * (x - 0.86 * w) + (y - 0.94 * h) * (y - 0.94 * h)) * m0[2], 0.64, accent, mid, basec), sheen);
+        sheen = GOver(GLight(Math.Sqrt((x - 0.90 * w) * (x - 0.90 * w) + (y - 0.18 * h) * (y - 0.18 * h)) * m0[3], 0.42, mid, mid, basec), sheen);
+        sheen = GOver(GLight(Math.Sqrt((x - 0.12 * w) * (x - 0.12 * w) + (y - 0.84 * h) * (y - 0.84 * h)) * m0[3], 0.36, mid, mid, basec), sheen);
+        double mask = Math.Max(GClip(0.5 + (2.5 * th - depth) * scale), 1.0 - (1.0 - GGlow(ex, ey, depth, radius, 34.8 * th)) * (1.0 - 0.9 * GGlow(ex, ey, depth, radius, 15.66 * th)));
+        double u = (x * w + y * h) * m1[0];
+        GlowColor rim;
+        if (u < 0.28) rim = GMix(GScale(accent, 0.72), GScale(mid, 0.54), u / 0.28);
+        else if (u < 0.5) rim = GMix(GScale(mid, 0.54), GScale(basec, 0.432), (u - 0.28) / 0.22);
+        else if (u < 0.74) rim = GMix(GScale(basec, 0.432), GScale(mid, 0.552), (u - 0.5) / 0.24);
+        else rim = GMix(GScale(mid, 0.552), GScale(accent, 0.69), (u - 0.74) / 0.26);
+        GlowColor stroke = GScale(rim, GClip(0.5 + (3.0 * th - depth) * scale));
+        GlowColor glow = GOver(GScale(sheen, mask), bloom);
+        if (seconds >= 2.0) return GScale(GOver(stroke, glow), coverage);
+        double progress = m0[0], turn = m1[1], quarter = m1[2], outline = m1[3];
+        double spanX = w - 3.0 - 2.0 * turn, spanY = h - 3.0 - 2.0 * turn;
+        double cx = Math.Abs(x - 0.5 * w), cy = Math.Abs(y - 0.5 * h);
+        double along = cx;
+        if (cx > 0.5 * spanX && cy > 0.5 * spanY) along = 0.5 * spanX + turn * Math.Atan2(cx - 0.5 * spanX, cy - 0.5 * spanY);
+        else if (Math.Min(x, w - x) + 1e-4 < Math.Min(y, h - y)) along = 0.5 * spanX + quarter + Math.Max(0.0, 0.5 * spanY - cy);
+        double arc = Math.Min(0.25, along / outline);
+        double strokeMask = GSmooth(0.0, 0.05, seconds);
+        if (progress < 0.25) strokeMask *= GSmooth(-6.0, 6.0, (progress - 0.25 + arc) * outline + 7.0);
+        double front = Math.Min(0.25, (cx + (quarter + ex + ey - 3.0 - 2.0 * turn) * GSmooth(-0.5, 0.5, (ey - ex) / (ex + ey))) / outline);
+        double spread = Math.Max(0.0, progress - 0.25);
+        double glowMask = 0.0;
+        if (spread > 0.0)
+        {
+            glowMask = GSmooth(-28.0, 28.0, (spread - front) * outline + 40.0);
+            glowMask += (1.0 - glowMask) * GSmooth(0.242, 0.25, spread);
+        }
+        double age = (seconds - GArrival(front)) / 0.7;
+        double pulse = GSmooth(0.0, 0.16, age) * (1.0 - GSmooth(0.28, 1.0, age));
+        GlowColor surge = GOver(GScale(accent, 0.26 * GGlow(ex, ey, depth, radius, 18.0 * th)),
+            GOver(GScale(mid, 0.42 * GGlow(ex, ey, depth, radius, 34.0 * th)), GScale(basec, 0.56 * GGlow(ex, ey, depth, radius, 54.0 * th))));
+        return GScale(GOver(GScale(stroke, strokeMask), GOver(GScale(glow, glowMask), GScale(surge, 0.96 * pulse))), coverage);
+    }
+    static int GPackPremul(GlowColor c)
+    {
+        int a = (int)Math.Round(255.0 * GClip(c.A));
+        if (a <= 0) return 0;
+        int r = (int)Math.Round(255.0 * GClip(c.R));
+        int g = (int)Math.Round(255.0 * GClip(c.G));
+        int b = (int)Math.Round(255.0 * GClip(c.B));
+        return (a << 24) | (r << 16) | (g << 8) | b;
+    }
+    void RenderGlowOfficial(DateTime now, double vis)
+    {
+        double dpiScale = 1.0;
+        try { using (var gr = Graphics.FromHwnd(Handle)) dpiScale = Math.Max(1.0, gr.DpiX / 96.0); } catch { }
+        double gain = glowGain * (lastGlowMode == "hint" ? 1.10 : 1.0);
+        double midR = packR / 255.0, midG = packG / 255.0, midB = packB / 255.0;
+        GlowColor mid = GRgb(midR, midG, midB, 1.0);
+        GlowColor basec = GRgb(midR * 0.72, midG * 0.72, midB * 0.72, 1.0);
+        GlowColor accent = GRgb(midR + (1.0 - midR) * 0.26, midG + (1.0 - midG) * 0.26, midB + (1.0 - midB) * 0.26, 1.0);
+        double th = Math.Max(0.25, glowDepth / 64.0);
+        double inset = coexistNative ? Math.Max(14.0, Math.Min(28.0, glowDepth * 0.28)) : 0.0;
+        double lw = (gw - 2.0 * inset) / dpiScale, lh = (gh - 2.0 * inset) / dpiScale;
+        double radius = 16.0;
+        double seconds = reduceMotion ? 2.0 : Math.Max(0.0, (now - showStart).TotalMilliseconds / 1000.0) / (Math.Max(1000.0, lapMs) / 4500.0);
+        // P8：渲染官方 seconds>=2 的定格帧并缓存；入场只做官方 border_progress 曲线淡入。
+        // 官方完整入场是 GPU 上逐帧算的；CPU 逐帧搬运会占满多核并造成鼠标卡顿，所以
+        // 这里不再每帧跑 GBorderPixel。定格局部的几何/色阶/高光/柔光仍是逐项官方公式。
+        double[] m0 = GMetrics0(lw, lh, 2.0);
+        double[] m1 = GMetrics1(lw, lh, radius);
+        string cacheKey = gw + "x" + gh + "|" + glowDepth + "|" + packR + "," + packG + "," + packB + "|" + (coexistNative ? 1 : 0) + "|" + glowGain.ToString("0.###", CultureInfo.InvariantCulture) + "|" + (lastGlowMode == "hint" ? 1 : 0);
+        bool cacheHit = p7Cache != null && p7Cache.Length == gpix.Length && p7CacheKey == cacheKey;
+        double reveal = reduceMotion ? 1.0 : Math.Min(1.0, 2.0 * GProgress(seconds));
+        int drawOp = (int)Math.Round(Math.Min(1.0, vis * reveal) * 32.0);
+        if (cacheHit && p7DrawnKey == cacheKey && p7DrawnOp == drawOp) return;
+        if (cacheHit) Array.Copy(p7Cache, gpix, gpix.Length);
+        else
+        {
+            Array.Clear(gpix, 0, gpix.Length);
+            var p8po = new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, Math.Min(8, Environment.ProcessorCount / 2)) };
+            System.Threading.Tasks.Parallel.For(0, gh, p8po, y =>
+            {
+                for (int x = 0; x < gw; x++)
+                {
+                    if (inset > 0.0 && (x < inset || x >= gw - inset || y < inset || y >= gh - inset)) continue;
+                    double lx = (x - inset) / dpiScale, ly = (y - inset) / dpiScale;
+                    GlowColor c = GBorderPixel(lx, ly, lw, lh, radius, dpiScale, 2.0, m0, m1, basec, mid, accent, th);
+                    int packed = GPackPremul(GScale(c, gain));
+                    if (packed != 0) gpix[y * gw + x] = packed;
+                }
+            });
+            if (p7Cache == null || p7Cache.Length != gpix.Length) p7Cache = new int[gpix.Length];
+            Array.Copy(gpix, p7Cache, gpix.Length);
+            p7CacheKey = cacheKey;
+        }
+        double opacity = drawOp / 32.0;
+        if (opacity <= 0.0) Array.Clear(gpix, 0, gpix.Length);
+        else if (opacity < 0.999)
+        {
+            for (int i = 0; i < gpix.Length; i++)
+            {
+                int c = gpix[i];
+                if (c == 0) continue;
+                int a = (int)Math.Round(((c >> 24) & 255) * opacity);
+                int rr = (int)Math.Round(((c >> 16) & 255) * opacity);
+                int gg = (int)Math.Round(((c >> 8) & 255) * opacity);
+                int bb = (int)Math.Round((c & 255) * opacity);
+                gpix[i] = (a << 24) | (rr << 16) | (gg << 8) | bb;
+            }
+        }
+        Marshal.Copy(gpix, 0, dibBits, gpix.Length);
+        IntPtr screenDc = GetDC(IntPtr.Zero);
+        try
+        {
+            var dst = new LayeredPoint { X = Bounds.X, Y = Bounds.Y };
+            var src = new LayeredPoint { X = 0, Y = 0 };
+            var size = new LayeredSize { Cx = gw, Cy = gh };
+            var blend = new BlendFunction { BlendOp = 0, BlendFlags = 0, SourceConstantAlpha = 255, AlphaFormat = 1 };
+            UpdateLayeredWindow(Handle, screenDc, ref dst, ref size, dibMemDc, ref src, 0, ref blend, 2);
+        }
+        finally { if (screenDc != IntPtr.Zero) ReleaseDC(IntPtr.Zero, screenDc); }
+        p7DrawnKey = cacheKey;
+        p7DrawnOp = drawOp;
     }
 }

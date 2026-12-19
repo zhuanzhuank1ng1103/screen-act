@@ -16,6 +16,7 @@ window.__ModuleLoader__.load({
       hotkeyVoice: 'Ctrl+Alt+V',
       hotkeyStop: 'Ctrl+Alt+S',
       autoStatus: true,
+      trayStatus: false,
       glow: 'soft',
       companionColor: 'original',
       companionShape: 'blob',
@@ -43,7 +44,7 @@ window.__ModuleLoader__.load({
       {"id":"lavender","name":"雾紫","desc":"软乎乎的雾紫色，安静一点。","body":"#7968dc","glow":"#a590ff","v2":"#DED6FF"},
       {"id":"sakura","name":"樱花粉","desc":"像刚开的樱花，软软的一点粉。","body":"#F39CBA","glow":"#FFB4CA","v2":"#FFD8E3"},
       {"id":"cloud","name":"云朵白","desc":"干净的暖奶白，像刚晒过太阳的云。","body":"#FFF9EF","glow":"#F0E2C4","v2":"#FFF9EF"},
-      {"id":"mint","name":"薄荷青","desc":"凉丝丝的薄荷青，像夏天的风。","body":"#67CDB4","glow":"#8CE7CD","v2":"#CDEFE2"},
+      {"id":"mint","name":"薄荷绿","desc":"凉丝丝的薄荷绿，像夏天的风。","body":"#67CDB4","glow":"#8CE7CD","v2":"#CDEFE2"},
       {"id":"cocoa","name":"可可棕","desc":"暖暖的可可棕，像一杯热可可。","body":"#8C5E4A","glow":"#C89170","v2":"#E7D2C2"},
     ]
     const COMPANION_SHAPES = [

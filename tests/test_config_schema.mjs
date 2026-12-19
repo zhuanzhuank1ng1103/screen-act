@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { Config } from '../index.js'
 
 test('Config: 每个字段都有定义且都有默认值', () => {
@@ -13,5 +14,19 @@ test('Config: 每个字段都有定义且都有默认值', () => {
 test('Config: 关键字段仍在（voiceEnabled 默认 false / companionScale 默认 1）', () => {
   assert.equal(Config.dict.voiceEnabled.meta.default, false)
   assert.equal(Config.dict.companionScale.meta.default, 1)
+  assert.equal(Config.dict.trayStatus.meta.default, false, '托盘通知新用户默认关闭')
   assert.ok(Config.dict.pawStyle && Config.dict.lookGlow && Config.dict.lookGlowTheme)
+})
+
+test('P6 copy: 设置文案不再用旧“看屏光/薄荷青”，开关走统一滑块类', () => {
+  const settings = readFileSync(new URL('../client.src/40-settings.js', import.meta.url), 'utf8')
+  const styles = readFileSync(new URL('../client.src/30-styles.js', import.meta.url), 'utf8')
+  const zh = JSON.parse(readFileSync(new URL('../locale/zh.json', import.meta.url), 'utf8'))
+  assert.equal(settings.includes('看屏光'), false)
+  assert.equal(settings.includes('看屏反馈方式'), false)
+  assert.equal(settings.includes('薄荷青'), false)
+  assert.equal(styles.includes('appearance:none'), true)
+  assert.equal(settings.includes("value.trayStatus === true"), true)
+  assert.equal(zh.meta.description.includes('官方 CUA'), true)
+  assert.equal(/0\.\d+\.\d+|版本流水/.test(zh.meta.description), false)
 })
