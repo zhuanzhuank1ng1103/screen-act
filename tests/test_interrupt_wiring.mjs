@@ -131,6 +131,7 @@ test('T03 v3 边界: operation finished 后解除武装；typeText 也按系统�
   apply(h.ctx, { ownerSessionId: 's-2', autoStart: false, voiceEnabled: false, takeoverGuard: true })
   let releaseExec = null
   let execPromise = null
+  let resolveTypeFin = null
   try {
     const submit = (payload) => h.handlers.get('cua/operation-submit')[0](payload)
     const prepare = (payload) => h.handlers.get('cua/operation-prepare')[0](payload)
@@ -154,7 +155,7 @@ test('T03 v3 边界: operation finished 后解除武装；typeText 也按系统�
     assert.equal(execObj.signal.aborted, false, 'finished 后应解除武装，不再中止')
 
     // typeText（useSystemInput 字段不在 submit 上；Windows 上它始终是系统输入）→ prepare 武装 → abort。
-    submit({ sessionId: 's-2', method: 'typeText', finished: new Promise(() => { }) })
+    submit({ sessionId: 's-2', method: 'typeText', finished: new Promise((r) => { resolveTypeFin = r }) })
     await new Promise((r) => setTimeout(r, 3))
     prepare({ sessionId: 's-2', method: 'typeText', input: { type: 'text', text: 'x' } })
     await new Promise((r) => setTimeout(r, 3))
@@ -162,6 +163,41 @@ test('T03 v3 边界: operation finished 后解除武装；typeText 也按系统�
     __overlayTest.handleOverlayEvent('INPUT_IDLE 0', null)
     await new Promise((r) => setTimeout(r, 15))
     assert.equal(execObj.signal.aborted, true, 'typeText 也应按系统输入武装，用户输入时 abort')
+  } finally {
+    try { resolveTypeFin?.() } catch { }
+    await new Promise((r) => setTimeout(r, 5))
+    try { releaseExec?.() } catch { }
+    if (execPromise) { try { await execPromise } catch { } }
+    for (const c of h.cleanups) { try { c() } catch { } }
+  }
+})
+
+test('T03 v3 边界: finished 拒绝也解除武装（cuaSystemInputActive 不泄漏）', async () => {
+  __overlayTest.takeoverTrace.resetAll()
+  const h = makeCtx()
+  apply(h.ctx, { ownerSessionId: 's-3', autoStart: false, voiceEnabled: false, takeoverGuard: true })
+  let releaseExec = null
+  let execPromise = null
+  try {
+    const submit = (payload) => h.handlers.get('cua/operation-submit')[0](payload)
+    const prepare = (payload) => h.handlers.get('cua/operation-prepare')[0](payload)
+    const held = new Promise((r) => { releaseExec = r })
+    const execObj = { name: 'cua_run_code', agent: { id: 's-3' } }
+    execPromise = h.handlers.get('tools/execute')[0](execObj, async () => { await held; return 'ok' })
+    const before = __overlayTest.getCuaSystemInputActive()
+    let rejectFin = null
+    submit({ sessionId: 's-3', method: 'click', useSystemInput: true, finished: new Promise((_, rej) => { rejectFin = rej }) })
+    await new Promise((r) => setTimeout(r, 3))
+    prepare({ sessionId: 's-3', method: 'click', input: { type: 'pointer' } })
+    await new Promise((r) => setTimeout(r, 3))
+    assert.equal(__overlayTest.getCuaSystemInputActive(), before + 1, 'prepare 后武装 +1')
+    rejectFin(new Error('native finished rejected'))
+    await new Promise((r) => setTimeout(r, 10))
+    assert.equal(__overlayTest.getCuaSystemInputActive(), before, 'finished 拒绝后应解除武装（不泄漏）')
+    __overlayTest.handleOverlayEvent('REAL_INPUT 123456789 10000000', null)
+    __overlayTest.handleOverlayEvent('INPUT_IDLE 0', null)
+    await new Promise((r) => setTimeout(r, 15))
+    assert.equal(execObj.signal.aborted, false, '解除武装后用户输入不应再中止 cua_run_code')
   } finally {
     try { releaseExec?.() } catch { }
     if (execPromise) { try { await execPromise } catch { } }

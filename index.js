@@ -3463,6 +3463,7 @@ export function apply(ctx, config) {
             if (rec.armed) { rec.armed = false; cuaSystemInputActive = Math.max(0, cuaSystemInputActive - 1) }
             const i = cuaInputSubmits.indexOf(rec); if (i >= 0) cuaInputSubmits.splice(i, 1)
           }, () => {
+            if (rec.armed) { rec.armed = false; cuaSystemInputActive = Math.max(0, cuaSystemInputActive - 1) }
             const i = cuaInputSubmits.indexOf(rec); if (i >= 0) cuaInputSubmits.splice(i, 1)
           })
         }
@@ -3765,7 +3766,7 @@ export function apply(ctx, config) {
 }
 
 // 只给测试用：直接驱动 overlay 事件处理（真机由 Ctrl+Alt+Space 输入条发 SUBMIT）。
-export const __overlayTest = { handleOverlayEvent, submitOverlayText, stopFromOverlay, pollAutoStatus, onQuestionRequest, cuaAuthNotices, queueView: _queueView, zipStore, exportDiagnostics, ensureVoiceKws, voiceKwsLocalDir, loadVoiceKwsModules, voiceKwsState, voiceKwsArchiveProblem, VOICE_KWS_ASSET, interruptGate, takeoverTrace, backgroundTasks, recordBackgroundEvidence, shortHintLabel }
+export const __overlayTest = { handleOverlayEvent, submitOverlayText, stopFromOverlay, pollAutoStatus, onQuestionRequest, cuaAuthNotices, queueView: _queueView, zipStore, exportDiagnostics, ensureVoiceKws, voiceKwsLocalDir, loadVoiceKwsModules, voiceKwsState, voiceKwsArchiveProblem, VOICE_KWS_ASSET, interruptGate, takeoverTrace, backgroundTasks, recordBackgroundEvidence, shortHintLabel, getCuaSystemInputActive: () => cuaSystemInputActive }
 
 // P15：猫爪旁的小字只显示一句话。模型有时传整段说明，旧代码直接 slice(0,20) 会切在半句中间；
 // 这里优先取整句/完整分句，截断必带省略号，保证气泡里看到的是能读懂的一句。
