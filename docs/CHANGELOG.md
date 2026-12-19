@@ -2,7 +2,7 @@
 
 > **对账提醒（2026-12-19）**：本文件是追加式开发记录，不是现状验收单。早期条目之间、早期条目与当前源码之间可能有冲突——例如 T01 任务数、T02 阈值、B4/B6 的“未做/已做”、B3 的颜色文案、复用的 B 编号、旧的大小上限和旧光效说法，都只能当历史线索。现状只以前源码、`npm test` 当前输出和实机证据为准；未在最新条目里写清“怎么验的”，就不能按已验收引用。
 
-## 0.63.4 — 2026-12-20（本地候选；真实端到端已验证 1 次）
+## 0.63.4 — 2026-12-20
 
 T05 独立验证入口：`screen_act_background start` 可带 `verifyPath` / `verifyContains`。
 
@@ -16,7 +16,8 @@ T05 独立验证入口：`screen_act_background start` 可带 `verifyPath` / `ve
 - 安装引导（2026-12-20）：README「三步装上」第3步、README.dev「不用学就会用」、DETAIL「日常怎么用」+ `screen_act_setup` 完成文案补上「配合官方 CUA 能真的动手」的说明与例子（打开计算器算 123×456 / 网页搜索框输入后点搜索 / 读弹窗再点确定并确认消失）；明确 screen-act 负责看/定位/确认，点击和打字由官方 CUA 做。
 - 插件介绍文案（2026-12-20）：locale/zh.json、locale/en.json 的 meta.description 与 package.json description 同步更新——突出「本地 OCR 找按钮/读弹窗/确认 + 官方 CUA 点击打字」的搭配能力，加真能动手的例子（打开计算器算 123×456 / 网页搜索框输入后点搜索读结果）；README 首句也加「还能真的动手」。
 - **T02 小项（0.63.4）**：`screen_look` 的 `targets` 带 `key` 时也走增量 —— 新增 ocr.mjs `lookAllWithState`（与 lookDelta 共用 screenState：小变化只 OCR 变化区并与旧行合并；逐像素相同直接复用）；index.js 把 stateKey 传给 lookTargets；返回值加 `incremental`。不带 key 的 targets 仍全屏。测试：test_ocr_incremental 加 1 条；**npm test 76/76**、check 68/0。- 测试隔离（2026-12-20）：回执写文件路径可用 `SCREEN_ACT_T05_RECEIPTS_DIR` 覆盖；`tests/test_background_completion.mjs` 用临时目录（实测真实 `t05-receipts.jsonl` 359→359 行不变，不再污染证据文件）。
-- **真实端到端（2026-12-20 03:12–03:14，n=1）**：`screen_act_background start` 带 verifyPath/verifyContains → `bg-1 · done` → 目标文件 20 字节含 `BENCH-T05-VERIFY-OK` → turn/end 后回执 `verified:true, verifiedBy:"file-check", evidence.detail:"文件存在且含指定文本", idleToReceiptMs:5, text:"后台任务完成 · bg-1 · OK · 已验证"`。（更正）此前「要换 zz4 才能调起」是误判：nn1/zz4 的 request/header 都是 65 个工具且 schema 相同；当时 nn1 下没调用到是我没真正发出该调用。之后 nn1 下 screen_act_background list 成功。仍只 1 次样本；0.63.4 本地候选，未发布。
+- **真实端到端（2026-12-20 03:12–03:14，n=1）**：`screen_act_background start` 带 verifyPath/verifyContains → `bg-1 · done` → 目标文件 20 字节含 `BENCH-T05-VERIFY-OK` → turn/end 后回执 `verified:true, verifiedBy:"file-check", evidence.detail:"文件存在且含指定文本", idleToReceiptMs:5, text:"后台任务完成 · bg-1 · OK · 已验证"`。（更正）此前「要换 zz4 才能调起」是误判：nn1/zz4 的 request/header 都是 65 个工具且 schema 相同；当时 nn1 下没调用到是我没真正发出该调用。之后 nn1 下 screen_act_background list 成功。已做 2 次真实端到端；0.63.4 已发布 2026-12-20。
+- **第二个真实端到端样本（2026-12-20 03:57，n=2）**：nn1 下直接 `screen_act_background start`（verifyPath=`…\t05-e2e\verify-target-2.txt`，verifyContains=`BENCH-T05-VERIFY-OK-2`）→ `bg-1 · done` 回复 OK2 → 文件 21 字节 → 回执 `verified:true, verifiedBy:"file-check", idleToReceiptMs:3`。
 
 ## 0.63.3 — 2026-12-20
 
