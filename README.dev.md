@@ -33,6 +33,13 @@ screen-act 是给 [DeepSeek Harness](https://github.com/deepseek-ai)（DSH）加
 
 AI 会自己选合适的工具做事，你不需要记任何命令。
 
+**配合 DSH 官方 CUA（`cua_run_code`，默认自带）能真的动手**——screen-act 负责看、定位和确认（本地 OCR 的文字+坐标、UIA 控件、`targets` / `expect`），官方 CUA 负责 `win.click` / `win.typeText`。可以这样说：
+
+- 「帮我打开计算器，算一下 123 × 456」
+- 「在这个网页找到搜索框，输入『xxx』，点搜索，把第一条结果读给我」
+- 「读一下这个弹窗，点确定，再确认它消失了」
+
+
 ## 30 秒上手
 
 **需要**：Windows x64 · 已安装 DeepSeek Harness 桌面版（`engines.dsh: ^0.3.0-rc.2`）· .NET Framework 4.x（Win10/11 x64 自带）与 WebView2 Runtime（Win11 自带，部分 Win10 / 精简系统要补）——缺了自检会告诉你下载地址。

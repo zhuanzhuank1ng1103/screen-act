@@ -2333,6 +2333,7 @@ async function runSetup(exec) {
   }
   if (!manual.length && steps.every((s) => s.ok)) {
     lines.push('', '环境就绪！可以直接对 AI 说：「看看屏幕上有什么」「把『保存』指给我看」。')
+    lines.push('配合 DSH 官方 CUA（cua_run_code，默认自带）还能让它真的动手：「帮我打开计算器，算一下 123 × 456」「在这个网页找到搜索框，输入后点搜索」「读一下这个弹窗，再点确定并确认它消失了」。screen-act 负责看/定位/确认；点击和打字由官方 CUA 做。')
   }
   return {
     ok: steps.every((s) => s.ok),

@@ -12,7 +12,7 @@ screen-act 给 DeepSeek Harness（DSH）加上桌面感官：本地 OCR 把屏�
 
 1. DSH → 左侧「插件」→「添加插件」→ 搜 **`dsh-screen-act`** → 安装、启用
 2. 新会话里说 **「一键部署 screen-act」** —— 若还没有接入会话，它会接入当前会话（已有接入会话时沿用原会话）；同时拉起圆团、下载约 30 MB 的 OCR 模型（有进度）、做一次自检，并告诉你还缺什么
-3. 试一句：**「看看屏幕上有什么，把『保存』指给我看」**
+3. 试一句：**「看看屏幕上有什么，把『保存』指给我看」**。想让它真的动手，再说一句：**「帮我打开计算器，算一下 123 × 456」**——screen-act 负责看和定位，点击和打字由官方 CUA 做（DSH 自带 `cua_run_code`）。
 
 命令行也可以：`dsh plugin --profile desktop add dsh-screen-act`（装完如果插件页没出现设置，确认 `dsh.profile.bundles` 里有 `dsh-screen-act`，或在插件页点一次启用；若 pnpm 提示 `onnxruntime-node` 的构建脚本被拦 `ERR_PNPM_IGNORED_BUILDS`，在该 profile 的 `pnpm-workspace.yaml` 里加 `allowBuilds` → `onnxruntime-node: true` 后重试）。
 
