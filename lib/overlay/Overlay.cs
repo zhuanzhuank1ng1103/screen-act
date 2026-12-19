@@ -32,7 +32,7 @@ using System.Diagnostics;
 [assembly: System.Reflection.AssemblyTitle("screen-act")]
 [assembly: System.Reflection.AssemblyProduct("screen-act")]
 [assembly: System.Reflection.AssemblyCompany("screen-act")]
-[assembly: System.Reflection.AssemblyDescription("screen-act 桌面小助手")]
+[assembly: System.Reflection.AssemblyDescription("screen-act 桌面小伙伴")]
 [assembly: System.Reflection.AssemblyFileVersion("0.36.1.0")]
 [assembly: System.Reflection.AssemblyVersion("0.36.1.0")]
 
@@ -425,7 +425,7 @@ class Overlay : Form
         return overlayUiScale;
     }
 
-    // ---------- 小助手的形象：配色 ----------
+    // ---------- 小伙伴的形象：配色 ----------
     // 原始素材是绿色本体 + 深色五官 + 蓝色泪滴。只对绿色像素做 HSV 色相/饱和/明度换算，
     // 所以换色后眼睛和泪滴仍保持原样，六个情绪表情也会一起换色。
     static bool TryCompanionHex(string key, out Color c)
@@ -827,7 +827,7 @@ class Overlay : Form
         ApplyCapturePrivacy();
         int ex = Native.GetWindowLong(Handle, -20);
         Native.SetWindowLong(Handle, -20, ex | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW);
-        // 全局热键由 设置→小助手设置→全局热键 配置；CONFIG 里会带 hinput/hvoice/hstop。
+        // 全局热键由 设置→小伙伴设置→全局热键 配置；CONFIG 里会带 hinput/hvoice/hstop。
         ApplyHotkeysFromConfig();
         InstallUserInputHooks();
         InitDrawerWeb();

@@ -264,7 +264,7 @@ const avg = (r + g + b) / 3, warm = r - b, w = Math.max(0, Math.min(1, (avg - 12
       if (ownerMissing) sessionOptions.push(h('option', { value: ownerId, key: '__stale' }, '（已失效）' + sid(ownerId)))
 
       const toc = [
-        ['sa-look', '小助手形象'], ['sa-check', '环境部署'], ['sa-front', '个性外观'], ['sa-session', '接入会话'],
+        ['sa-look', '小伙伴形象'], ['sa-check', '环境部署'], ['sa-front', '个性外观'], ['sa-session', '接入会话'],
         ['sa-voice', '语音'], ['sa-interface', '界面与显示'], ['sa-start', '启动与设置'], ['sa-hotkeys', '全局热键'],
       ]
       const jump = (id) => {
@@ -301,7 +301,7 @@ const avg = (r + g + b) / 3, warm = r - b, w = Math.max(0, Math.min(1, (avg - 12
         }),
         h(Row, {
           label: '语音方式',
-          desc: '按键说话：每次点话筒或按热键才收音。实时唤醒：小助手一直听唤醒词，喊它就直接说；它正在干活时，再喊一次可以打断旧任务、听你新说的。',
+          desc: '按键说话：每次点话筒或按热键才收音。实时唤醒：小伙伴一直听唤醒词，喊它就直接说；它正在干活时，再喊一次可以打断旧任务、听你新说的。',
           disabled,
           control: h('select', {
             className: 'sa-select', 'aria-label': '语音方式', disabled,
@@ -314,13 +314,13 @@ const avg = (r + g + b) / 3, warm = r - b, w = Math.max(0, Math.min(1, (avg - 12
         }),
         h(Row, {
           label: '唤醒词',
-          desc: '默认「小助手」。实时唤醒时，喊它开始说话；执行任务时，喊它也可以打断旧任务。',
+          desc: '默认「小伙伴」。实时唤醒时，喊它开始说话；执行任务时，喊它也可以打断旧任务。',
           disabled,
           control: h('input', {
             type: 'text', className: 'sa-select', style: { minWidth: 120, width: 140 },
             'aria-label': '唤醒词', disabled, spellCheck: false, autoComplete: 'off',
-            defaultValue: String(value.voiceInterruptKeyword ?? '小助手'),
-            key: String(value.voiceInterruptKeyword ?? '小助手'),
+            defaultValue: String(value.voiceInterruptKeyword ?? '小伙伴'),
+            key: String(value.voiceInterruptKeyword ?? '小伙伴'),
             onBlur: e => { const t = String(e.target.value || '').trim(); if (t) setField('voiceInterruptKeyword', t) },
           }),
         }),
@@ -334,7 +334,7 @@ const avg = (r + g + b) / 3, warm = r - b, w = Math.max(0, Math.min(1, (avg - 12
       )
 
       const sessionCard = h('section', { className: 'sa-card', id: 'sa-session' },
-        sectionHead('04', '接入的会话', '小助手只跟随一个会话。圆团的气泡、悬浮会话框和状态都显示这个会话；其它会话仍可使用屏幕识别，但不会接管小助手。'),
+        sectionHead('04', '接入的会话', '小伙伴只跟随一个会话。圆团的气泡、悬浮会话框和状态都显示这个会话；其它会话仍可使用屏幕识别，但不会接管小伙伴。'),
         h('div', { className: 'sa-current' },
           h('span', { className: 'sa-pulse-dot', 'aria-hidden': 'true' }),
           h('span', { className: 'sa-current-label' }, '当前接入'),
@@ -353,7 +353,7 @@ const avg = (r + g + b) / 3, warm = r - b, w = Math.max(0, Math.min(1, (avg - 12
         ),
         sessions.error ? h('p', { className: 'sa-error' }, '会话列表读取失败：' + sessions.error) : null,
         ownerMissing ? h('p', { className: 'sa-warn' }, '接入的会话已不在列表里，稍后会自动解除；也可以在这里重新选择。') : null,
-        h('p', { className: 'sa-desc' }, '第一次在某个会话里使用屏幕助手时会自动接入。'),
+        h('p', { className: 'sa-desc' }, '第一次在某个会话里使用 screen-act 时会自动接入。'),
       )
 
       const checkCard = h('section', { className: 'sa-card', id: 'sa-check' },
@@ -437,13 +437,13 @@ const avg = (r + g + b) / 3, warm = r - b, w = Math.max(0, Math.min(1, (avg - 12
       const _previewFilter = _filterForShape(shape.id)
       const lookPreview = shapePalettePreview[palette.id === 'custom' ? 'original' : palette.id] || COMPANION_PREVIEWS.blob.original
       const lookCard = h('section', { className: 'sa-card', id: 'sa-look' },
-        sectionHead('01', '小助手的形象', '它最早是一颗带小泪滴的绿色圆团。现在有六位小伙伴、六套主打色——最初的样子，一直留在第一格，随时可以回来。'),
+        sectionHead('01', '小伙伴的形象', '它最早是一颗带小泪滴的绿色圆团。现在有六位小伙伴、六套主打色——最初的样子，一直留在第一格，随时可以回来。'),
         h('div', {
           className: 'sa-look-stage' + (value.reduceMotion ? ' quiet' : ''),
           style: { '--sa-palette-body': palette.body, '--sa-palette-glow': palette.glow },
         },
           h('div', { className: 'sa-look-orb' },
-            (value.companionColor === 'custom') ? h(TintPreview, { src: lookPreview, shapeId: shape.id, hex: _customHex, alt: '小助手的当前形象预览：' + shape.name + '，' + palette.name }) : h('img', { src: lookPreview, alt: '小助手的当前形象预览：' + shape.name + '，' + palette.name, draggable: false, style: _previewFilter ? { filter: _previewFilter } : undefined }),
+            (value.companionColor === 'custom') ? h(TintPreview, { src: lookPreview, shapeId: shape.id, hex: _customHex, alt: '小伙伴的当前形象预览：' + shape.name + '，' + palette.name }) : h('img', { src: lookPreview, alt: '小伙伴的当前形象预览：' + shape.name + '，' + palette.name, draggable: false, style: _previewFilter ? { filter: _previewFilter } : undefined }),
           ),
           h('div', { className: 'sa-look-meta' },
             h('span', { className: 'sa-look-name' }, shape.name + ' · ' + palette.name),
@@ -465,7 +465,7 @@ const avg = (r + g + b) / 3, warm = r - b, w = Math.max(0, Math.min(1, (avg - 12
                       h('div', { className: 'sa-subhead', key: 'gen-head-' + gen },
                         h('span', { className: 'sa-subhead-title' }, gen === 'v1' ? 'v1 形象 · 经典三款' : 'v2 形象 · 新三款'),
                       ),
-                      h('div', { className: 'sa-shapes', role: 'group', key: 'gen-grid-' + gen, 'aria-label': (gen === 'v1' ? 'v1' : 'v2') + ' 小助手的形象款式' },
+                      h('div', { className: 'sa-shapes', role: 'group', key: 'gen-grid-' + gen, 'aria-label': (gen === 'v1' ? 'v1' : 'v2') + ' 小伙伴的形象款式' },
                         ...genShapes.map((s) => h('button', {
                           type: 'button', key: s.id,
                           className: 'sa-shape' + (s.id === shape.id ? ' active' : ''),
@@ -552,7 +552,7 @@ const avg = (r + g + b) / 3, warm = r - b, w = Math.max(0, Math.min(1, (avg - 12
         }),
         h(Row, {
           label: '环绕光晕',
-          desc: '小助手身后那圈柔光，会自动跟着配色变色；也可以关掉。',
+          desc: '小伙伴身后那圈柔光，会自动跟着配色变色；也可以关掉。',
           disabled,
           control: h('select', {
             className: 'sa-select', 'aria-label': '环绕光晕', disabled,
@@ -579,7 +579,7 @@ const avg = (r + g + b) / 3, warm = r - b, w = Math.max(0, Math.min(1, (avg - 12
         }),
         h(Row, {
           label: '安静一点（减少动效）',
-          desc: '关闭小助手的漂浮、回弹和悬停放大等小动作；状态、文字和悬浮会话框照常更新。',
+          desc: '关闭小伙伴的漂浮、回弹和悬停放大等小动作；状态、文字和悬浮会话框照常更新。',
           disabled,
           control: h('input', { type: 'checkbox', className: 'sa-check', 'aria-label': '安静一点（减少动效）', checked: value.reduceMotion === true, disabled, onChange: e => setField('reduceMotion', e.target.checked) }),
         }),
@@ -713,10 +713,10 @@ const avg = (r + g + b) / 3, warm = r - b, w = Math.max(0, Math.min(1, (avg - 12
       )
 
       const startupCard = h('section', { className: 'sa-card', id: 'sa-start' },
-        sectionHead('07', '启动与设置', '小助手什么时候出现、要不要显示在画面里，以及它待的位置。'),
+        sectionHead('07', '启动与设置', '小伙伴什么时候出现、要不要显示在画面里，以及它待的位置。'),
         h(Row, {
           label: '随 DSH 启动',
-          desc: '打开 DSH 时小助手就自动出现，不用再手动启动。',
+          desc: '打开 DSH 时小伙伴就自动出现，不用再手动启动。',
           disabled,
           control: h('input', { type: 'checkbox', className: 'sa-check', 'aria-label': '随 DSH 启动', checked: value.autoStart !== false, disabled, onChange: e => setField('autoStart', e.target.checked) }),
         }),
@@ -891,7 +891,7 @@ const avg = (r + g + b) / 3, warm = r - b, w = Math.max(0, Math.min(1, (avg - 12
       )
 
       const glowFrameOn = value.lookGlow !== false
-      return h('section', { className: 'sa-settings' + (glowFrameOn ? ' sa-glowframe' + (value.reduceMotion ? ' still' : '') : ''), 'aria-label': '小助手设置', style: glowFrameOn ? gvars : undefined },
+      return h('section', { className: 'sa-settings' + (glowFrameOn ? ' sa-glowframe' + (value.reduceMotion ? ' still' : '') : ''), 'aria-label': '小伙伴设置', style: glowFrameOn ? gvars : undefined },
         h('style', null, CSS),
         glowFrameOn ? h(GlowPreviewCanvas, {
           themeKey: value.lookGlowTheme,
@@ -907,8 +907,8 @@ const avg = (r + g + b) / 3, warm = r - b, w = Math.max(0, Math.min(1, (avg - 12
         error ? h('p', { className: 'sa-error', role: 'alert' }, error) : null,
         h('header', { className: 'sa-hero' },
           h('div', null,
-            h('div', { className: 'sa-eyebrow' }, 'SCREEN-ACT · 桌面小助手'),
-            h('h3', { className: 'sa-title' }, '小助手设置'),
+            h('div', { className: 'sa-eyebrow' }, 'SCREEN-ACT · 桌面小伙伴'),
+            h('h3', { className: 'sa-title' }, '小伙伴设置'),
             h('p', { className: 'sa-sub' }, '把说话、会话、看屏和形象调成你喜欢的样子。所有设置都会立即生效。'),
           ),
           h('div', { className: 'sa-chips', 'aria-label': '当前设置速览' },
@@ -941,14 +941,14 @@ const avg = (r + g + b) / 3, warm = r - b, w = Math.max(0, Math.min(1, (avg - 12
           scopeRef.scope = scope
           pull(scope)
           ctx.effect(() => scope.subscribe(() => pull(scope)), 'screen-act: settings scope')
-          // 设置主界面里的一页「小助手设置」（不是插件详情页里的配置卡）。
+          // 设置主界面里的一页「小伙伴设置」（不是插件详情页里的配置卡）。
           ctx.effect(() => forms.whileServed([NS], () =>
             ctx.slots.inject('settings.section', () =>
               ctx.slots.register({
-                name: 'settings.section', id: 'screen-act-default-look', order: 55, label: '小助手设置',
+                name: 'settings.section', id: 'screen-act-default-look', order: 55, label: '小伙伴设置',
               }, SettingsCard),
             ),
-          ), 'screen-act: 小助手设置 settings section')
+          ), 'screen-act: 小伙伴设置 settings section')
         })
       },
     }

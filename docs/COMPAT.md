@@ -24,7 +24,7 @@
 | 2026-12-18 | 同上 | 同上 | 语音组件：缺包 → 下载（21.6MB → 22,680,321 校验）→ `tar` 解压 → import 成功；overlay 强杀后 1s 自愈 | ✅ |
 | 2026-12-18 | 同上 | 同上 | 字体子集（GB2312，1.60MB）用 GDI+ `PrivateFontCollection` 加载并绘制中英文正常 | ✅ |
 | 2026-12-18 | 同上 | 同上 | 看屏坐标（DWM 真实边框 + DPI 换算）单测通过；GDI 空白截图兜底实机验证过 | ✅ |
-| 2026-12-18 | 同上（DSH **0.3.0-rc.4**） | 同上 | 升级 rc.4 后真实回归：`screen_act_check` 全过 · `screen_look` 75 行 / 2751ms · `targets` 2/2 命中 · `screen_hud`（status / say / hint）调用成功 · 设置 → 小助手设置正常打开，语音组件：已安装（v1）· 内置 · CUA 截图可用 | ✅ |
+| 2026-12-18 | 同上（DSH **0.3.0-rc.4**） | 同上 | 升级 rc.4 后真实回归：`screen_act_check` 全过 · `screen_look` 75 行 / 2751ms · `targets` 2/2 命中 · `screen_hud`（status / say / hint）调用成功 · 设置 → 小伙伴设置正常打开，语音组件：已安装（v1）· 内置 · CUA 截图可用 | ✅ |
 | 2026-12-18 | 同上（DSH 0.3.0-rc.4 · **临时 DSH_HOME + 全新 web profile**） | 同上 | **干净环境安装**：npm 装 `dsh-screen-act@0.61.1`（CLI 需先在 profile 的 pnpm-workspace.yaml `allowBuilds: onnxruntime-node: true`；`dsh plugin add` 后要把 `dsh-screen-act` 加进 `dsh.profile.bundles`）→ `/screen-act/setup` HTTP 200（overlay 起、OCR 3 行 1281ms）→ selfcheck ok:true（6 项 warn 是临时 profile 预期） | ✅ |
 
 ## 尚未实测（需要其他机器）

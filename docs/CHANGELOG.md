@@ -4,6 +4,8 @@
 
 ## 0.63.5 — 2026-12-20（本地候选）
 
+- 称呼统一（2026-12-20）：用户可见的「小助手」统一为「小伙伴」——设置页「小伙伴设置」、`SCREEN-ACT · 桌面小伙伴`、形象/语音/热键/接入等提示、默认唤醒词 `voiceInterruptKeyword` = 小伙伴、voice-kws 默认关键词；README/DETAIL/COMPAT/COPY-GUIDE 同步；历史 CHANGELOG 不改写。
+
 - 设置页「重新检查」升级为「一键检查并修复」：新路由 `/screen-act/check-heal` 先自检；若有能自动补齐的项（圆团 overlay 未运行 / OCR 模型未下载）就自动跑部署流程（runSetup：拉起圆团、预热/下载 OCR）再重新自检，返回 healed 列表；设置页显示「已自动补齐：…」。不能自动修的照旧给提示；仍保留「一键部署」按钮。
 
 - 修复「会话里 screen_act_check 说 CUA 可用，设置页还亮黄」：根因 ① `screen_act_check` / `screen_act_setup` 的 execute 没记 `ownerAgent`（只有 screen_look / screen_hud 记）→ 设置页 HTTP selfcheck（exec=null）的 checkAgent 为空 → 永远走「还不能判断」（warn）；② 无 agent 时也没有用之前的结果。现在 check/setup 也记录 ownerAgent；`runSelfCheck` 有 agent 时把 cua_run_code 可用性写进 `cua-evidence.json`（LocalAppData），无 agent（含重载后）读证据 → ok 并注明「最近一次会话内自检确认：时间」。

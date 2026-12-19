@@ -195,7 +195,7 @@ function noteError(where, error) {
 export const Config = z.object({
   autoStart: z.boolean().default(true).volatile(),
   showCompanion: z.boolean().default(true).volatile(),
-  // 默认隐藏于截图/远程画面；需要远程操控时可在 设置→小助手设置 打开。
+  // 默认隐藏于截图/远程画面；需要远程操控时可在 设置→小伙伴设置 打开。
   showInCapture: z.boolean().default(false).volatile(),
   // auto = 跟随 DSH 的 ui-theme；light = 白色悬浮会话框；dark = 深色悬浮会话框。
   drawerTheme: z.union(['auto', 'light', 'dark']).default('auto').volatile(),
@@ -207,7 +207,7 @@ export const Config = z.object({
   hotkeyVoice: z.string().default('Ctrl+Alt+V').volatile(),
   hotkeyStop: z.string().default('Ctrl+Alt+S').volatile(),
   autoStatus: z.boolean().default(true).volatile(),
-  // v0.34 行为开关（默认全开；可在 设置 → 小助手设置 → 界面与显示 里关掉）
+  // v0.34 行为开关（默认全开；可在 设置 → 小伙伴设置 → 界面与显示 里关掉）
   fullscreenYield: z.boolean().default(true).volatile(),
   topmostReassert: z.boolean().default(true).volatile(),
   takeoverGuard: z.boolean().default(true).volatile(),
@@ -241,10 +241,10 @@ export const Config = z.object({
   // 语音：默认不占麦克风；按 Ctrl+Alt+V 才开录。语音发起的这一轮回复会朗读（可关）。
   voiceEnabled: z.boolean().default(false).volatile(),
   voiceAutoSpeak: z.boolean().default(true).volatile(),
-  // button = 点悬浮会话框里的语音键；realtime = 本地流式 KWS 等唤醒词（默认“小助手”）
+  // button = 点悬浮会话框里的语音键；realtime = 本地流式 KWS 等唤醒词（默认“小伙伴”）
   voiceMode: z.union(['button', 'realtime']).default('button').volatile(),
   voiceWake: z.boolean().default(false).volatile(),
-  voiceInterruptKeyword: z.string().default('小助手').volatile(),
+  voiceInterruptKeyword: z.string().default('小伙伴').volatile(),
 })
 
 // apply() 时保存 host ctx：只有极少数「OCR 不可靠」的调用才会用它把截图作为图像块交给模型（DSH 原生识图）。
@@ -1460,7 +1460,7 @@ function buildCuaAuthNotice(rawQ) {
   }
 }
 
-/** 放行 DSH 原生授权卡，同时给小助手悬浮会话框挂一条只读的「等待授权」提醒（不参与回答）。 */
+/** 放行 DSH 原生授权卡，同时给小伙伴悬浮会话框挂一条只读的「等待授权」提醒（不参与回答）。 */
 function forwardCuaApproval(request, rawQ, next) {
   let nid = ''
   try {
@@ -1753,7 +1753,7 @@ function _disposeOpenGates() {
     const gate = questionGate
     _detachGate(gate)
     questionGate = null
-    try { gate.reject(_questionError('小助手插件已停止', 'ASK_ABORTED')) } catch { }
+    try { gate.reject(_questionError('小伙伴插件已停止', 'ASK_ABORTED')) } catch { }
   }
   if (approvalGate) {
     const gate = approvalGate
@@ -2119,7 +2119,7 @@ async function runSelfCheck(exec) {
   }
 
   if (!ownerSession) {
-    add('session', '接入会话', 'warn', '尚未接入：在任意会话调用 screen_look 或 screen_hud 后会自动接入；也可在 设置 → 小助手设置 → 接入的会话 里选择。')
+    add('session', '接入会话', 'warn', '尚未接入：在任意会话调用 screen_look 或 screen_hud 后会自动接入；也可在 设置 → 小伙伴设置 → 接入的会话 里选择。')
   } else {
     let title = ''
     let found = false
@@ -2131,7 +2131,7 @@ async function runSelfCheck(exec) {
     } catch { }
     add('session', '接入会话', ownerValidity === false || !found ? 'warn' : 'ok',
       found ? `「${title || shortSessionId(ownerSession)}」 · ${shortSessionId(ownerSession)}`
-        : '接入的会话已不在会话列表里。稍后会自动解除，或到 设置 → 小助手设置 → 接入的会话 重新选择。')
+        : '接入的会话已不在会话列表里。稍后会自动解除，或到 设置 → 小伙伴设置 → 接入的会话 重新选择。')
   }
 
   let st = overlayStatus()
@@ -2139,7 +2139,7 @@ async function runSelfCheck(exec) {
     try { await ensureAutoOverlay(); st = overlayStatus() } catch { }
   }
   add('overlay', '桌面圆团 overlay', st.running ? 'ok' : 'fail',
-    st.running ? `运行中 · pid ${st.pid}` : '未运行：圆团、猫爪提示和状态光效都不可用。' + (st.lastError ? `（上次启动失败：${String(st.lastError).slice(0, 160)}）` : '') + ' 下一步：设置 → 小助手设置 → 环境自检 点「一键部署」；仍不行就用下面的「导出诊断包」发给作者。')
+    st.running ? `运行中 · pid ${st.pid}` : '未运行：圆团、猫爪提示和状态光效都不可用。' + (st.lastError ? `（上次启动失败：${String(st.lastError).slice(0, 160)}）` : '') + ' 下一步：设置 → 小伙伴设置 → 环境自检 点「一键部署」；仍不行就用下面的「导出诊断包」发给作者。')
 
   {
     const hc = readUiConfig()
@@ -2306,7 +2306,7 @@ async function runSetup(exec) {
   try { if (callerId && !ownerSession) await claimOwnerIfNeeded(callerId) } catch { }
   if (callerId && ownerSession === callerId) ownerAgent = exec.agent
   add('接入当前会话', !!ownerSession,
-    ownerSession ? `小助手跟随会话 ${shortSessionId(ownerSession)}` : '尚未接入：新会话里第一次用 screen_look / screen_hud 会自动接入，也可以在设置里选')
+    ownerSession ? `小伙伴跟随会话 ${shortSessionId(ownerSession)}` : '尚未接入：新会话里第一次用 screen_look / screen_hud 会自动接入，也可以在设置里选')
 
   // 2) 圆团 overlay：必要时先打开「随 DSH 启动」，再启动并等它就绪
   let st = overlayStatus()
@@ -2780,7 +2780,7 @@ async function sendVoiceTranscript(text, interrupt = false) {
 
 async function startVoiceListen(dryRun = false, interrupt = false, forceProvider = '') {
   if (voiceCaptureBusy) return { ok: false, text: '正在听，说完会自动停' }
-  if (!readUiConfig().voiceEnabled) return { ok: false, text: '语音已关闭，可在 设置 → 小助手设置 打开' }
+  if (!readUiConfig().voiceEnabled) return { ok: false, text: '语音已关闭，可在 设置 → 小伙伴设置 打开' }
   if (!ownerSession) return { ok: false, text: '还没有接入会话：先调用一次 screen_look 或 screen_hud' }
   if (!overlayStatus().running) return { ok: false, text: '桌面圆团没有运行' }
   voiceCaptureBusy = true
@@ -2915,7 +2915,7 @@ function syncVoiceWake() {
     return
   }
   if (voiceKws) {
-    const kw = String(cfg.voiceInterruptKeyword || '小助手').trim() || '小助手'
+    const kw = String(cfg.voiceInterruptKeyword || '小伙伴').trim() || '小伙伴'
     if (voiceKwsKeyword === kw) return
     stopVoiceWake()
   }
@@ -2926,7 +2926,7 @@ function syncVoiceWake() {
 }
 
 async function startRealtimeKws(cfg) {
-  const keyword = String(cfg.voiceInterruptKeyword || '小助手').trim() || '小助手'
+  const keyword = String(cfg.voiceInterruptKeyword || '小伙伴').trim() || '小伙伴'
   let engine = null
   try {
     await ensureVoiceKws()
@@ -3030,7 +3030,7 @@ async function startVoiceWakeLoop() {
       } catch (error) { text = ''; voiceWakeLastError = String(error?.message ?? error).slice(0, 160) }
       unlink(wavPath).catch(() => { })
       if (!text || gen !== voiceWakeGeneration) continue
-      const kw = cfg.voiceInterruptKeyword || '小助手'
+      const kw = cfg.voiceInterruptKeyword || '小伙伴'
       if (text.includes('退下')) { await onWakeRecognized('退下吧'); break }
       if (text.includes(kw)) { await onWakeRecognized(text); break }
     }
@@ -3046,7 +3046,7 @@ async function onWakeRecognized(text) {
   if (cfg.voiceMode !== 'realtime' || !cfg.voiceEnabled || voiceWakeProcessing || voiceCaptureBusy) return
   if (voiceSpeakChild || voiceSpeakAbort) return // 播报期间不唤醒，防自听（echo guard）
   if (Date.now() - voiceSpeakEndedAt < 450) return // 外放尾音保护（KWS 朗读期间不再重启，尾音可能残留）
-  const kw = cfg.voiceInterruptKeyword || '小助手'
+  const kw = cfg.voiceInterruptKeyword || '小伙伴'
   const heard = String(text || '')
   if (!heard) return
   if (heard.includes('退下')) {
@@ -3423,7 +3423,7 @@ function readUiConfig() {
     voiceAutoSpeak: cfgValue(c?.voiceAutoSpeak, true) === true,
     voiceMode: cfgValue(c?.voiceMode, 'button') === 'realtime' ? 'realtime' : 'button',
     voiceWake: cfgValue(c?.voiceWake, false) === true,
-    voiceInterruptKeyword: String(cfgValue(c?.voiceInterruptKeyword, '小助手') ?? '小助手').trim(),
+    voiceInterruptKeyword: String(cfgValue(c?.voiceInterruptKeyword, '小伙伴') ?? '小伙伴').trim(),
   }
 }
 
@@ -3892,7 +3892,7 @@ const HUD = {
     'status 在右下角显示当前步骤（可配 icon：spin/ok/warn/chat/hand）；clear 清掉光标与状态；stop 关闭进程。' +
     'say 让屏幕右下角的圆团伙伴冒一个气泡说话（可配 mood 与 emoji）；mood 只换表情；hide/show 隐藏或显示圆团。' +
     '启动后用户可以按 Ctrl+Alt+Space 弹出一行输入条：Enter 把这句话以 steer 方式发到当前会话（用户可在我干活时插话），Esc 关闭。' +
-    '按 Ctrl+Alt+S 会全停（cancel 当前轮 + 清掉排队消息）；Ctrl+Alt+Space/V/S 都可在设置→小助手设置→全局热键里修改或留空关闭。圆团可拖动（位置会记住，没有双击归位）；悬停 180ms 在圆团上方冒同一只气泡：「说句话 ›」（空闲）或「深度求索中… 停」（忙时）——整只气泡可点。输入条贴着圆团并跟着拖动。' +
+    '按 Ctrl+Alt+S 会全停（cancel 当前轮 + 清掉排队消息）；Ctrl+Alt+Space/V/S 都可在设置→小伙伴设置→全局热键里修改或留空关闭。圆团可拖动（位置会记住，没有双击归位）；悬停 180ms 在圆团上方冒同一只气泡：「说句话 ›」（空闲）或「深度求索中… 停」（忙时）——整只气泡可点。输入条贴着圆团并跟着拖动。' +
     'start 后自动读 sessionController.state：running 时嘴边气泡显示「深度求索中…」，空闲自动隐去。' +
     '坐标：screenX/screenY 是屏幕物理像素；也可以给 shot + shotX/shotY + window（窗口标题片段），插件用 UIA 窗口矩形换算成屏幕坐标。' +
     'drawer 控制圆团旁的悬浮会话框：text 给 open / close / toggle（默认 toggle）。悬浮会话框显示 owner 会话最近的消息；点圆团也能展开或收起。',
@@ -3932,11 +3932,11 @@ const HUD = {
     if (callerId && !ownerSession) await claimOwnerIfNeeded(callerId)
     if (callerId && ownerSession === callerId) ownerAgent = exec.agent
     if (callerId && ownerSession && callerId !== ownerSession) {
-      return { ok: false, text: `桌面圆团已接入另一个会话${await describeOwner()}，本次 screen_hud 没有执行，也没有改动接入关系。请到 设置 → 小助手设置 → 接入的会话 里更换或解除接入。` }
+      return { ok: false, text: `桌面圆团已接入另一个会话${await describeOwner()}，本次 screen_hud 没有执行，也没有改动接入关系。请到 设置 → 小伙伴设置 → 接入的会话 里更换或解除接入。` }
     }
     const onOverlayEvent = (line) => handleOverlayEvent(line, exec)
     if (action === 'glow') {
-      if (!readUiConfig().lookGlow) return { ok: false, text: '状态光效已在设置里关闭（设置 → 小助手设置 → 界面与显示 → 状态光效）。' }
+      if (!readUiConfig().lookGlow) return { ok: false, text: '状态光效已在设置里关闭（设置 → 小伙伴设置 → 界面与显示 → 状态光效）。' }
       const ms = Math.max(0, Math.min(60000, Number.isFinite(Number(args?.ms)) ? Number(args.ms) : 15000))
       const mode = ['native', 'hint', 'takeover'].includes(args?.mode) ? args.mode : 'ocr'
       const sent = sendLookCommand(mode.toUpperCase(), ms)
@@ -3959,7 +3959,7 @@ const HUD = {
       applyOverlayConfig(true)
       startAutoStatus()
       scheduleChatPush(30)
-      return { ok: true, started: r.started, pid: s.pid, text: `overlay 已启动（pid ${s.pid}${r.started ? '' : '，复用'}）。点击穿透、不抢焦点。按 Ctrl+Alt+Space 可以给我发话，Ctrl+Alt+S 停（都能在小助手设置→全局热键里改或关闭）；悬停圆团出现按钮。自动状态跟随已开。` }
+      return { ok: true, started: r.started, pid: s.pid, text: `overlay 已启动（pid ${s.pid}${r.started ? '' : '，复用'}）。点击穿透、不抢焦点。按 Ctrl+Alt+Space 可以给我发话，Ctrl+Alt+S 停（都能在小伙伴设置→全局热键里改或关闭）；悬停圆团出现按钮。自动状态跟随已开。` }
     }
     if (action === 'stop') {
       stopAutoStatus()
@@ -4096,7 +4096,7 @@ const VOICE_TOOL = {
         const raw = String(args?.text || '').trim()
         const localMode = raw.startsWith('local:')
         const sampleText = localMode ? raw.slice(6).trim() : raw
-        const sample = sampleText || '这是屏幕助手语音自检，你好。'
+        const sample = sampleText || '这是 screen-act 语音自检，你好。'
         const spec = tts.resolve({ text: sample })
         const chunks = []
         for await (const c of tts.synthesize(spec, new AbortController().signal)) chunks.push(Buffer.from(c))

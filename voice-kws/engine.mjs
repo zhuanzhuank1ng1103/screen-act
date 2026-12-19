@@ -17,7 +17,7 @@ const CAPTURE_EXE = join(CAPTURE_DIR, 'dsh-orb-voice-capture.exe')
 const require = createRequire(import.meta.url)
 const RATE = 16000
 
-export function startKeywordEngine({ keyword = '小助手', onHit, onStatus } = {}) {
+export function startKeywordEngine({ keyword = '小伙伴', onHit, onStatus } = {}) {
   const status = (x) => { try { onStatus?.(x) } catch { } }
   let stopped = false
   let child = null
@@ -42,7 +42,7 @@ export function startKeywordEngine({ keyword = '小助手', onHit, onStatus } = 
     if (!existsSync(join(MODEL_DIR, 'tokens.txt'))) throw new Error('kws model missing')
     const { KeywordSpotter } = require('sherpa-onnx-node')
     const ctx = contextFromFiles(MODEL_DIR)
-    const line = tokenizeKeyword(String(keyword || '小助手').trim() || '小助手', ctx, 'wake')
+    const line = tokenizeKeyword(String(keyword || '小伙伴').trim() || '小伙伴', ctx, 'wake')
     keywordFile = join(tmpdir(), `screen-act-kws-${process.pid}-${Date.now()}.txt`)
     writeFileSync(keywordFile, line + '\n', 'utf8')
     const suffix = '-left-64'

@@ -29,7 +29,7 @@ window.__ModuleLoader__.load({
       voiceAutoSpeak: true,
       voiceMode: 'button',
       voiceWake: false,
-      voiceInterruptKeyword: '小助手',
+      voiceInterruptKeyword: '小伙伴',
       pawStyle: 'sakura',
       bubbleMaterial: 'cloud',
       bubbleOpacity: 100,
@@ -48,7 +48,7 @@ window.__ModuleLoader__.load({
       {"id":"cocoa","name":"可可棕","desc":"暖暖的可可棕，像一杯热可可。","body":"#8C5E4A","glow":"#C89170","v2":"#E7D2C2"},
     ]
     const COMPANION_SHAPES = [
-      { id: 'blob', name: '初代圆团', tag: '原版 · 小泪滴', desc: '小助手最开始的样子，带着一颗小泪滴。' },
+      { id: 'blob', name: '初代圆团', tag: '原版 · 小泪滴', desc: '小伙伴最开始的样子，带着一颗小泪滴。' },
       { id: 'star', name: '星宝', tag: '新伙伴 · 五角星', desc: '一颗软乎乎的小星星，圆滚滚的五个角。' },
       { id: 'cloud', name: '云朵', tag: '新伙伴 · 软云', desc: '轻飘飘的一小团云，软软地陪着你。' },
       { id: 'cat', name: '猫团', tag: '新伙伴 · 小猫', desc: '奶白软乎的猫团子，小耳朵、额纹、大眼和小卷尾。' },
