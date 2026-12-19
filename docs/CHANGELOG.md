@@ -4,6 +4,7 @@
 
 ## 0.63.5 — 2026-12-20（本地候选）
 
+- G5 anti-oververify guidance（2026-12-20）：guidance 末尾加「screen_look 的 OCR 行就是结果——直接回答，不要滚动/刷新/像素分析过度验证」；canvas OCR-only 场景从 180s 超时 → **success 39.4s / 11 calls / screen_look 1 次 / 25,278+3,946 tokens**（commit 0cb118b）。
 - G7 guidance（2026-12-20）：screen_look 加 DSH ToolGuidance（order TOOL_COMPUTER_USE, section screen-act: look-first）+ description 前缀「读字先 screen_look」。措辞明确：cua_run_code 返回后**下一回合**调用 screen_look 工具，不能在 cua_run_code 代码沙箱里调（那里没有该全局，ReferenceError）。试验：guidance 进了 prompt，模型第一次在 cua_run_code 里调用 → ReferenceError；修正后仍 0 次（WPF UIA 已能读字）→ 见《Agent 速度提升规划书》G7。
 
 - 称呼统一（2026-12-20）：用户可见的「小助手」统一为「小伙伴」——设置页「小伙伴设置」、`SCREEN-ACT · 桌面小伙伴`、形象/语音/热键/接入等提示、默认唤醒词 `voiceInterruptKeyword` = 小伙伴、voice-kws 默认关键词；README/DETAIL/COMPAT/COPY-GUIDE 同步；历史 CHANGELOG 不改写。
