@@ -13,7 +13,7 @@ T03 v3：按 DSH CUA 的 input 语义，“只在真正用系统鼠标/键盘时
 - 显式全停仍是硬停：`Ctrl+Alt+S` / 停止按钮 → cancel + stop 锁到新用户消息；`interruptGate` 只剩 stop 语义。保留 0.63.2 的审批宽限（pending decision / 刚答完 1.5s 不算接管），`cuaAuthNotices.clear()` 也更新 `lastUserDecisionAt`。
 - 气泡：`你动鼠标啦，我先停这一步～` / 状态 `已让路`。screen_act_check 的 T03 状态加 `cuaSystemInput=`。
 - 测试：`test_interrupt_wiring` v3（screenshot / 后台 click 输入不中止；系统 click armed 后输入才 abort；全停仍锁）、`test_rc4_fixes`（审批宽限、武装下不中止）、`test_interrupt_gate`（stop 锁跨 turn 保持）等。npm test 73/73、check 68/0、verify OK。
-- 边界：自动测试（假 ctx + 模拟 submit/prepare）通过；真实 `cua/operation-prepare` payload 的真机复测还没做，0.63.3 本地未发布。T03 整体仍未验收。
+- 真机复测（2026-12-20）：**A 通过** —— 用户真实动鼠标（REAL_INPUT 更新）期间，纯等待 20s 的 cua_run_code 完整跑完、无 abort。**B 通过** —— 用户保持不动 → `useSystemInput:true` 的 click（hold 5000ms，约 1.2s 后蜂鸣）→ 用户听蜂鸣后真实移动鼠标 → cua_run_code 立刻被 abort（tool call aborted: execution canceled）；screen_act_check：traces 1→2、最近 latch=18:50:09.627Z、最近端到端=14.4ms、cuaAfterLatch=0、latched=false、activeTurn=true → 没 cancel 整轮、没置 user-input 锁。**0.63.3 已发布**。
 
 ## 0.63.2 — 2026-12-20
 
