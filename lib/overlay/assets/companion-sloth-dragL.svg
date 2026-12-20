@@ -21,7 +21,7 @@
   </g>
 
   <g data-part="face">
-    <g transform="translate(3 -.2)"><circle cx="39.4" cy="51.2" r="3.2" fill="#32231E"/><circle cx="38.3" cy="49.900000000000006" r=".9" fill="#FFF7E5" opacity=".9"/><circle cx="60.6" cy="51.2" r="3.2" fill="#32231E"/><circle cx="59.5" cy="49.900000000000006" r=".9" fill="#FFF7E5" opacity=".9"/></g>
+    <g><circle cx="39.4" cy="51.2" r="3.25" fill="#32231E"/><path d="M38.4 48.3L38.876 49.524L40.1 50L38.876 50.476L38.4 51.7L37.924 50.476L36.699999999999996 50L37.924 49.524Z" fill="#FFF7E5" opacity=".95"/><circle cx="60.6" cy="51.2" r="3.25" fill="#32231E"/><path d="M59.6 48.3L60.076 49.524L61.300000000000004 50L60.076 50.476L59.6 51.7L59.124 50.476L57.9 50L59.124 49.524Z" fill="#FFF7E5" opacity=".95"/></g>
     <ellipse cx="50" cy="58.4" rx="2.4" ry="1.8" fill="#5A4136"/>
     <ellipse cx="50" cy="65.2" rx="2" ry="2.6" fill="#32231E"/>
     <ellipse cx="29.2" cy="62.3" rx="4" ry="2.4" fill="#F4A5B6" opacity="0.5"/>
