@@ -2,7 +2,7 @@
 
 > **对账提醒（2026-12-19）**：本文件是追加式开发记录，不是现状验收单。早期条目之间、早期条目与当前源码之间可能有冲突——例如 T01 任务数、T02 阈值、B4/B6 的“未做/已做”、B3 的颜色文案、复用的 B 编号、旧的大小上限和旧光效说法，都只能当历史线索。现状只以前源码、`npm test` 当前输出和实机证据为准；未在最新条目里写清“怎么验的”，就不能按已验收引用。
 
-## 未发布（2026-12-20，本地）
+## 0.66.0 — 2026-12-20
 
 - **设置页猫团缩略图同步**：V2 猫团 v9 重做后，设置页 COMPANION_PREVIEWS.cat 还是旧猫图（旧 10 套色板 → 现 6 套 v2 色）。`scripts/build-cat-previews.mjs` 改为从最新 `companion-cat-neutral.svg` 重生成 6 套 128px 预览，写回 `client.src/10-previews.js` 并重建 `client.js`。新增合同测试：解码 cat 的 6 张预览，逐像素对比用当前 neutral 现算的图（防再次过期）。`npm test` 95 pass。
 - **设置页猫团描述**：v9 换身后文案同步为「奶白软乎的猫团子，三角耳带粉内耳、亮晶晶的大眼、小胡须、小爪垫和卷卷尾。」（原「小耳朵、额纹、大眼和小卷尾」），DETAIL 同步。
@@ -14,8 +14,6 @@
 - **合同测试**：新增 `tests/test_companion_contract.mjs`：6 位现代形象（含 V2）逐位检查 8 表情 + 5 blink 的 SVG/PNG、V2 摸头/拖动接线、builder 不覆盖固定五基础+眨眼。`npm test` local/repo **93 pass**。
 - **V2 情绪符号重做**：丢掉原来的 4 枚 3D emoji（灯泡/音符/感叹号/红心），重画为一套冷雾紫/奶粉色的手绘贴纸符号，共 7 枚：思考泡泡（… 三点）、小音符、带闪光线的感叹号、桃心、月牙（困倦）、浅蓝问号泡（好奇）、腮红斜线（害羞）。`scripts/build-v2-symbols.mjs`；`emotionSymbols` 现加载 7 枚，V2 的 sleepy/curious 也会出符号；V3 仍走 `emotionSymbolsV3`。
 - **V2 猫团重做（v9）**：奶白软团里的猫猫换了一版——更明确的三角耳+粉内耳、小鼻子、腮红、胡须、两只小爪垫、圆鼓鼓的卷尾巴；脸/五官重新定位，八表情 + 5 张 blink 全部重生成（`scripts/build-cat-v9-assets.mjs`）。`build-v2-special.mjs` 不再覆盖 cat（特殊三表情由 v9 一起生成）；ghost/pig 未动。真机已验新版猫团（thinking 脸 + 思考泡泡符号）。
-- 只有本地：未 push、未 npm publish；等下次拍板再发。
-
 ## 0.65.0 — 2026-12-20
 
 - **CI 修复**：`tests/test_client_build.mjs` 的「client 注册 id == package name」对 Windows runner checkout 的 CRLF 敏感（只认 LF），从 0.63.1 起 Actions 每次都误红（id 本身是对的）。现在读取 `client.js` 后先 `.replace(/\r\n/g, '\n')` 再断言，和同一文件上一条的写法一致。
