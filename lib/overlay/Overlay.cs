@@ -438,6 +438,10 @@ class Overlay : Form
     static readonly int[] SHEEP_IDLE_MS = { 80, 100, 110, 110, 105, 100, 95, 95, 90, 90, 90, 90 };
     static readonly int[] HAMSTER_IDLE_MS = { 110, 110, 115, 115, 110, 110, 110, 110, 110, 110, 110, 110, 110, 105, 100 };
     static readonly int[] SLOTH_IDLE_MS = { 110, 110, 110, 110, 120, 120, 120, 120, 120, 120, 120, 120, 110, 100, 100 };
+    // V2「奶白软团三只」对齐 V3：各有自己的待机招牌（卷尾巴轻摆 / 风里轻荡 / 小翅膀轻扇）
+    static readonly int[] CAT_IDLE_MS = { 80, 90, 95, 100, 100, 95, 90, 90, 95, 100, 95, 90 };
+    static readonly int[] GHOST_IDLE_MS = { 95, 100, 105, 105, 100, 95, 95, 95, 100, 100, 100, 95 };
+    static readonly int[] PIG_IDLE_MS = { 90, 95, 100, 100, 95, 90, 90, 90, 95, 95, 95, 90 };
     static int TotalMs(int[] arr) { int n = 0; for (int i = 0; i < arr.Length; i++) n += arr[i]; return n; }
     static int IdleFrameAt(double t, int[] arr)
     {
@@ -447,6 +451,9 @@ class Overlay : Form
     }
     int IdleTotalMs(string shapeKey)
     {
+        if (shapeKey == "cat") return TotalMs(CAT_IDLE_MS);
+        if (shapeKey == "ghost") return TotalMs(GHOST_IDLE_MS);
+        if (shapeKey == "pig") return TotalMs(PIG_IDLE_MS);
         if (shapeKey == "sheep") return TotalMs(SHEEP_IDLE_MS);
         if (shapeKey == "hamster") return TotalMs(HAMSTER_IDLE_MS);
         if (shapeKey == "sloth") return TotalMs(SLOTH_IDLE_MS);
@@ -2008,9 +2015,8 @@ class Overlay : Form
         else if (reactKind == "drag")
         {
             if (t < 140) moodOverride = "surprised";
-            else if (!IsV3ShapeKey(cfgCompanionShape)) moodOverride = "curious";
-            else if (dragVelX > 140) moodOverride = "dragR";
-            else if (dragVelX < -140) moodOverride = "dragL";
+            else if (IsV2Companion() && dragVelX > 140) moodOverride = "dragR";
+            else if (IsV2Companion() && dragVelX < -140) moodOverride = "dragL";
             else moodOverride = "curious";
             // 被拎着：起拖 80ms 内先轻微上提拉长，再叠加按速度的额外拉伸（总 ≤ 约 3.8%）
             float lift = (float)Math.Min(1.0, t / 80.0);
@@ -2028,24 +2034,16 @@ class Overlay : Form
         }
         else if (reactKind == "long")
         {
-            // 长按特动：V3「困困毛绒」慢招牌（22 帧 ×100ms）；没有专属帧的 V2 用通用开心起伏
-            if (IsV3ShapeKey(cfgCompanionShape))
-            {
-                if (t < 2200) moodOverride = "long" + (1 + (int)(t / 100));
-            }
-            else
-            {
-                moodOverride = "happy";
-                double total = Math.Max(1.0, (reactUntil - reactAt).TotalMilliseconds);
-                double p = Math.Min(1.0, Math.Max(0.0, t / total));
-                sx = 0.99f + 0.02f * (float)Math.Sin(p * Math.PI * 3.0);
-                sy = 1.0f + 0.018f * (float)Math.Sin(p * Math.PI * 3.0);
-            }
+            // 长按特动：V2 / V3 每只都是 22 帧 ×100ms 的专属慢招牌，播完接回待机
+            if (t < 2200) moodOverride = "long" + (1 + (int)(t / 100));
         }
         else if (reactKind == "idle")
         {
-            // 待机招牌 · 轻柔慢版：按每只自己的帧时长数组取帧（约 1.15 / 1.65 / 1.71s）
-            int[] idleFrames = cfgCompanionShape == "sheep" ? SHEEP_IDLE_MS
+            // 待机招牌 · 轻柔慢版：V2 + V3 每只都有自己的一套帧与帧时长
+            int[] idleFrames = cfgCompanionShape == "cat" ? CAT_IDLE_MS
+                : cfgCompanionShape == "ghost" ? GHOST_IDLE_MS
+                : cfgCompanionShape == "pig" ? PIG_IDLE_MS
+                : cfgCompanionShape == "sheep" ? SHEEP_IDLE_MS
                 : cfgCompanionShape == "hamster" ? HAMSTER_IDLE_MS
                 : cfgCompanionShape == "sloth" ? SLOTH_IDLE_MS : null;
             if (idleFrames != null)
@@ -2157,11 +2155,11 @@ class Overlay : Form
         if (v2Now && pressedOnCompanion && !dragging && !longPressHandled && (now - pressStartedAt).TotalMilliseconds >= 1000)
         {
             longPressHandled = true;
-            StartReaction("long", now, IsV3ShapeKey(cfgCompanionShape) ? 2200 : 900);
+            StartReaction("long", now, 2200);
         }
 
-        // V3 待机招牌：空闲时每 8–14 秒偶尔来一次（duang / 鼓腮 / 抱抱慢眨眼）
-        bool idleEligible = v2Now && IsV3ShapeKey(cfgCompanionShape) && !cfgReduceMotion && cfgMoodRichness != "quiet"
+        // V2 + V3 待机招牌：空闲时每 8–14 秒偶尔来一次（卷尾 / 轻荡 / 扇翅 / duang / 鼓腮 / 抱抱）
+        bool idleEligible = v2Now && !cfgReduceMotion && cfgMoodRichness != "quiet"
             && mood == "neutral" && reactKind.Length == 0 && !dragging && !pressedOnCompanion
             && !hoveringCompanion && !drawerOpen && !(inputBar != null && inputBar.Visible) && !busy;
         if (idleEligible)

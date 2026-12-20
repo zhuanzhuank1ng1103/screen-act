@@ -2,6 +2,16 @@
 
 > **对账提醒（2026-12-19）**：本文件是追加式开发记录，不是现状验收单。早期条目之间、早期条目与当前源码之间可能有冲突——例如 T01 任务数、T02 阈值、B4/B6 的“未做/已做”、B3 的颜色文案、复用的 B 编号、旧的大小上限和旧光效说法，都只能当历史线索。现状只以前源码、`npm test` 当前输出和实机证据为准；未在最新条目里写清“怎么验的”，就不能按已验收引用。
 
+## 未发布（2026-12-20，本地）
+
+- **V2「奶白软团三只」补齐 V3 同款互动招牌**：
+  - 待机招牌（空闲 8–14s 随机一次，和 V3 同一触发槽）：猫团 12 帧卷尾巴轻摆（1120ms）；小幽灵 12 帧风里轻荡（1185ms）；猪团 12 帧小翅膀轻扇 + 轻点（1125ms）。
+  - 长按特动：V2 也改 22 帧 ×100ms = 2.2s（`long1…long22`），不再走旧的 900ms 通用开心起伏。猫团「卷尾巴慢慢抬起来扫个大弧、伸懒腰后困困地眯眼」；小幽灵「向左飘起→横着荡到右边→慢慢落回、感激地闭眼」；猪团「扑扇小翅膀把自己托起来一点点，再稳稳落地」。
+  - 拖动方向：`dragL`/`dragR` 两只静态惯性帧（curious 脸）——猫团卷尾滞后、小幽灵整体滞后、猪团小翅膀滞后；慢拖仍 `curious`，起拖 140ms `surprised` 不变。
+  - `Overlay.cs`：`CAT_IDLE_MS`/`GHOST_IDLE_MS`/`PIG_IDLE_MS`、`IdleTotalMs` 与待机帧选择加 V2；`idleEligible` 去掉 V3 限定；long 触发统一 2200ms、`ReactionPose` 用 `long1…22`；drag 方向判定从 V3-only 扩到 `IsV2Companion()`。
+  - 新生成器 `scripts/build-v2-signature.mjs`（V2 三只 12+22+2 帧各 36 张 PNG/SVG，新文件 216 个）+ `scripts/v2-idle-durations.json`；V2 原 8 表情/5 眨眼/猪团 20 张翅膀帧未变。
+  - 测试：`test_companion_contract.mjs` 新增 V2 signature 合同（帧存在性、常量/接线、时长 JSON）；更新 V3 旧 long 断言。`npm test` **96 pass**，`npm run check` 80 files 0 failed。README.dev / DETAIL 同步。**本地，未 push 未发布。**
+
 ## 0.66.0 — 2026-12-20
 
 - **设置页猫团缩略图同步**：V2 猫团 v9 重做后，设置页 COMPANION_PREVIEWS.cat 还是旧猫图（旧 10 套色板 → 现 6 套 v2 色）。`scripts/build-cat-previews.mjs` 改为从最新 `companion-cat-neutral.svg` 重生成 6 套 128px 预览，写回 `client.src/10-previews.js` 并重建 `client.js`。新增合同测试：解码 cat 的 6 张预览，逐像素对比用当前 neutral 现算的图（防再次过期）。`npm test` 95 pass。

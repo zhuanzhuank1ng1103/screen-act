@@ -31,7 +31,7 @@ test('V3 long-press special frames exist (swirl spin / cheek puff / big hug)', (
   }
   const cs = read('lib/overlay/Overlay.cs')
   assert.ok(cs.includes('moodOverride = "long" + (1 + (int)(t / 100))'))
-  assert.ok(cs.includes('IsV3ShapeKey(cfgCompanionShape) ? 2200 : 900'))
+  assert.ok(cs.includes('StartReaction("long", now, 2200);'))
   assert.ok(cs.includes('SHEEP_IDLE_MS'))
   assert.ok(cs.includes('HAMSTER_IDLE_MS'))
   assert.ok(cs.includes('SLOTH_IDLE_MS'))
