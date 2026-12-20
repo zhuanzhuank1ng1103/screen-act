@@ -117,3 +117,14 @@ test('V3 previews: every V3 shape has 6 palette previews', () => {
     for (const key of Object.keys(obj[shape])) assert.ok(obj[shape][key].startsWith('data:image/png;base64,'))
   }
 })
+
+test('V3-specific emotion symbols exist and are wired separately', () => {
+  for (const k of ['thinking', 'happy', 'surprised', 'grateful', 'sleepy', 'curious']) {
+    assert.ok(existsSync(new URL(`lib/overlay/assets/emotion-v3-${k}.png`, root)), `missing emotion-v3-${k}.png`)
+    assert.ok(existsSync(new URL(`lib/overlay/assets/emotion-v3-${k}.svg`, root)), `missing emotion-v3-${k}.svg`)
+  }
+  const cs = read('lib/overlay/Overlay.cs')
+  assert.ok(cs.includes('emotionSymbolsV3'))
+  assert.ok(cs.includes('emotion-v3-thinking.png'))
+  assert.ok(cs.includes('IsV3ShapeKey(cfgCompanionShape) ? emotionSymbolsV3 : emotionSymbols'))
+})

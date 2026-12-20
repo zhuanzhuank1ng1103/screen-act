@@ -150,6 +150,7 @@ class Overlay : Form
     float compCx = 0, compCy = 0;      // 0 表示还没算过 → 用右下角默认位置
     string mood = "neutral";
     static Dictionary<string, Bitmap> emotionSymbols = new Dictionary<string, Bitmap>();
+    static Dictionary<string, Bitmap> emotionSymbolsV3 = new Dictionary<string, Bitmap>();
     Dictionary<string, DateTime> emotionCool = new Dictionary<string, DateTime>();
     string emotionKey = "";
     DateTime emotionStart = DateTime.MinValue;
@@ -301,6 +302,7 @@ class Overlay : Form
                 foreach (var bf in Directory.GetFiles(assetsDir, "blob-*.png")) LoadBlob(bf);
                 foreach (var sf in Directory.GetFiles(assetsDir, "companion-*-*.png")) LoadCompanionShape(sf);
         foreach (var _ep in new[] { new KeyValuePair<string,string>("thinking","emotion-thinking.png"), new KeyValuePair<string,string>("surprised","emotion-surprised.png"), new KeyValuePair<string,string>("happy","emotion-happy.png"), new KeyValuePair<string,string>("grateful","emotion-grateful.png") }) { var _epath = Path.Combine(assetsDir, _ep.Value); if (File.Exists(_epath)) { using (var _eimg = Image.FromFile(_epath)) emotionSymbols[_ep.Key] = new Bitmap(_eimg); } }
+                foreach (var _ep in new[] { new KeyValuePair<string,string>("thinking","emotion-v3-thinking.png"), new KeyValuePair<string,string>("surprised","emotion-v3-surprised.png"), new KeyValuePair<string,string>("happy","emotion-v3-happy.png"), new KeyValuePair<string,string>("grateful","emotion-v3-grateful.png"), new KeyValuePair<string,string>("sleepy","emotion-v3-sleepy.png"), new KeyValuePair<string,string>("curious","emotion-v3-curious.png") }) { var _epath = Path.Combine(assetsDir, _ep.Value); if (File.Exists(_epath)) { using (var _eimg = Image.FromFile(_epath)) emotionSymbolsV3[_ep.Key] = new Bitmap(_eimg); } }
                 var emoDir = Path.Combine(assetsDir, "emoji");
                 if (Directory.Exists(emoDir)) foreach (var ef in Directory.GetFiles(emoDir, "*.png")) LoadEmoji(ef);
                 var iconDir = Path.Combine(assetsDir, "icons");
@@ -407,7 +409,8 @@ class Overlay : Form
     void TriggerEmotionSymbol(string k)
     {
         if (!IsModernShapeKey(cfgCompanionShape)) { emotionKey = ""; return; }
-        if (k == "neutral" || !emotionSymbols.ContainsKey(k)) { emotionKey = ""; return; }
+        var symbolsForShape = IsV3ShapeKey(cfgCompanionShape) ? emotionSymbolsV3 : emotionSymbols;
+        if (k == "neutral" || !symbolsForShape.ContainsKey(k)) { emotionKey = ""; return; }
         if (k == "thinking") { emotionKey = k; emotionStart = DateTime.Now; emotionUntil = DateTime.MaxValue; return; }
         if (emotionKey == k && DateTime.Now < emotionUntil) return;
         DateTime last;
@@ -2285,8 +2288,10 @@ class Overlay : Form
                 g.DrawImage(bmp, compCx - dw / 2f, compCy - dh / 2f + bob, dw, dh);
                 if (emotionKey.Length > 0 && now < emotionUntil && !drawerOpen && !(inputBar != null && inputBar.Visible))
                 {
-                    Bitmap emBmp;
-                    if (emotionSymbols.TryGetValue(emotionKey, out emBmp))
+                    Bitmap emBmp = null;
+                    if (IsV3ShapeKey(cfgCompanionShape)) emotionSymbolsV3.TryGetValue(emotionKey, out emBmp);
+                    if (emBmp == null) emotionSymbols.TryGetValue(emotionKey, out emBmp);
+                    if (emBmp != null)
                     {
                         double es = (now - emotionStart).TotalMilliseconds;
                         double[] fr = EmotionFrames(emotionKey);
