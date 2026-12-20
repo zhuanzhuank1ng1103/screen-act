@@ -43,3 +43,16 @@ test('V2 fixed five + blink are untouched by the special-expression builder (gua
   // builder only writes the three special moods, never the five base moods or blink frames
   for (const m of [...BASE5, ...BLINKS]) assert.equal(s.includes(`'${m}'`), false, `builder should not write ${m}`)
 })
+
+test('V2 emotion symbols were redrawn (7 hand-drawn sticker symbols, not the old emoji files)', () => {
+  for (const k of ['thinking', 'happy', 'surprised', 'grateful', 'sleepy', 'curious', 'shy']) {
+    for (const ext of ['png', 'svg']) {
+      assert.ok(existsSync(new URL(`lib/overlay/assets/emotion-${k}.${ext}`, root)), `missing emotion-${k}.${ext}`)
+    }
+  }
+  const cs = read('lib/overlay/Overlay.cs')
+  for (const k of ['thinking', 'happy', 'surprised', 'grateful', 'sleepy', 'curious', 'shy']) {
+    assert.ok(cs.includes(`"emotion-${k}.png"`), `V2 loader missing emotion-${k}.png`)
+  }
+  assert.ok(read('scripts/build-v2-symbols.mjs').includes('情绪符号'))
+})
