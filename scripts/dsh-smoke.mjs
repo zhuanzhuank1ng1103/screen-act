@@ -114,8 +114,13 @@ async function main() {
 let childRef = null
 try {
   childRef = await main()
-  if (process.platform === 'win32') execFileSync('taskkill', ['/pid', String(childRef.pid), '/T', '/F'], { stdio: 'ignore' })
-  else childRef.kill('SIGKILL')
+  try {
+    if (process.platform === 'win32') execFileSync('taskkill', ['/pid', String(childRef.pid), '/T', '/F'], { stdio: 'ignore' })
+    else childRef.kill('SIGKILL')
+  } catch {
+    // Windows runner 上子进程可能已经自己退出：收尾的 taskkill 失败不能推翻已经 PASS 的 smoke。
+    try { childRef.kill() } catch { }
+  }
   await new Promise((r) => setTimeout(r, 500))
   try { rmSync(base, { recursive: true, force: true }) } catch { }
   process.exit(0)
