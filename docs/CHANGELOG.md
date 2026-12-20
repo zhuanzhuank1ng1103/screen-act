@@ -2,6 +2,10 @@
 
 > **对账提醒（2026-12-19）**：本文件是追加式开发记录，不是现状验收单。早期条目之间、早期条目与当前源码之间可能有冲突——例如 T01 任务数、T02 阈值、B4/B6 的“未做/已做”、B3 的颜色文案、复用的 B 编号、旧的大小上限和旧光效说法，都只能当历史线索。现状只以前源码、`npm test` 当前输出和实机证据为准；未在最新条目里写清“怎么验的”，就不能按已验收引用。
 
+## 0.63.6 — 2026-12-20
+
+- 修复（崩溃）：停用/重载 screen-act 时，stopOverlay() 向已退出的 overlay 子进程 stdin 写 QUIT 会产生异步 EPIPE（只有同步 try/catch、stdio 没有 error 监听）→ dsh: fatal uncaught exception: Error: write EPIPE，整个 DSH host 退出。修复：spawn 后给 child.stdin/stdout/stderr 挂 error 处理器（+ stderr.resume()）。测试 82/82。
+
 ## 0.63.5 — 2026-12-20
 
 - 修复崩溃（2026-12-20）：停用/重载 screen-act 时 stopOverlay() 向可能已退出的 overlay 子进程 stdin 写 QUIT → 异步 EPIPE 未处理 → DSH host atal uncaught exception 退出（exit 1）。根因是 lib/overlay.mjs 的 child.stdin.write 只有同步 try/catch、三条 stdio 都没有 rror 监听。修复：spawn 后给 child.stdin/stdout/stderr 挂 rror 处理器（+ stderr.resume()）。测试 82/82。
