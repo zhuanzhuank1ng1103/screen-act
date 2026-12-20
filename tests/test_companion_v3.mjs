@@ -8,8 +8,8 @@ const read = (p) => readFileSync(new URL(p, root), 'utf8')
 const V3 = ['sheep', 'hamster', 'sloth']
 const MOODS = ['neutral', 'happy', 'thinking', 'surprised', 'grateful', 'sleepy', 'curious', 'shy']
 const BLINKS = ['blink1', 'blink2', 'blink3', 'blinkhalf', 'blinkclosed']
-const LONG = { sheep: 7, hamster: 6, sloth: 6 }
-const IDLE = { sheep: 3, hamster: 4, sloth: 3 }
+const LONG = { sheep: 22, hamster: 22, sloth: 22 }
+const IDLE = { sheep: 12, hamster: 15, sloth: 15 }
 
 test('V3 shape contract: 3 × 8 moods + 5 blink frames, svg + png', () => {
   for (const shape of V3) {
@@ -30,8 +30,11 @@ test('V3 long-press special frames exist (swirl spin / cheek puff / big hug)', (
     }
   }
   const cs = read('lib/overlay/Overlay.cs')
-  assert.ok(cs.includes('moodOverride = "long" + (1 + (int)(t / 70))'))
-  assert.ok(cs.includes('moodOverride = "long" + (1 + (int)(t / 90))'))
+  assert.ok(cs.includes('moodOverride = "long" + (1 + (int)(t / 100))'))
+  assert.ok(cs.includes('IsV3ShapeKey(cfgCompanionShape) ? 2200 : 900'))
+  assert.ok(cs.includes('SHEEP_IDLE_MS'))
+  assert.ok(cs.includes('HAMSTER_IDLE_MS'))
+  assert.ok(cs.includes('SLOTH_IDLE_MS'))
 })
 
 test('V3 idle signature frames + drag soft-lag frames exist', () => {

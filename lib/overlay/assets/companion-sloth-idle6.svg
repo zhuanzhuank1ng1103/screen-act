@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="256" height="256"><g transform="translate(50 50) scale(0.9) translate(-50 -50)">
+  <g data-part="body">
+    <path d="M50 20C68 20 82 34 82 54C82 70 78 82 68 89C61 94 55 95 50 95C45 95 39 94 32 89C22 82 18 70 18 54C18 34 32 20 50 20Z" fill="#FFF9EF" stroke="#6A5548" stroke-width="2.6" stroke-linejoin="round"/>
+    <path d="M46 21C45 15 48 12 52 14C55 16 54 19 52 21" fill="none" stroke="#6A5548" stroke-width="2.2" stroke-linecap="round"/>
+    <path d="M45 22C42 18 39 18 38 21" fill="none" stroke="#6A5548" stroke-width="2.1" stroke-linecap="round"/>
+    <ellipse cx="39.2" cy="51.2" rx="11.2" ry="7.7" transform="rotate(-11 39.2 51.2)" fill="#E7CEB5"/>
+    <ellipse cx="60.8" cy="51.2" rx="11.2" ry="7.7" transform="rotate(11 60.8 51.2)" fill="#E7CEB5"/>
+    <!-- 抱抱的長手臂 + 小爪子（可收紧） -->
+    <g data-anim="arms" transform="translate(50 68) scale(0.965) translate(-50 -68)">
+      <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M78 55C84 66 82 79 68 83C60 85 54 85 50 84" stroke="#6A5548" stroke-width="10.6"/>
+        <path d="M22 55C16 66 18 79 32 83C40 85 46 85 50 84" stroke="#6A5548" stroke-width="10.6"/>
+        <path d="M78 55C84 66 82 79 68 83C60 85 54 85 50 84" stroke="#FFF9EF" stroke-width="6.2"/>
+        <path d="M22 55C16 66 18 79 32 83C40 85 46 85 50 84" stroke="#FFF9EF" stroke-width="6.2"/>
+      </g>
+      <g stroke="#6A5548" stroke-width="1.8" stroke-linecap="round" fill="none">
+        <path d="M47 81L44.6 78"/><path d="M48.2 80.4V77"/><path d="M49.4 80.4L51 78"/>
+        <path d="M53 81L55.4 78"/><path d="M51.8 80.4V77"/><path d="M50.6 80.4L49 78"/>
+      </g>
+    </g>
+  </g>
+
+  <g data-part="face">
+    <g fill="none" stroke="#32231E" stroke-width="2.5" stroke-linecap="round"><path d="M35.2 51.2Q39.4 55.800000000000004 43.6 51.2"/><path d="M56.4 51.2Q60.6 55.800000000000004 64.8 51.2"/></g>
+    <ellipse cx="50" cy="58.4" rx="2.4" ry="1.8" fill="#5A4136"/>
+    <path d="M46.3 64.4Q50 68.8 53.7 64.4" fill="none" stroke="#32231E" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <ellipse cx="29.2" cy="62.3" rx="4" ry="2.4" fill="#F4A5B6" opacity="0.5"/>
+    <ellipse cx="70.8" cy="62.3" rx="4" ry="2.4" fill="#F4A5B6" opacity="0.5"/>
+  </g></g></svg>

@@ -7,8 +7,8 @@
     <circle cx="28.5" cy="26" r="5.4" fill="#FFD4D6"/>
     <circle cx="71.5" cy="26" r="5.4" fill="#FFD4D6"/>
     <!-- 两坨腮帮（可一鼓一鼓） -->
-    <g data-anim="cheek-left" transform="translate(20.5 68) scale(1.17) translate(-20.5 -68)"><circle cx="20.5" cy="68" r="14.5" fill="#FFF9EF" stroke="#6A5548" stroke-width="2.6"/></g>
-    <g data-anim="cheek-right" transform="translate(79.5 68) scale(1.17) translate(-79.5 -68)"><circle cx="79.5" cy="68" r="14.5" fill="#FFF9EF" stroke="#6A5548" stroke-width="2.6"/></g>
+    <g data-anim="cheek-left" transform="translate(20.5 68) scale(1.03) translate(-20.5 -68)"><circle cx="20.5" cy="68" r="14.5" fill="#FFF9EF" stroke="#6A5548" stroke-width="2.6"/></g>
+    <g data-anim="cheek-right" transform="translate(79.5 68) scale(1.03) translate(-79.5 -68)"><circle cx="79.5" cy="68" r="14.5" fill="#FFF9EF" stroke="#6A5548" stroke-width="2.6"/></g>
     <ellipse cx="50" cy="55" rx="34.5" ry="33.5" fill="#FFF9EF" stroke="#6A5548" stroke-width="2.6"/>
     <path d="M47.5 22C46 16 50 13 53 15C56 18 54 21 52 22.5" fill="none" stroke="#6A5548" stroke-width="2.2" stroke-linecap="round"/>
     <ellipse cx="41" cy="80" rx="5.2" ry="4.3" fill="#FFF9EF" stroke="#6A5548" stroke-width="2.2"/>

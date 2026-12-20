@@ -6,7 +6,7 @@
     <ellipse cx="39.2" cy="51.2" rx="11.2" ry="7.7" transform="rotate(-11 39.2 51.2)" fill="#E7CEB5"/>
     <ellipse cx="60.8" cy="51.2" rx="11.2" ry="7.7" transform="rotate(11 60.8 51.2)" fill="#E7CEB5"/>
     <!-- 抱抱的長手臂 + 小爪子（可收紧） -->
-    <g data-anim="arms" transform="translate(50 68) scale(0.992) translate(-50 -68)">
+    <g data-anim="arms" transform="translate(50 68) scale(0.988) translate(-50 -68)">
       <g fill="none" stroke-linecap="round" stroke-linejoin="round">
         <path d="M78 55C84 66 82 79 68 83C60 85 54 85 50 84" stroke="#6A5548" stroke-width="10.6"/>
         <path d="M22 55C16 66 18 79 32 83C40 85 46 85 50 84" stroke="#6A5548" stroke-width="10.6"/>

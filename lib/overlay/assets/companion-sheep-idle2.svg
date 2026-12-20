@@ -9,7 +9,7 @@
     <path d="M19 60C14 59 10 62 9 67C9 70 10 72 13 71C17 70 20 66 21 62Z" fill="#FFD4D6"/>
     <path d="M81 60C86 59 90 62 91 67C91 70 90 72 87 71C83 70 80 66 79 62Z" fill="#FFD4D6"/>
     <!-- 奶油卷（可 duang 的顶层） -->
-    <g data-anim="swirl" transform="translate(50 35) rotate(1.1) scale(0.96 1.055) translate(-50 -35)">
+    <g data-anim="swirl" transform="translate(50 35) rotate(-0.55) scale(1.035 0.945) translate(-50 -35)">
       <circle cx="50" cy="35" r="26" fill="#FFF3D9" stroke="#6A5548" stroke-width="2.6"/>
       <path d="M50 35C50 31 55 30 57 33C60 37 57 42 52 43C44 45 37 41 35 35C32 26 39 18 48 17C60 16 70 24 71 36C72 48 63 57 51 57C41 57 32 52 27 44" fill="none" stroke="#D5A066" stroke-width="2.4" stroke-linecap="round"/>
       <path d="M50 11C47 6 52 2 56 5C60 8 57 13 53 12" fill="#FFF3D9" stroke="#6A5548" stroke-width="2.3" stroke-linejoin="round"/>
@@ -17,7 +17,7 @@
     <!-- 脸盘 -->
     <ellipse cx="50" cy="68" rx="22" ry="19" fill="#FFF9EF" stroke="#6A5548" stroke-width="2.6"/>
     <!-- 两只小卷角（H-A） -->
-    <g data-anim="horns" transform="translate(50 35) rotate(3.2) translate(-50 -35)">
+    <g data-anim="horns" transform="translate(50 35) rotate(-1.6) translate(-50 -35)">
       <g stroke="#6A5548" stroke-width="2.4" stroke-linejoin="round">
         <circle cx="21" cy="29" r="8.6" fill="#F1D2A4"/>
         <circle cx="79" cy="29" r="8.6" fill="#F1D2A4"/>

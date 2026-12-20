@@ -432,6 +432,23 @@ class Overlay : Form
     {
         return shapeKey == "sheep" || shapeKey == "hamster" || shapeKey == "sloth";
     }
+    static readonly int[] SHEEP_IDLE_MS = { 80, 100, 110, 110, 105, 100, 95, 95, 90, 90, 90, 90 };
+    static readonly int[] HAMSTER_IDLE_MS = { 110, 110, 115, 115, 110, 110, 110, 110, 110, 110, 110, 110, 110, 105, 100 };
+    static readonly int[] SLOTH_IDLE_MS = { 110, 110, 110, 110, 120, 120, 120, 120, 120, 120, 120, 120, 110, 100, 100 };
+    static int TotalMs(int[] arr) { int n = 0; for (int i = 0; i < arr.Length; i++) n += arr[i]; return n; }
+    static int IdleFrameAt(double t, int[] arr)
+    {
+        double acc = 0;
+        for (int i = 0; i < arr.Length; i++) { acc += arr[i]; if (t < acc) return i + 1; }
+        return 0;
+    }
+    int IdleTotalMs(string shapeKey)
+    {
+        if (shapeKey == "sheep") return TotalMs(SHEEP_IDLE_MS);
+        if (shapeKey == "hamster") return TotalMs(HAMSTER_IDLE_MS);
+        if (shapeKey == "sloth") return TotalMs(SLOTH_IDLE_MS);
+        return 0;
+    }
     bool IsV2Companion()
     {
         return IsModernShapeKey(cfgCompanionShape);
@@ -2007,16 +2024,10 @@ class Overlay : Form
         }
         else if (reactKind == "long")
         {
-            // 长按特动：角色专属帧（见 scripts/build-v3-long.mjs）；没有专属帧的 V2 用通用开心起伏
-            if (cfgCompanionShape == "sheep")
+            // 长按特动：V3「困困毛绒」慢招牌（22 帧 ×100ms）；没有专属帧的 V2 用通用开心起伏
+            if (IsV3ShapeKey(cfgCompanionShape))
             {
-                if (t < 490) moodOverride = "long" + (1 + (int)(t / 70));
-                else moodOverride = "happy";
-            }
-            else if (cfgCompanionShape == "hamster" || cfgCompanionShape == "sloth")
-            {
-                if (t < 540) moodOverride = "long" + (1 + (int)(t / 90));
-                else moodOverride = "happy";
+                if (t < 2200) moodOverride = "long" + (1 + (int)(t / 100));
             }
             else
             {
@@ -2029,25 +2040,14 @@ class Overlay : Form
         }
         else if (reactKind == "idle")
         {
-            // 待机招牌：偶尔来一次的招牌动作（不是摸头/长按；只有 V3 会进这个槽）
-            if (cfgCompanionShape == "sheep")
+            // 待机招牌 · 轻柔慢版：按每只自己的帧时长数组取帧（约 1.15 / 1.65 / 1.71s）
+            int[] idleFrames = cfgCompanionShape == "sheep" ? SHEEP_IDLE_MS
+                : cfgCompanionShape == "hamster" ? HAMSTER_IDLE_MS
+                : cfgCompanionShape == "sloth" ? SLOTH_IDLE_MS : null;
+            if (idleFrames != null)
             {
-                if (t < 70) moodOverride = "idle1";
-                else if (t < 180) moodOverride = "idle2";
-                else if (t < 270) moodOverride = "idle3";
-            }
-            else if (cfgCompanionShape == "hamster")
-            {
-                if (t < 95) moodOverride = "idle1";
-                else if (t < 215) moodOverride = "idle2";
-                else if (t < 355) moodOverride = "idle3";
-                else if (t < 445) moodOverride = "idle4";
-            }
-            else if (cfgCompanionShape == "sloth")
-            {
-                if (t < 150) moodOverride = "idle1";
-                else if (t < 410) moodOverride = "idle2";
-                else if (t < 570) moodOverride = "idle3";
+                int fi = IdleFrameAt(t, idleFrames);
+                if (fi > 0) moodOverride = "idle" + fi;
             }
         }
     }
@@ -2153,7 +2153,7 @@ class Overlay : Form
         if (v2Now && pressedOnCompanion && !dragging && !longPressHandled && (now - pressStartedAt).TotalMilliseconds >= 1000)
         {
             longPressHandled = true;
-            StartReaction("long", now, 900);
+            StartReaction("long", now, IsV3ShapeKey(cfgCompanionShape) ? 2200 : 900);
         }
 
         // V3 待机招牌：空闲时每 8–14 秒偶尔来一次（duang / 鼓腮 / 抱抱慢眨眼）
@@ -2165,7 +2165,7 @@ class Overlay : Form
             if (nextIdleAt == DateTime.MinValue) nextIdleAt = now.AddMilliseconds(8000 + idleRng.Next(0, 6001));
             if (now >= nextIdleAt)
             {
-                double idleMs = cfgCompanionShape == "sheep" ? 270 : cfgCompanionShape == "hamster" ? 445 : 570;
+                double idleMs = IdleTotalMs(cfgCompanionShape);
                 StartReaction("idle", now, idleMs);
                 nextIdleAt = now.AddMilliseconds(idleMs + 8000 + idleRng.Next(0, 6001));
             }
