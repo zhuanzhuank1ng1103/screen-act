@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 
 const root = new URL('../', import.meta.url)
 const read = (p) => readFileSync(new URL(p, root), 'utf8')
@@ -55,4 +56,22 @@ test('V2 emotion symbols were redrawn (7 hand-drawn sticker symbols, not the old
     assert.ok(cs.includes(`"emotion-${k}.png"`), `V2 loader missing emotion-${k}.png`)
   }
   assert.ok(read('scripts/build-v2-symbols.mjs').includes('情绪符号'))
+})
+
+test('cat settings previews are regenerated from the new v9 neutral (not the stale old-cat thumbnail)', async () => {
+  const sharp = createRequire(import.meta.url)('sharp')
+  const src = read('client.src/10-previews.js')
+  const marker = 'const COMPANION_PREVIEWS = '
+  const start = src.indexOf(marker) + marker.length
+  const end = src.indexOf('\n', start)
+  assert.ok(start > 0 && end > start)
+  const previews = JSON.parse(src.slice(start, end).trim().replace(/;$/, ''))
+  const pal = { original: '#FFF9EF', lavender: '#DED6FF', sakura: '#FFD8E3', cloud: '#FFF9EF', mint: '#CDEFE2', cocoa: '#E7D2C2' }
+  const svg = read('lib/overlay/assets/companion-cat-neutral.svg')
+  assert.deepEqual(Object.keys(previews.cat).sort(), Object.keys(pal).sort(), 'cat should expose exactly the current six palette previews')
+  for (const [key, color] of Object.entries(pal)) {
+    const got = await sharp(Buffer.from(previews.cat[key].split(',')[1], 'base64')).ensureAlpha().raw().toBuffer()
+    const want = await sharp(Buffer.from(svg.split('#FFF9EF').join(color)), { density: 144 }).resize(128, 128).ensureAlpha().raw().toBuffer()
+    assert.ok(got.length === want.length && got.equals(want), `cat ${key} preview should match current v9 neutral (stale preview?)`)
+  }
 })
