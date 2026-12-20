@@ -43,6 +43,8 @@ test('V3 assets are wired into the modern-shape lists (host + overlay + client)'
   for (const id of V3) assert.ok(cl.includes(`id: '${id}'`) || cl.includes(`id:"${id}"`), `client shape ${id}`)
   assert.ok(cl.includes('v3 形象'))
   assert.ok(cl.includes('困困毛绒三只'))
+  assert.ok(cl.includes('奶白软团三只'))
+  assert.ok(cl.includes('sa-shape-pager'))
 })
 
 test('foundation: moodDirector is the single host outlet and has TTLs', () => {
