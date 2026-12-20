@@ -11,6 +11,7 @@
 - **V2 补齐 8 表情**：猫团 / 小幽灵 / 猪团另补 `sleepy` / `curious` / `shy`（9 张 PNG+SVG；`scripts/build-v2-special.mjs`），**五基础 + 眨眼原样不动**。V2 摸头改成 `grateful` 轻回弹（0–180ms）→ `shy`（180–780ms）→ 原 mood（共 940ms）；拖动 140ms 后改成 `curious`；host 的 sleepy（闲置 90s）/ curious（新消息）触发也从 V3-only 扩到全部现代形（`MODERN_COMPANION_SHAPES`）。
 - **合同测试**：新增 `tests/test_companion_contract.mjs`：6 位现代形象（含 V2）逐位检查 8 表情 + 5 blink 的 SVG/PNG、V2 摸头/拖动接线、builder 不覆盖固定五基础+眨眼。`npm test` local/repo **93 pass**。
 - **V2 情绪符号重做**：丢掉原来的 4 枚 3D emoji（灯泡/音符/感叹号/红心），重画为一套冷雾紫/奶粉色的手绘贴纸符号，共 7 枚：思考泡泡（… 三点）、小音符、带闪光线的感叹号、桃心、月牙（困倦）、浅蓝问号泡（好奇）、腮红斜线（害羞）。`scripts/build-v2-symbols.mjs`；`emotionSymbols` 现加载 7 枚，V2 的 sleepy/curious 也会出符号；V3 仍走 `emotionSymbolsV3`。
+- **V2 猫团重做（v9）**：奶白软团里的猫猫换了一版——更明确的三角耳+粉内耳、小鼻子、腮红、胡须、两只小爪垫、圆鼓鼓的卷尾巴；脸/五官重新定位，八表情 + 5 张 blink 全部重生成（`scripts/build-cat-v9-assets.mjs`）。`build-v2-special.mjs` 不再覆盖 cat（特殊三表情由 v9 一起生成）；ghost/pig 未动。真机已验新版猫团（thinking 脸 + 思考泡泡符号）。
 - 只有本地：未 push、未 npm publish；等下次拍板再发。
 
 ## 0.65.0 — 2026-12-20

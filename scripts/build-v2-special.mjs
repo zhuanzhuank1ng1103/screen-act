@@ -39,9 +39,8 @@ const catCurious = `
 const catShy = `
   <path d="M33.4 48.6L40.6 53L33.4 57.4M66.6 48.6L59.4 53L66.6 57.4" fill="none" stroke="#32231E" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round"/>
   ${catW}${catShyBlush}`
-await withFace('cat', 'sleepy', catSleepy)
-await withFace('cat', 'curious', catCurious)
-await withFace('cat', 'shy', catShy)
+// 猫团 v9 重做后，8 表情 + 5 blink 由 build-cat-v9-assets.mjs 一起生成（新耳朵/鼻子/胡须/尾巴坐标）。
+// 这里不再覆盖 cat 的三个特殊表情，否则旧坐标的 face 会拼到新身体上。
 
 const ghostW = '<path d="M46 65Q48 68 50 65Q52 68 54 65" fill="none" stroke="#32231E" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>'
 const ghostBlush = '<ellipse cx="26.8" cy="59.8" rx="4.2" ry="2.5" fill="#F4A5B6" opacity=".6"/><ellipse cx="73.2" cy="59.8" rx="4.2" ry="2.5" fill="#F4A5B6" opacity=".6"/>'
@@ -75,4 +74,4 @@ const pigShy = `
 await withFace('pig', 'sleepy', pigSleepy)
 await withFace('pig', 'curious', pigCurious)
 await withFace('pig', 'shy', pigShy)
-console.log('V2 special expressions: 9 files written (3 shapes × sleepy/curious/shy)')
+console.log('V2 special expressions: ghost + pig written (cat is built by build-cat-v9-assets.mjs)')
