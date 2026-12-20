@@ -84,6 +84,18 @@ const avg = (r + g + b) / 3, warm = r - b, w = Math.max(0, Math.min(1, (avg - 12
       const value = { ...DEFAULTS, ...(snap.value || {}) }
       const writable = snap.status === 'ready' && snap.writable !== false
       const disabled = !writable
+      // 形象款式按代际分页：一代一页。以后加 v4 / v5 只往 SHAPE_PAGES 里补一页，版面不会越长越挤。
+      const SHAPE_PAGES = [
+        { id: 'v1', title: 'v1 形象 · 经典三款', ids: ['blob', 'star', 'cloud'] },
+        { id: 'v2', title: 'v2 形象 · 奶白软团三只', ids: ['cat', 'ghost', 'pig'] },
+        { id: 'v3', title: 'v3 形象 · 困困毛绒三只', ids: ['sheep', 'hamster', 'sloth'] },
+      ]
+      const [shapePage, setShapePage] = React.useState(0)
+      React.useEffect(() => {
+        const cur = String(value.companionShape || 'blob')
+        const idx = SHAPE_PAGES.findIndex((p) => p.ids.includes(cur))
+        if (idx >= 0) setShapePage(idx)
+      }, [value.companionShape])
       const [scaleUi, setScaleUi] = React.useState(1)
       const [scaleText, setScaleText] = React.useState('100')
       const [customDraft, setCustomDraft] = React.useState('')
@@ -459,15 +471,31 @@ const avg = (r + g + b) / 3, warm = r - b, w = Math.max(0, Math.min(1, (avg - 12
                       ? h('button', { type: 'button', className: 'sa-linkbtn', disabled, onClick: () => { setField('companionShape', 'blob'); setField('companionColor', 'original') } }, '回到初代圆团')
                       : null,
                   ),
-                  ...['v1','v2','v3'].flatMap((gen) => {
-                    const genIds = gen === 'v1' ? ['blob','star','cloud'] : gen === 'v2' ? ['cat','ghost','pig'] : ['sheep','hamster','sloth']
-                    const genShapes = COMPANION_SHAPES.filter((s) => genIds.includes(s.id))
+                  (() => {
+                    const page = SHAPE_PAGES[shapePage] || SHAPE_PAGES[0]
+                    const pageCount = SHAPE_PAGES.length
+                    const pageShapes = COMPANION_SHAPES.filter((s) => page.ids.includes(s.id))
                     return [
-                      h('div', { className: 'sa-subhead', key: 'gen-head-' + gen },
-                        h('span', { className: 'sa-subhead-title' }, gen === 'v1' ? 'v1 形象 · 经典三款' : gen === 'v2' ? 'v2 形象 · 新三款' : 'v3 形象 · 困困毛绒三只'),
+                      h('div', { className: 'sa-shape-pager', key: 'shape-pager' },
+                        h('button', {
+                          type: 'button', className: 'sa-pagebtn', title: '上一页',
+                          disabled: disabled || shapePage <= 0,
+                          'aria-label': '上一页形象',
+                          onClick: () => setShapePage((p) => Math.max(0, p - 1)),
+                        }, '‹'),
+                        h('div', { className: 'sa-pageinfo', 'aria-live': 'polite' },
+                          h('span', { className: 'sa-page-title' }, page.title),
+                          h('span', { className: 'sa-page-count' }, (shapePage + 1) + ' / ' + pageCount),
+                        ),
+                        h('button', {
+                          type: 'button', className: 'sa-pagebtn', title: '下一页',
+                          disabled: disabled || shapePage >= pageCount - 1,
+                          'aria-label': '下一页形象',
+                          onClick: () => setShapePage((p) => Math.min(pageCount - 1, p + 1)),
+                        }, '›'),
                       ),
-                      h('div', { className: 'sa-shapes', role: 'group', key: 'gen-grid-' + gen, 'aria-label': gen + ' 小伙伴的形象款式' },
-                        ...genShapes.map((s) => h('button', {
+                      h('div', { className: 'sa-shapes', role: 'group', key: 'shape-grid-' + page.id, 'aria-label': page.title + ' 的小伙伴形象款式' },
+                        ...pageShapes.map((s) => h('button', {
                           type: 'button', key: s.id,
                           className: 'sa-shape' + (s.id === shape.id ? ' active' : ''),
                           'aria-pressed': s.id === shape.id,
@@ -478,7 +506,7 @@ const avg = (r + g + b) / 3, warm = r - b, w = Math.max(0, Math.min(1, (avg - 12
                           (value.companionColor === 'custom') ? h(TintPreview, { className: 'sa-shape-img', src: ((COMPANION_PREVIEWS[s.id] || COMPANION_PREVIEWS.blob || {})['original']) || COMPANION_PREVIEWS.blob.original, shapeId: s.id, hex: _customHex, alt: '' }) : h('img', {
                             className: 'sa-shape-img',
                             src: ((COMPANION_PREVIEWS[s.id] || COMPANION_PREVIEWS.blob || {})[palette.id === 'custom' ? 'original' : palette.id]) || COMPANION_PREVIEWS.blob.original,
-                  style: _filterForShape(s.id) ? { filter: _filterForShape(s.id) } : undefined,
+                            style: _filterForShape(s.id) ? { filter: _filterForShape(s.id) } : undefined,
                             alt: '', draggable: false,
                           }),
                           h('span', { className: 'sa-shape-text' },
@@ -488,7 +516,7 @@ const avg = (r + g + b) / 3, warm = r - b, w = Math.max(0, Math.min(1, (avg - 12
                         )),
                       ),
                     ]
-                  }),
+                  })(),
                   h('div', { className: 'sa-subhead' },
                     h('span', { className: 'sa-subhead-title' }, '配色主题'),
                     value.companionColor !== 'original'

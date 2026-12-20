@@ -92,6 +92,14 @@
 .sa-swatch-dot{width:28px;height:28px;border-radius:50%;overflow:hidden;border:1px solid rgba(255,255,255,.5);box-shadow:inset 0 0 0 2px rgba(255,255,255,.16)}
 .sa-swatch-name{line-height:1.3;text-align:center}
 .sa-shapes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.sa-shape-pager{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:4px 0 8px}
+.sa-pagebtn{font:inherit;width:26px;height:26px;border:1px solid var(--dsw-alias-border-l1);border-radius:50%;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);font-size:17px;line-height:1;padding:0;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;flex:none}
+.sa-pagebtn:hover:not(:disabled){border-color:var(--dsw-alias-brand-primary);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-brand-primary)}
+.sa-pagebtn:focus-visible{outline-color:var(--dsw-alias-brand-primary)}
+.sa-pagebtn:disabled{opacity:.28;cursor:default}
+.sa-pageinfo{display:flex;align-items:baseline;justify-content:center;gap:8px;flex:1;min-width:0}
+.sa-page-title{font-size:12.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sa-page-count{font-size:10.5px;color:var(--dsw-alias-label-secondary);white-space:nowrap;font-variant-numeric:tabular-nums}
 .sa-paw-control{display:flex;flex-direction:column;gap:8px;min-width:0;max-width:none}
 .sa-paw-previews{display:inline-flex;flex-wrap:nowrap;gap:8px}
 .sa-paw-preview{font:inherit;display:flex;flex-direction:row;align-items:center;justify-content:center;gap:6px;padding:5px 12px 5px 7px;border:1px solid var(--dsw-alias-border-l1);border-radius:999px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);font-size:11px;line-height:1.4;cursor:pointer}
