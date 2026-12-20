@@ -2,6 +2,11 @@
 
 > **对账提醒（2026-12-19）**：本文件是追加式开发记录，不是现状验收单。早期条目之间、早期条目与当前源码之间可能有冲突——例如 T01 任务数、T02 阈值、B4/B6 的“未做/已做”、B3 的颜色文案、复用的 B 编号、旧的大小上限和旧光效说法，都只能当历史线索。现状只以前源码、`npm test` 当前输出和实机证据为准；未在最新条目里写清“怎么验的”，就不能按已验收引用。
 
+## 0.67.2 — 2026-12-20
+
+- **CI 稳定性补丁（只改测试）**：`test_companion_contract` 里的 V4 预览行正则 `/(.*)\n/` 在 GitHub Actions 的 Windows checkout（LF 被转成 CRLF）下，`.*` 不匹配 `\r`，导致 `match` 返回 `null`、CI 的 `Test` 工作流失败；本地 LF 工作区一直通过所以没暴露。测试读取 `client.src/11-v4-previews.js` 后先统一成 LF 再匹配。**不改任何运行时代码和用户数据**；0.67.1 已经发布的 2 秒好奇与测试防重复 overlay 修复原样保留。
+- **验证**：仓库与本地插件均 `npm test` 110 pass / 0 fail；`npm run check` 84 files 0 failed。
+
 ## 0.67.1 — 2026-12-20
 
 - **修复「好奇」情绪符号触发不合理、正常流程看不到**：0.67.0 为了防止好奇顶掉 thinking 加了 `lastCompanionMoodSent !== 'thinking'`，但 DSH 实际事件顺序是 `turn/start` 先到，新消息事件到的时候条件永远不成立，`curious` 被直接跳过。现在新增 `lib/curious-lead.mjs`：每轮第一条普通 `user/message` 先显示 `curious` **2 秒**，再自动切 `thinking` 并常驻到这一轮结束；同一轮后续消息不再重复好奇。含「谢谢/感谢/辛苦/太棒/好棒/真棒/喜欢/爱你」的消息照旧不闪好奇，正常完成时用 `grateful` 收尾。`turn/end` 或任何其它心情会取消待切的 `thinking`，自动状态 poll、乱序的 message-first、overlay 未运行也不会打断或留下幽灵定时器。V2 / V3 / V4 共用，V1 不变。

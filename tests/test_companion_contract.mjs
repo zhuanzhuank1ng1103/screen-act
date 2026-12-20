@@ -134,7 +134,9 @@ test('V4 玩偶系列 · 垂耳兔: three dolls, 27 delivered frames each, six s
   const dollGate = settings.indexOf('...(isDollShape ? [')
   assert.ok(dollGate > settings.indexOf("'形象款式'"), 'V4 no-color gate must not hide the shape chooser')
   assert.ok(dollGate < settings.indexOf("'配色主题'"), 'V4 no-color gate must start at the palette section')
-  const v4pre = read('client.src/11-v4-previews.js')
+  // Windows Actions checkout can turn LF into CRLF; normalize before the line regex so
+  // `.*` does not stop at the \r and make JSON.parse get a null match.
+  const v4pre = read('client.src/11-v4-previews.js').replace(/\r\n/g, '\n')
   const m = v4pre.match(/const COMPANION_PREVIEWS_V4 = (.*)\n/)
   const previews = JSON.parse(m[1])
   for (const shape of V4) assert.deepEqual(Object.keys(previews[shape]), ['original'])
