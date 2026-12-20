@@ -2,6 +2,15 @@
 
 > **对账提醒（2026-12-19）**：本文件是追加式开发记录，不是现状验收单。早期条目之间、早期条目与当前源码之间可能有冲突——例如 T01 任务数、T02 阈值、B4/B6 的“未做/已做”、B3 的颜色文案、复用的 B 编号、旧的大小上限和旧光效说法，都只能当历史线索。现状只以前源码、`npm test` 当前输出和实机证据为准；未在最新条目里写清“怎么验的”，就不能按已验收引用。
 
+## 0.64.0 — 2026-12-20
+
+- **V3「困困毛绒三只」接入**：小羊团 / 仓鼠团 / 小树懒 —— 8 表情（待机、开心、思考、惊讶、感激、困倦、好奇、害羞）+ 5 张 blink 帧 + 19 张长按特动帧，共 116 个新素材（256px PNG + SVG）。设置页 v1/v2/v3 三组九位、六套配色预览。
+- **地基 · moodDirector / 待机**：`MOOD` 只走 `setCompanionMood(mood, ttlMs)` 一个出口；happy 3s、surprised 1.2s、grateful 1.6s 到点回 `neutral`（对外「待机」）；`turn/end` 任何 reason 都清 thinking；感谢语不再抢正在进行的 thinking，记 `pendingGratefulAt` 等该轮 completed 放 `grateful 1.6s`；V3 新触发：sleepy 闲置 90s、curious 新消息一瞬 1.2s、shy 摸摸头中段。`MoodKeyAllowed` 接受 V2+ 的 sleepy/curious/shy；`MOOD` 去掉旧 600ms 门槛。
+- **互动槽**：悬停 = 摸摸头（V3 各自节奏 1070/940/1000ms，V2 通用 grateful+轻回弹 800ms）；长按 1s = 长按特动（V3 各自专属帧：奶油卷转一圈 / 腮帮鼓满放气 / 更大抱抱；V2 通用开心起伏）；拖动 = 被拎起来（起拖 80ms 拉长 + 速度拉伸总 ≤3.8%、悬挂点下垂 2px、原有 dragVel 倾斜、松手 happy 500ms + 160ms 回弹）。旧 `hoverScale / hoverLift / hover tilt`、`tempQuiet / quietNotice / 长按临时安静` 全部退场；悬停气泡在反应结束后才回来。
+- **名单收口**：C# `IsModernShapeKey(shape)` 含六位（cat/ghost/pig/sheep/hamster/sloth），`LoadCompanionShape`、`GetCompanionBitmap`、`softTint`、`TriggerEmotionSymbol`、`blinkBridge`、`canBlink`、`richMood`、`CONFIG shape` 都走它；host `MODERN_COMPANION_SHAPES` / `V3_COMPANION_SHAPES`；client v3 三只 + kindV2 含 v3。
+- **测试**：新增 `tests/test_companion_v3.mjs`（V3 contract 78+19 帧、名单接线、moodDirector、旧机制清退、6 套预览）→ `npm test` 88 pass；`npm run check` 71 files 0 failed；`ensureBuilt()` 通过。
+- **实测**：设置页看到 v3 形象分组和缩略图，点「小羊团」后预览/描述正确并写入 `companionShape: sheep`；桌面截图验证悬停→grateful→shy→原表情→hover 气泡、长按 1.15s→奶油卷长按特动、松手不误触抽屉、拖起→curious→松手 happy 并回到原位置；切回 V2 小幽灵后通用摸摸头（闭眼笑）正常。
+
 ## 0.63.6 — 2026-12-20
 
 - 修复（崩溃）：停用/重载 screen-act 时，stopOverlay() 向已退出的 overlay 子进程 stdin 写 QUIT 会产生异步 EPIPE（只有同步 try/catch、stdio 没有 error 监听）→ dsh: fatal uncaught exception: Error: write EPIPE，整个 DSH host 退出。修复：spawn 后给 child.stdin/stdout/stderr 挂 error 处理器（+ stderr.resume()）。测试 82/82。

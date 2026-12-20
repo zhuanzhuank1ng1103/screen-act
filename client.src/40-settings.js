@@ -16,7 +16,7 @@
               const rgb = (h, s, v) => { h = ((h % 360) + 360) % 360; const c0 = v * s, x = c0 * (1 - Math.abs((h / 60) % 2 - 1)), m = v - c0; let r = 0, g = 0, b = 0; if (h < 60) { r = c0; g = x } else if (h < 120) { r = x; g = c0 } else if (h < 180) { g = c0; b = x } else if (h < 240) { g = x; b = c0 } else if (h < 300) { r = x; b = c0 } else { r = c0; b = x } return [Math.round((r + m) * 255), Math.round((g + m) * 255), Math.round((b + m) * 255)] }
               const [th, ts, tv] = hsv(tr, tg, tb)
               const v2r = Math.round(tr * .75 + 255 * .25), v2g = Math.round(tg * .75 + 255 * .25), v2b = Math.round(tb * .75 + 255 * .25)
-              const kindV2 = ['cat', 'ghost', 'pig'].includes(props.shapeId)
+      const kindV2 = ['cat', 'ghost', 'pig', 'sheep', 'hamster', 'sloth'].includes(props.shapeId)
               for (let i = 0; i < d.length; i += 4) {
                 const a0 = d[i + 3]; if (!a0) continue
                 const r = d[i], g = d[i + 1], b = d[i + 2]
@@ -437,7 +437,7 @@ const avg = (r + g + b) / 3, warm = r - b, w = Math.max(0, Math.min(1, (avg - 12
       const _previewFilter = _filterForShape(shape.id)
       const lookPreview = shapePalettePreview[palette.id === 'custom' ? 'original' : palette.id] || COMPANION_PREVIEWS.blob.original
       const lookCard = h('section', { className: 'sa-card', id: 'sa-look' },
-        sectionHead('01', '小伙伴的形象', '它最早是一颗带小泪滴的绿色圆团。现在有六位小伙伴、六套主打色——最初的样子，一直留在第一格，随时可以回来。'),
+        sectionHead('01', '小伙伴的形象', '它最早是一颗带小泪滴的绿色圆团。现在有九位小伙伴（v1 / v2 / v3）、六套主打色——最初的样子，一直留在第一格，随时可以回来。'),
         h('div', {
           className: 'sa-look-stage' + (value.reduceMotion ? ' quiet' : ''),
           style: { '--sa-palette-body': palette.body, '--sa-palette-glow': palette.glow },
@@ -459,13 +459,14 @@ const avg = (r + g + b) / 3, warm = r - b, w = Math.max(0, Math.min(1, (avg - 12
                       ? h('button', { type: 'button', className: 'sa-linkbtn', disabled, onClick: () => { setField('companionShape', 'blob'); setField('companionColor', 'original') } }, '回到初代圆团')
                       : null,
                   ),
-                  ...['v1','v2'].flatMap((gen) => {
-                    const genShapes = COMPANION_SHAPES.filter((s) => (['blob','star','cloud'].includes(s.id)) === (gen === 'v1'))
+                  ...['v1','v2','v3'].flatMap((gen) => {
+                    const genIds = gen === 'v1' ? ['blob','star','cloud'] : gen === 'v2' ? ['cat','ghost','pig'] : ['sheep','hamster','sloth']
+                    const genShapes = COMPANION_SHAPES.filter((s) => genIds.includes(s.id))
                     return [
                       h('div', { className: 'sa-subhead', key: 'gen-head-' + gen },
-                        h('span', { className: 'sa-subhead-title' }, gen === 'v1' ? 'v1 形象 · 经典三款' : 'v2 形象 · 新三款'),
+                        h('span', { className: 'sa-subhead-title' }, gen === 'v1' ? 'v1 形象 · 经典三款' : gen === 'v2' ? 'v2 形象 · 新三款' : 'v3 形象 · 困困毛绒三只'),
                       ),
-                      h('div', { className: 'sa-shapes', role: 'group', key: 'gen-grid-' + gen, 'aria-label': (gen === 'v1' ? 'v1' : 'v2') + ' 小伙伴的形象款式' },
+                      h('div', { className: 'sa-shapes', role: 'group', key: 'gen-grid-' + gen, 'aria-label': gen + ' 小伙伴的形象款式' },
                         ...genShapes.map((s) => h('button', {
                           type: 'button', key: s.id,
                           className: 'sa-shape' + (s.id === shape.id ? ' active' : ''),
@@ -514,7 +515,7 @@ const avg = (r + g + b) / 3, warm = r - b, w = Math.max(0, Math.min(1, (avg - 12
           ),
           h('input', { type: 'color', className: 'sa-palette-color', value: _customHex, disabled, 'aria-label': '自选颜色', onChange: e => queueCustomColor(e.target.value, false) }),
         ),
-        h('p', { className: 'sa-desc' }, 'v1 与 v2 的形象都可以换配色和光效；换色只改形象本体与光晕，眼睛、泪滴以及思考、开心、惊讶等状态表情都保持原样。'),
+        h('p', { className: 'sa-desc' }, 'v1、v2 与 v3 的形象都可以换配色和光效；换色只改形象本体与光晕，眼睛、泪滴以及思考、开心、惊讶等状态表情都保持原样。'),
         ),
 
         h(Row, {

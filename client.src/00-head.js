@@ -41,7 +41,7 @@ window.__ModuleLoader__.load({
     }
 
     const COMPANION_PALETTES = [
-      {"id":"original","name":"初代色","desc":"每个形象保留自己的初代色：v1 是初代绿，v2 是奶白。","body":"#2fa35a","glow":"#37ba70","v2":"#FFF9EF"},
+      {"id":"original","name":"初代色","desc":"每个形象保留自己的初代色：v1 是初代绿，v2 起是奶白。","body":"#2fa35a","glow":"#37ba70","v2":"#FFF9EF"},
       {"id":"lavender","name":"雾紫","desc":"软乎乎的雾紫色，安静一点。","body":"#7968dc","glow":"#a590ff","v2":"#DED6FF"},
       {"id":"sakura","name":"樱花粉","desc":"像刚开的樱花，软软的一点粉。","body":"#F39CBA","glow":"#FFB4CA","v2":"#FFD8E3"},
       {"id":"cloud","name":"云朵白","desc":"干净的暖奶白，像刚晒过太阳的云。","body":"#FFF9EF","glow":"#F0E2C4","v2":"#FFF9EF"},
@@ -55,4 +55,7 @@ window.__ModuleLoader__.load({
       { id: 'cat', name: '猫团', tag: '新伙伴 · 小猫', desc: '奶白软乎的猫团子，小耳朵、额纹、大眼和小卷尾。' },
       { id: 'ghost', name: '小幽灵', tag: '新伙伴 · 小幽灵', desc: '软绵绵飘在桌角的小幽灵，笑起来眼睛会弯。' },
       { id: 'pig', name: '猪团', tag: '新伙伴 · 天使猪', desc: '奶白软乎的小胖猪，粉粉的鼻头、小短手和浅蓝小翅膀。' },
+      { id: 'sheep', name: '小羊团', tag: '新伙伴 · 奶油卷', desc: '头顶一卷奶油，两只小卷角；开心时奶油卷会 duang 一下。' },
+      { id: 'hamster', name: '仓鼠团', tag: '新伙伴 · 鼓腮帮', desc: '腮帮子鼓鼓的小仓鼠，揣着手手，腮帮一鼓一鼓。' },
+      { id: 'sloth', name: '小树懒', tag: '新伙伴 · 抱抱', desc: '慢慢的小树懒，喜欢抱着自己，眨眼睛也慢半拍。' },
     ]

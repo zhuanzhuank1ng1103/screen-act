@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="256" height="256"><g transform="translate(50 50) scale(0.9) translate(-50 -50)">
+  <g data-part="body">
+    <!-- 小脚 -->
+    <ellipse cx="36" cy="88" rx="8" ry="4.2" fill="#FFF9EF" stroke="#6A5548" stroke-width="2.4"/>
+    <ellipse cx="64" cy="88" rx="8" ry="4.2" fill="#FFF9EF" stroke="#6A5548" stroke-width="2.4"/>
+    <!-- 垂耳 -->
+    <path d="M22 55C15 53 7 58 5 65C4 71 8 76 14 75C20 74 24 68 27 62Z" fill="#FFF9EF" stroke="#6A5548" stroke-width="2.5" stroke-linejoin="round"/>
+    <path d="M78 55C85 53 93 58 95 65C96 71 92 76 86 75C80 74 76 68 73 62Z" fill="#FFF9EF" stroke="#6A5548" stroke-width="2.5" stroke-linejoin="round"/>
+    <path d="M19 60C14 59 10 62 9 67C9 70 10 72 13 71C17 70 20 66 21 62Z" fill="#FFD4D6"/>
+    <path d="M81 60C86 59 90 62 91 67C91 70 90 72 87 71C83 70 80 66 79 62Z" fill="#FFD4D6"/>
+    <!-- 奶油卷（可 duang 的顶层） -->
+    <g data-anim="swirl" transform="translate(50 35) rotate(30) scale(1 1) translate(-50 -35)">
+      <circle cx="50" cy="35" r="26" fill="#FFF3D9" stroke="#6A5548" stroke-width="2.6"/>
+      <path d="M50 35C50 31 55 30 57 33C60 37 57 42 52 43C44 45 37 41 35 35C32 26 39 18 48 17C60 16 70 24 71 36C72 48 63 57 51 57C41 57 32 52 27 44" fill="none" stroke="#D5A066" stroke-width="2.4" stroke-linecap="round"/>
+      <path d="M50 11C47 6 52 2 56 5C60 8 57 13 53 12" fill="#FFF3D9" stroke="#6A5548" stroke-width="2.3" stroke-linejoin="round"/>
+    </g>
+    <!-- 脸盘 -->
+    <ellipse cx="50" cy="68" rx="22" ry="19" fill="#FFF9EF" stroke="#6A5548" stroke-width="2.6"/>
+    <!-- 两只小卷角（H-A） -->
+    <g data-anim="horns" transform="translate(50 35) rotate(-1.35) translate(-50 -35)">
+      <g stroke="#6A5548" stroke-width="2.4" stroke-linejoin="round">
+        <circle cx="21" cy="29" r="8.6" fill="#F1D2A4"/>
+        <circle cx="79" cy="29" r="8.6" fill="#F1D2A4"/>
+      </g>
+      <g fill="none" stroke="#6A5548" stroke-width="2" stroke-linecap="round">
+        <path d="M16 31C15 25.5 20 22 24.5 24.5C28 27 27 32 23 32.8C20.4 33 19.4 30 21.4 28.4"/>
+        <path d="M84 31C85 25.5 80 22 75.5 24.5C72 27 73 32 77 32.8C79.6 33 80.6 30 78.6 28.4"/>
+      </g>
+    </g>
+  </g>
+
+  <g data-part="face">
+    <g transform=""><circle cx="40" cy="66" r="4.1" fill="#32231E"/><circle cx="38.6" cy="64.5" r="1.25" fill="#FFF7E5" opacity=".94"/><circle cx="41.4" cy="67.45" r=".56" fill="#FFF7E5" opacity=".7"/><circle cx="60" cy="66" r="4.1" fill="#32231E"/><circle cx="58.6" cy="64.5" r="1.25" fill="#FFF7E5" opacity=".94"/><circle cx="61.4" cy="67.45" r=".56" fill="#FFF7E5" opacity=".7"/></g>
+    <path d="M47.6 71.8Q50 70.5 52.4 71.8Q51.5 74.2 50 74.6Q48.5 74.2 47.6 71.8Z" fill="#8E5B55"/>
+    <path d="M43 75.8Q50 83.2 57 75.8" fill="none" stroke="#32231E" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+    <ellipse cx="31" cy="73" rx="4.2" ry="2.7" fill="#F4A5B6" opacity="0.72"/>
+    <ellipse cx="69" cy="73" rx="4.2" ry="2.7" fill="#F4A5B6" opacity="0.72"/>
+  </g></g></svg>

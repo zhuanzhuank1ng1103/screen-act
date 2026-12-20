@@ -3,7 +3,7 @@
 //   POINT x y [label]        猫爪光标滑到 (x,y) 并闪一下 + 小字
 //   RIPPLE x y               只画涟漪
 //   STATUS <icon>|<text>     可选 icon：spin / ok / warn / chat / hand
-//   SAY <mood>|<emoji>|<text>  圆团说话；mood：neutral happy thinking surprised grateful；emoji：happy think shy idea wave cheer 或 -
+//   SAY <mood>|<emoji>|<text>  圆团说话；mood（V2+）：neutral(待机) happy thinking surprised grateful，V3 另有 sleepy curious shy；emoji：happy think shy idea wave cheer 或 -
 //   MOOD <mood>              只换圆团表情
 //   COMPANION <x> <y>        移动圆团（屏幕像素，圆心）；不传则回右下角
 //   HIDE / SHOW              隐藏 / 显示圆团
@@ -198,9 +198,13 @@ class Overlay : Form
     bool dragging = false;
     DateTime pressStartedAt = DateTime.MinValue;
     bool longPressHandled = false;
-    bool tempQuiet = false;
-    string quietNoticeText = "";
-    DateTime quietNoticeUntil = DateTime.MinValue;
+    // V3 互动反应层（只覆盖绘制，不写 host 的 mood）：pet / drag / drop / long
+    string reactKind = "";
+    DateTime reactAt = DateTime.MinValue;
+    DateTime reactUntil = DateTime.MinValue;
+    DateTime nextPetAt = DateTime.MinValue;
+    bool hoverInsidePrev = false;
+    bool wasDraggingPrev = false;
     bool settling = false;
     float pressX, pressY, dragOffsetX, dragOffsetY, dragTargetX, dragTargetY;
     float dragVelX = 0, dragVelY = 0, glideVelX = 0, glideVelY = 0;
@@ -377,7 +381,7 @@ class Overlay : Form
         int dash = rest.IndexOf('-');
         if (dash <= 0) return;
         string shape = rest.Substring(0, dash), mood = rest.Substring(dash + 1);
-        if (shape != "star" && shape != "cloud" && shape != "cat" && shape != "ghost" && shape != "pig") return;
+        if (shape != "star" && shape != "cloud" && !IsModernShapeKey(shape)) return;
         using (var img = Image.FromFile(path))
         {
             CompanionShapes[shape + "|" + mood] = new Bitmap(img);
@@ -392,9 +396,15 @@ class Overlay : Form
         return new double[] { 90, 90, 120 };
     }
 
+    bool MoodKeyAllowed(string m)
+    {
+        if (m == "sleepy" || m == "curious" || m == "shy") return IsV2Companion();
+        return BlobMoods.ContainsKey(m);
+    }
+
     void TriggerEmotionSymbol(string k)
     {
-        if (cfgCompanionShape != "cat" && cfgCompanionShape != "ghost" && cfgCompanionShape != "pig") { emotionKey = ""; return; }
+        if (!IsModernShapeKey(cfgCompanionShape)) { emotionKey = ""; return; }
         if (k == "neutral" || !emotionSymbols.ContainsKey(k)) { emotionKey = ""; return; }
         if (k == "thinking") { emotionKey = k; emotionStart = DateTime.Now; emotionUntil = DateTime.MaxValue; return; }
         if (emotionKey == k && DateTime.Now < emotionUntil) return;
@@ -409,10 +419,16 @@ class Overlay : Form
         emotionUntil = DateTime.Now.AddMilliseconds(k == "surprised" ? 1400 : k == "happy" ? 1800 : 1600);
     }
 
-    // v2（猫团/小幽灵/猪团）还有悬停上浮、朝向倾斜、长按安静等轻互动；拖动对所有形象生效。
+    // 「现代代际」= V2 起（猫团/小幽灵/猪团 + V3 羊/仓鼠/树懒）。共享 richMood、眨眼、情绪触发等；
+    // V1（blob/star/cloud）已断代，不套新规则。
+    static bool IsModernShapeKey(string shapeKey)
+    {
+        return shapeKey == "cat" || shapeKey == "ghost" || shapeKey == "pig"
+            || shapeKey == "sheep" || shapeKey == "hamster" || shapeKey == "sloth";
+    }
     bool IsV2Companion()
     {
-        return cfgCompanionShape == "cat" || cfgCompanionShape == "ghost" || cfgCompanionShape == "pig";
+        return IsModernShapeKey(cfgCompanionShape);
     }
 
     // P15：抽屉按 DPI 的 CSS 逻辑尺寸换算。设计基准 280 CSS 宽（150% 下 = 420 物理，跟旧值一致）。
@@ -536,7 +552,7 @@ class Overlay : Form
     static Bitmap GetCompanionBitmap(string shapeKey, string moodKey, string colorKey)
     {
         Bitmap src = null;
-        if (shapeKey == "star" || shapeKey == "cloud" || shapeKey == "cat" || shapeKey == "ghost" || shapeKey == "pig")
+        if (shapeKey == "star" || shapeKey == "cloud" || IsModernShapeKey(shapeKey))
         {
             if (!CompanionShapes.TryGetValue(shapeKey + "|" + moodKey, out src)) CompanionShapes.TryGetValue(shapeKey + "|neutral", out src);
         }
@@ -549,7 +565,7 @@ class Overlay : Form
         string cacheKey = shapeKey + "|" + colorKey + "|" + moodKey;
         Bitmap cached;
         if (BlobTinted.TryGetValue(cacheKey, out cached)) return cached;
-        bool softTint = shapeKey == "cat" || shapeKey == "ghost" || shapeKey == "pig";
+        bool softTint = IsModernShapeKey(shapeKey);
         Color target = softTint ? CompanionV2BodyColor(colorKey) : CompanionBodyColor(colorKey);
         float th, ts, tv;
         RgbToHsv(target, out th, out ts, out tv);
@@ -1482,7 +1498,7 @@ class Overlay : Form
                         if (k == "show") { companionVisible = v == "1"; if (!companionVisible) sayText = ""; }
                         else if (k == "glow") { if (v == "off" || v == "soft" || v == "strong") cfgGlow = v; }
                         else if (k == "color") { if ((v.Length == 7 && v[0] == '#') || v == "original" || v == "ocean" || v == "lavender" || v == "peach" || v == "amber" || v == "sakura" || v == "cloud" || v == "mint" || v == "butter" || v == "cocoa") cfgCompanionColor = v; }
-                        else if (k == "shape") { if (v == "blob" || v == "star" || v == "cloud" || v == "cat" || v == "ghost" || v == "pig") { cfgCompanionShape = v; if (!IsV2Companion()) { emotionKey = ""; dragging = false; pressedOnCompanion = false; longPressHandled = false; hoverScale = 1f; hoverLift = 0f; companionTilt = 0f; tempQuiet = false; } } }
+                        else if (k == "shape") { if (v == "blob" || v == "star" || v == "cloud" || IsModernShapeKey(v)) { cfgCompanionShape = v; emotionKey = ""; dragging = false; pressedOnCompanion = false; longPressHandled = false; hoverScale = 1f; hoverLift = 0f; companionTilt = 0f; reactKind = ""; hoverInsidePrev = false; wasDraggingPrev = false; nextBlinkAt = DateTime.MinValue; } }
                         else if (k == "reduce") cfgReduceMotion = v == "1";
                         else if (k == "richness") cfgMoodRichness = v == "quiet" ? "quiet" : "standard";
                         else if (k == "font")
@@ -1744,7 +1760,7 @@ class Overlay : Form
                     if (seg.Length == 3)
                     {
                         var m = seg[0].Trim().ToLowerInvariant();
-                        if (BlobMoods.ContainsKey(m)) { if (m == mood || mood == "neutral" || m == "thinking" || (DateTime.Now - moodSince).TotalMilliseconds >= 600) { mood = m; moodSince = DateTime.Now; moodFromSay = true; TriggerEmotionSymbol(m); } }
+                        if (MoodKeyAllowed(m)) { if (m == mood || mood == "neutral" || m == "thinking" || (DateTime.Now - moodSince).TotalMilliseconds >= 600) { mood = m; moodSince = DateTime.Now; moodFromSay = true; TriggerEmotionSymbol(m); } }
                         sayEmoji = seg[1].Trim().ToLowerInvariant();
                         sayText = seg[2].Trim();
                     }
@@ -1755,7 +1771,7 @@ class Overlay : Form
             case "MOOD":
                 {
                     var m = arg.Trim().ToLowerInvariant();
-                    if (BlobMoods.ContainsKey(m)) { if (m == mood || mood == "neutral" || m == "thinking" || (DateTime.Now - moodSince).TotalMilliseconds >= 600) { mood = m; moodSince = DateTime.Now; moodFromSay = false; TriggerEmotionSymbol(m); } }
+                    if (MoodKeyAllowed(m)) { mood = m; moodSince = DateTime.Now; moodFromSay = false; TriggerEmotionSymbol(m); }
                     return;
                 }
             case "COMPANION":
@@ -1913,9 +1929,99 @@ class Overlay : Form
 
     protected override void OnPaint(PaintEventArgs e) { RenderFrame(); }
 
+    bool ReactionActive(DateTime now) { return reactKind.Length > 0 && now < reactUntil; }
+
+    void StartReaction(string kind, DateTime now, double ms)
+    {
+        reactKind = kind; reactAt = now; reactUntil = now.AddMilliseconds(ms);
+    }
+
+    void StartPetReaction(DateTime now)
+    {
+        double ms = 800;
+        if (cfgCompanionShape == "sheep") ms = 1070;
+        else if (cfgCompanionShape == "hamster") ms = 940;
+        else if (cfgCompanionShape == "sloth") ms = 1000;
+        StartReaction("pet", now, ms);
+        nextPetAt = now.AddMilliseconds(ms + 2000);
+    }
+
+    // 只看「反应层」：返回 null 表示不覆盖（用 host 的 mood）。
+    void ReactionPose(DateTime now, out string moodOverride, out float sx, out float sy, out float rot, out float dy)
+    {
+        moodOverride = null; sx = 1f; sy = 1f; rot = 0f; dy = 0f;
+        if (!ReactionActive(now)) return;
+        double t = (now - reactAt).TotalMilliseconds;
+        if (reactKind == "pet")
+        {
+            if (cfgCompanionShape == "sheep")
+            {
+                if (t < 100) { moodOverride = "grateful"; sx = 1.05f; sy = 0.90f; rot = -1.2f; }
+                else if (t < 250) { moodOverride = "grateful"; sx = 0.975f; sy = 1.045f; rot = 1.0f; }
+                else if (t < 850) { moodOverride = "shy"; }
+            }
+            else if (cfgCompanionShape == "hamster")
+            {
+                if (t < 120) { moodOverride = "grateful"; sx = 1.02f; sy = 0.985f; }
+                else if (t < 720) { moodOverride = "shy"; }
+            }
+            else if (cfgCompanionShape == "sloth")
+            {
+                if (t < 180) { moodOverride = "blinkhalf"; sx = 0.985f; sy = 0.985f; }
+                else if (t < 780) { moodOverride = "shy"; }
+            }
+            else
+            {
+                // V2 通用摸摸头：grateful + 轻微回弹
+                if (t < 600) { moodOverride = "grateful"; sx = 1f + 0.025f * (float)Math.Sin(Math.PI * Math.Min(1.0, t / 260.0)); }
+            }
+        }
+        else if (reactKind == "drag")
+        {
+            bool v3 = cfgCompanionShape == "sheep" || cfgCompanionShape == "hamster" || cfgCompanionShape == "sloth";
+            moodOverride = t < 140 ? "surprised" : (v3 ? "curious" : "happy");
+            // 被拎着：起拖 80ms 内先轻微上提拉长，再叠加按速度的额外拉伸（总 ≤ 约 3.8%）
+            float lift = (float)Math.Min(1.0, t / 80.0);
+            float baseStretch = 0.022f * lift;
+            float sp = (float)Math.Sqrt(dragVelX * dragVelX + dragVelY * dragVelY);
+            float st = Math.Min(0.016f, sp / 9000f);
+            sx = 1f - baseStretch * 0.5f - st * 0.5f;
+            sy = 1f + baseStretch + st;
+            dy = 2.0f * lift;   // 挂点在光标上，身体略往下坠 → 被拎起来的悬挂感（只影响画，不影响命中/保存）
+        }
+        else if (reactKind == "drop")
+        {
+            moodOverride = "happy";
+            if (t < 120) { sx = 1.02f; sy = 0.965f; }
+        }
+        else if (reactKind == "long")
+        {
+            // 长按特动：角色专属帧（见 scripts/build-v3-long.mjs）；没有专属帧的 V2 用通用开心起伏
+            if (cfgCompanionShape == "sheep")
+            {
+                if (t < 490) moodOverride = "long" + (1 + (int)(t / 70));
+                else moodOverride = "happy";
+            }
+            else if (cfgCompanionShape == "hamster" || cfgCompanionShape == "sloth")
+            {
+                if (t < 540) moodOverride = "long" + (1 + (int)(t / 90));
+                else moodOverride = "happy";
+            }
+            else
+            {
+                moodOverride = "happy";
+                double total = Math.Max(1.0, (reactUntil - reactAt).TotalMilliseconds);
+                double p = Math.Min(1.0, Math.Max(0.0, t / total));
+                sx = 0.99f + 0.02f * (float)Math.Sin(p * Math.PI * 3.0);
+                sy = 1.0f + 0.018f * (float)Math.Sin(p * Math.PI * 3.0);
+            }
+        }
+    }
+
     void PaintContent(Graphics g)
     {
         var now = DateTime.Now;
+        if (reactKind.Length > 0 && now >= reactUntil) reactKind = "";
         var wa = Screen.PrimaryScreen.WorkingArea;
         if (compCx <= 0 || compCy <= 0) { compCx = wa.Right - 86; compCy = wa.Bottom - 170; }
 
@@ -1982,22 +2088,37 @@ class Overlay : Form
         }
         bool v2Now = IsV2Companion();
         bool hoverReady = hoverArmAt != DateTime.MinValue && (now - hoverArmAt).TotalMilliseconds >= 180;
-        hoverScale += ((v2Now && hoveringCompanion && !dragging && !cfgReduceMotion && cfgMoodRichness != "quiet" && !tempQuiet ? 1.04f : 1f) - hoverScale) * Math.Min(1f, dt * 14f);
-        hoverLift += ((v2Now && hoveringCompanion && !dragging && !cfgReduceMotion && cfgMoodRichness != "quiet" && !tempQuiet ? -5f : 0f) - hoverLift) * Math.Min(1f, dt * 12f);
-        bob += hoverLift;
+        // 旧的 hover 放大 / 上浮退役；悬停改走「摸摸头」反应槽（见下）。
+        hoverScale = 1f;
+        hoverLift = 0f;
         float tiltTarget = 0f;
-        bool tiltAllowed = v2Now && !cfgReduceMotion && cfgMoodRichness != "quiet" && !tempQuiet;
-        if (tiltAllowed)
-        {
-            if (dragging) tiltTarget = (float)Math.Max(-6.0, Math.Min(6.0, dragVelX / 1200.0 * 6.0));
-            else if (hoveringCompanion && cfgCompanionScale > 0.01f) tiltTarget = (float)Math.Max(-3.0, Math.Min(3.0, (mp.X - compCx) / (60f * cfgCompanionScale) * 3.0));
-        }
+        if (v2Now && !cfgReduceMotion && cfgMoodRichness != "quiet" && dragging)
+            tiltTarget = (float)Math.Max(-6.0, Math.Min(6.0, dragVelX / 1200.0 * 6.0));
         companionTilt += (tiltTarget - companionTilt) * Math.Min(1f, dt * 12f);
+
+        // 反应槽：拖起 → drag；松手 → drop；悬停进入 → pet；长按 1s → long
+        if (dragging && !wasDraggingPrev)
+        {
+            StartReaction("drag", now, 600000);
+            wasDraggingPrev = true;
+        }
+        if (!dragging && wasDraggingPrev)
+        {
+            wasDraggingPrev = false;
+            StartReaction("drop", now, 500);
+            bounceAt = now;
+        }
+        bool canStartPet = v2Now && !dragging && !pressedOnCompanion && reactKind.Length == 0
+            && !drawerOpen && !(inputBar != null && inputBar.Visible);
+        if (hoveringCompanion && !hoverInsidePrev && canStartPet && now >= nextPetAt)
+            StartPetReaction(now);
+        hoverInsidePrev = hoveringCompanion;
+        if (reactKind == "pet" && (!hoveringCompanion || pressedOnCompanion || dragging || drawerOpen)) reactKind = "";
+
         if (v2Now && pressedOnCompanion && !dragging && !longPressHandled && (now - pressStartedAt).TotalMilliseconds >= 1000)
         {
-            longPressHandled = true; tempQuiet = !tempQuiet;
-            quietNoticeText = tempQuiet ? "已临时安静" : "已恢复动作"; quietNoticeUntil = now.AddSeconds(1.8);
-            Invalidate();
+            longPressHandled = true;
+            StartReaction("long", now, 900);
         }
 
         // ---- 同一时刻只挑一只气泡：toast > say > 手动 status > 自动 busy > hover ----
@@ -2010,13 +2131,11 @@ class Overlay : Form
             bool saying = sayText.Length > 0 && now < sayUntil;
             bool manualStatus = statusText.Length > 0 && now < statusUntil;
             bool toastOn = toastText.Length > 0 && now < toastUntil;
-            bool quietNoticeOn = quietNoticeText.Length > 0 && now < quietNoticeUntil;
-            if (manualStatus) { kind = "status|" + statusText + "|" + statusIcon; text = statusText; iconKey = statusIcon; if (busy && statusText != "已临时安静" && statusText != "已恢复动作") { chip = "停"; chipDanger = true; } }
+            if (manualStatus) { kind = "status|" + statusText + "|" + statusIcon; text = statusText; iconKey = statusIcon; if (busy) { chip = "停"; chipDanger = true; } }
             else if (toastOn) { kind = "toast|" + toastText; text = toastText; }
-            else if (quietNoticeOn) { kind = "quietnotice|" + quietNoticeText; text = quietNoticeText; iconKey = "ok"; }
             else if (saying) { kind = "say|" + sayText; text = sayText; emojiKey = sayEmoji; }
             else if (busy) { kind = "busy"; text = "深度求索中…" + (busyQueue > 0 ? " · 队列 " + busyQueue + " 条" : ""); iconKey = "dshthink"; chip = "停"; chipDanger = true; }
-            else if (hoverReady && !drawerOpen && !(inputBar != null && inputBar.Visible))
+            else if (hoverReady && !ReactionActive(now) && !drawerOpen && !(inputBar != null && inputBar.Visible))
             {
                 kind = "hover";
                 text = kwsReady && kwsKeyword.Length > 0 ? "在听 · 说「" + kwsKeyword + "」" : BUBBLE_LINES[(int)(now.Second / 4) % BUBBLE_LINES.Length];
@@ -2029,10 +2148,11 @@ class Overlay : Form
         if (companionVisible)
         {
             string drawMood = mood;
+            bool reactNow = ReactionActive(now);
             if (lastSeenMood != mood)
             {
                 string prevSeen = lastSeenMood; lastSeenMood = mood;
-                if (!cfgReduceMotion && cfgMoodRichness != "quiet" && !tempQuiet && prevSeen.Length > 0 && prevSeen != mood && (cfgCompanionShape == "cat" || cfgCompanionShape == "ghost" || cfgCompanionShape == "pig"))
+                if (!cfgReduceMotion && cfgMoodRichness != "quiet" && prevSeen.Length > 0 && prevSeen != mood && v2Now)
                 { blinkBridgeAt = now; blinkFromMood = prevSeen; }
             }
             bool blinkBridging = blinkBridgeAt != DateTime.MinValue;
@@ -2047,8 +2167,8 @@ class Overlay : Form
                 else if (bb < 300) drawMood = mood;
                 else { blinkBridgeAt = DateTime.MinValue; blinkBridging = false; }
             }
-            bool richMood = v2Now && !cfgReduceMotion && cfgMoodRichness != "quiet" && !tempQuiet;
-            bool canBlink = richMood && !blinkBridging && mood == "neutral" && (cfgCompanionShape == "cat" || cfgCompanionShape == "ghost" || cfgCompanionShape == "pig");
+            bool richMood = v2Now && !cfgReduceMotion && cfgMoodRichness != "quiet";
+            bool canBlink = richMood && !reactNow && !blinkBridging && mood == "neutral" && v2Now;
             if (canBlink)
             {
                 if (nextBlinkAt == DateTime.MinValue) nextBlinkAt = now.AddSeconds(12);
@@ -2075,12 +2195,16 @@ class Overlay : Form
                     drawMood = drawMood + "wing" + wingFrame;
                 }
             }
+            string reactMood; float reactSX, reactSY, reactRot, reactDY;
+            ReactionPose(now, out reactMood, out reactSX, out reactSY, out reactRot, out reactDY);
+            bob += reactDY;
+            if (reactMood != null) drawMood = reactMood;
             Bitmap bmp = GetCompanionBitmap(cfgCompanionShape, drawMood, cfgCompanionColor);
             if (bmp != null)
             {
                 var tiltState = g.Save();
                 g.TranslateTransform(compCx, compCy + bob);
-                g.RotateTransform(companionTilt);
+                g.RotateTransform(companionTilt + reactRot);
                 g.TranslateTransform(-compCx, -(compCy + bob));
                 DrawBlobGlow(g, compCx, compCy + bob);
                 float dropScale = 1f;
@@ -2088,7 +2212,7 @@ class Overlay : Form
                 if (richMood && bt >= 0 && bt < 160) dropScale = 1f + 0.03f * (float)Math.Sin(Math.PI * bt / 160.0);
                 float breath = (richMood && !busy && mood != "thinking") ? 1f + 0.012f * (float)Math.Sin(now.TimeOfDay.TotalSeconds * 1.9) : 1f;
                 float moodAnim = 1f;
-                if (richMood && (cfgCompanionShape == "cat" || cfgCompanionShape == "ghost" || cfgCompanionShape == "pig"))
+                if (richMood && v2Now)
                 {
                     double msec = (now - moodSince).TotalMilliseconds;
                     if (mood == "happy") moodAnim = 1f + 0.018f * (float)Math.Sin(msec / 1000.0 * 3.75);
@@ -2096,7 +2220,7 @@ class Overlay : Form
                     else if (mood == "surprised" && msec < 420) moodAnim = 1f + 0.055f * (float)Math.Sin(Math.PI * msec / 420.0);
                 }
                 float totalScale = dropScale * hoverScale * breath * moodAnim;
-                float dw = CSize * totalScale, dh = CSize * totalScale;
+                float dw = CSize * totalScale * reactSX, dh = CSize * totalScale * reactSY;
                 g.InterpolationMode = InterpolationMode.HighQualityBicubic;
                 g.PixelOffsetMode = PixelOffsetMode.HighQuality;
                 g.SmoothingMode = SmoothingMode.AntiAlias;

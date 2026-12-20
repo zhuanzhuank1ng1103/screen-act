@@ -26,7 +26,10 @@ import { execFileSync, spawn } from 'node:child_process'
 import z from '@deepseek-ai/schemastery'
 
 export const inject = ['tools']
-const V2_COMPANION_SHAPES = new Set(['cat', 'ghost', 'pig'])
+// V2 起（现代代际）的形象：共享五种基础情绪、眨眼、richMood。
+const MODERN_COMPANION_SHAPES = new Set(['cat', 'ghost', 'pig', 'sheep', 'hamster', 'sloth'])
+// V3 起才有 sleepy / curious / shy 三个扩展表情（V2 以后同步）。
+const V3_COMPANION_SHAPES = new Set(['sheep', 'hamster', 'sloth'])
 
 // ---- v0.60/0.61：语音唤醒栈（45MB）按需下载：清单、SHA-256 校验、重试、解压兜底、状态 ----
 const VOICE_KWS_BUNDLED_DIR = join(dirname(fileURLToPath(import.meta.url)), 'voice-kws')
@@ -227,7 +230,7 @@ export const Config = z.object({
   // 圆团配色：original = 初代色（初代绿绿团 / v2 奶白，保留）。本体、各表情和光晕一起变色，眼睛/泪滴不变。
   companionColor: z.union(['original', 'ocean', 'lavender', 'peach', 'amber', 'sakura', 'cloud', 'mint', 'butter', 'cocoa', 'custom']).default('original').volatile(),
   companionCustomColor: z.string().default('#67CDB4').volatile(),
-  companionShape: z.union(['blob', 'star', 'cloud', 'cat', 'ghost', 'pig']).default('blob').volatile(),
+  companionShape: z.union(['blob', 'star', 'cloud', 'cat', 'ghost', 'pig', 'sheep', 'hamster', 'sloth']).default('blob').volatile(),
   // 小伙伴整体大小：0.7–1.8 倍（100% = 默认 96px），设置页滑块用。
   companionScale: z.number().default(1).volatile(),
   reduceMotion: z.boolean().default(false).volatile(),
@@ -281,6 +284,29 @@ let permissionCurrent = ''
 let permissionSyncedAt = 0
 let waitingGlowShown = false
 let lastGratefulAt = 0
+// —— V2+ 的 moodDirector：基础表情只有一个出口，带可选 TTL ——
+// 过程态 thinking 由 turn/start、turn/end 管；happy/surprised/grateful 是瞬间情绪，到点回 neutral（待机）。
+let moodDirectorTimer = null
+let moodDirectorGen = 0
+let pendingGratefulAt = 0
+let autoIdleSince = 0
+let autoSleepySent = false
+function setCompanionMood(mood, ttlMs = 0) {
+  try {
+    if (!MODERN_COMPANION_SHAPES.has(readUiConfig().companionShape)) return false
+    if (moodDirectorTimer) { clearTimeout(moodDirectorTimer); moodDirectorTimer = null }
+    const gen = ++moodDirectorGen
+    const ok = sendOverlay('MOOD ' + mood)
+    if (ttlMs > 0) {
+      moodDirectorTimer = setTimeout(() => {
+        if (gen !== moodDirectorGen) return
+        moodDirectorTimer = null
+        try { setCompanionMood('neutral') } catch { }
+      }, ttlMs)
+    }
+    return ok
+  } catch { return false }
+}
 let permissionCatalogAt = 0
 let questionGate = null
 let approvalGate = null
@@ -3337,12 +3363,18 @@ async function pollAutoStatus() {
     if (!cfg.autoStatus) return
     const running = st?.running === true
     const q = Array.isArray(st?.queue) ? st.queue.length : 0
+    // V3：闲置 90s → sleepy（有活动/开始跑就清掉）
+    if (running || q > 0) { autoIdleSince = 0; autoSleepySent = false }
+    else if (V3_COMPANION_SHAPES.has(readUiConfig().companionShape)) {
+      if (!autoIdleSince) autoIdleSince = Date.now()
+      if (!autoSleepySent && Date.now() - autoIdleSince >= 90000) { autoSleepySent = true; setCompanionMood('sleepy') }
+    } else { autoIdleSince = 0; autoSleepySent = false }
     const key = `${running ? 1 : 0}|${q}`
     if (key !== autoStateLastKey) {
       const wasRunning = autoStateLastKey.startsWith('1|')
       autoStateLastKey = key
       sendOverlay(`BUSY ${running ? 1 : 0}|${q}`)
-      if (running && !wasRunning && V2_COMPANION_SHAPES.has(readUiConfig().companionShape)) sendOverlay('MOOD thinking')
+      if (running && !wasRunning && MODERN_COMPANION_SHAPES.has(readUiConfig().companionShape)) setCompanionMood('thinking')
       scheduleDrawerPush(0)
     }
   } catch { /* 轮询失败静默，下一拍再试 */ } finally {
@@ -3449,7 +3481,7 @@ function readUiConfig() {
     glow: ['off', 'soft', 'strong'].includes(glow) ? glow : 'soft',
     companionColor: (() => { const raw = String(cfgValue(c?.companionColor, 'original') || 'original'); const keep = ['original', 'lavender', 'sakura', 'cloud', 'mint', 'cocoa', 'custom']; const map = { ocean: 'mint', peach: 'sakura', amber: 'cocoa', butter: 'cloud' }; return keep.includes(raw) ? raw : (map[raw] || 'original') })(),
     companionCustomColor: /^#[0-9a-fA-F]{6}$/.test(String(cfgValue(c?.companionCustomColor, '#67CDB4') || '')) ? String(cfgValue(c?.companionCustomColor, '#67CDB4')) : '#67CDB4',
-    companionShape: ['blob', 'star', 'cloud', 'cat', 'ghost', 'pig'].includes(cfgValue(c?.companionShape, 'blob')) ? cfgValue(c?.companionShape, 'blob') : 'blob',
+    companionShape: ['blob', 'star', 'cloud', 'cat', 'ghost', 'pig', 'sheep', 'hamster', 'sloth'].includes(cfgValue(c?.companionShape, 'blob')) ? cfgValue(c?.companionShape, 'blob') : 'blob',
     companionScale: (() => { const v = Number(cfgValue(c?.companionScale, 1)); return Number.isFinite(v) ? Math.max(0.7, Math.min(1.8, Math.round(v * 100) / 100)) : 1 })(),
     reduceMotion: cfgValue(c?.reduceMotion, false) === true,
     moodRichness: cfgValue(c?.moodRichness, 'standard') === 'quiet' ? 'quiet' : 'standard',
@@ -3664,18 +3696,31 @@ export function apply(ctx, config) {
       if (t === 'turn/end' && streamFollow.owner === ownerSession && streamFollow.text) {
         streamFollow.text = ''
       }
-      if (t === 'turn/start') { try { if (V2_COMPANION_SHAPES.has(readUiConfig().companionShape)) sendOverlay('MOOD thinking') } catch { } }
+      if (t === 'turn/start') { try { autoIdleSince = 0; autoSleepySent = false; setCompanionMood('thinking') } catch { } }
       if (t === 'turn/end') {
         agentStreamText = ''; agentStreamOwner = ''
         try {
+          autoIdleSince = 0; autoSleepySent = false
           const rk = String(event.data?.reason?.kind || '')
-          const v2m = V2_COMPANION_SHAPES.has(readUiConfig().companionShape)
-          if (v2m && rk === 'completed') sendOverlay('MOOD happy')
-          else if (v2m && rk === 'error') sendOverlay('MOOD surprised')
+          const thanks = pendingGratefulAt > 0 && Date.now() - pendingGratefulAt < 120000
+          pendingGratefulAt = 0
+          if (rk === 'completed') setCompanionMood(thanks ? 'grateful' : 'happy', thanks ? 1600 : 3000)
+          else if (rk === 'error') setCompanionMood('surprised', 1200)
+          else setCompanionMood('neutral')
         } catch { }
       }
       if (t === 'user/message') {
-        try { const ut = _contentText(event.data); if (/谢谢|感谢|辛苦|太棒|好棒|真棒|喜欢|爱你/.test(ut) && V2_COMPANION_SHAPES.has(readUiConfig().companionShape)) { lastGratefulAt = Date.now(); sendOverlay('MOOD grateful') } } catch { }
+        try {
+          autoIdleSince = 0; autoSleepySent = false
+          const ut = _contentText(event.data)
+          if (/谢谢|感谢|辛苦|太棒|好棒|真棒|喜欢|爱你/.test(ut) && MODERN_COMPANION_SHAPES.has(readUiConfig().companionShape)) {
+            lastGratefulAt = Date.now(); pendingGratefulAt = Date.now()
+          } else {
+            pendingGratefulAt = 0
+            // V3：收到新消息的一瞬先好奇（随即 turn/start → thinking 会自然接管）
+            if (V3_COMPANION_SHAPES.has(readUiConfig().companionShape)) setCompanionMood('curious', 1200)
+          }
+        } catch { }
       }
       if (t === 'assistant/message' && voiceInitiatedTurn) {
         const reply = _contentText(event.data?.message)
@@ -3939,7 +3984,7 @@ const HUD = {
       holdMs: { type: 'number', description: '可选：hint/point 停留毫秒数，默认 1500，最大 60000；用于演示或让人看清猫爪。' },
       text: { type: 'string', description: 'status 的状态文本，例如「正在操作 Edge · 第 2/4 步」。' },
       icon: { type: 'string', description: '可选，status 的图标：spin / ok / warn / chat / hand（默认 spin）。' },
-      mood: { type: 'string', description: '可选，say/mood 用：neutral / happy / thinking / surprised / grateful。' },
+        mood: { type: 'string', description: '可选，say/mood 用（V2+）：neutral(待机) / happy / thinking / surprised / grateful；V3 另有 sleepy / curious / shy。' },
       emoji: { type: 'string', description: '可选，say 气泡里的小表情：happy / think / shy / idea / wave / cheer，或 - 表示不要。' },
       ms: { type: 'number', description: '可选，glow 用：状态光效持续毫秒数，默认 15000（上限 60000）。' },
       mode: { type: 'string', enum: ['ocr', 'native', 'hint', 'takeover'], description: '可选，仅 glow 用：ocr = 本地 OCR（默认），native = 原生看图，hint = 提示模式边光，takeover = 接管警示红（都随「状态光效配色」设置）。' },
