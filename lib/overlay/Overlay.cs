@@ -1966,7 +1966,7 @@ class Overlay : Form
 
     void StartPetReaction(DateTime now)
     {
-        double ms = 800;
+        double ms = 940;
         if (cfgCompanionShape == "sheep") ms = 1070;
         else if (cfgCompanionShape == "hamster") ms = 940;
         else if (cfgCompanionShape == "sloth") ms = 1000;
@@ -2000,14 +2000,15 @@ class Overlay : Form
             }
             else
             {
-                // V2 通用摸摸头：grateful + 轻微回弹
-                if (t < 600) { moodOverride = "grateful"; sx = 1f + 0.025f * (float)Math.Sin(Math.PI * Math.Min(1.0, t / 260.0)); }
+                // V2 通用摸摸头：grateful 轻回弹 → shy → 回原 mood
+                if (t < 180) { moodOverride = "grateful"; sx = 1f + 0.025f * (float)Math.Sin(Math.PI * Math.Min(1.0, t / 220.0)); }
+                else if (t < 780) { moodOverride = "shy"; }
             }
         }
         else if (reactKind == "drag")
         {
             if (t < 140) moodOverride = "surprised";
-            else if (!IsV3ShapeKey(cfgCompanionShape)) moodOverride = "happy";
+            else if (!IsV3ShapeKey(cfgCompanionShape)) moodOverride = "curious";
             else if (dragVelX > 140) moodOverride = "dragR";
             else if (dragVelX < -140) moodOverride = "dragL";
             else moodOverride = "curious";

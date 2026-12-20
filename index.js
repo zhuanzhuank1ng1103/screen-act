@@ -28,8 +28,7 @@ import z from '@deepseek-ai/schemastery'
 export const inject = ['tools']
 // V2 起（现代代际）的形象：共享五种基础情绪、眨眼、richMood。
 const MODERN_COMPANION_SHAPES = new Set(['cat', 'ghost', 'pig', 'sheep', 'hamster', 'sloth'])
-// V3 起才有 sleepy / curious / shy 三个扩展表情（V2 以后同步）。
-const V3_COMPANION_SHAPES = new Set(['sheep', 'hamster', 'sloth'])
+// V3 的 sleepy / curious / shy 三个扩展表情；V2 已补齐八表情，现在全现代代际共用。
 
 // ---- v0.60/0.61：语音唤醒栈（45MB）按需下载：清单、SHA-256 校验、重试、解压兜底、状态 ----
 const VOICE_KWS_BUNDLED_DIR = join(dirname(fileURLToPath(import.meta.url)), 'voice-kws')
@@ -3365,7 +3364,7 @@ async function pollAutoStatus() {
     const q = Array.isArray(st?.queue) ? st.queue.length : 0
     // V3：闲置 90s → sleepy（有活动/开始跑就清掉）
     if (running || q > 0) { autoIdleSince = 0; autoSleepySent = false }
-    else if (V3_COMPANION_SHAPES.has(readUiConfig().companionShape)) {
+    else if (MODERN_COMPANION_SHAPES.has(readUiConfig().companionShape)) {
       if (!autoIdleSince) autoIdleSince = Date.now()
       if (!autoSleepySent && Date.now() - autoIdleSince >= 90000) { autoSleepySent = true; setCompanionMood('sleepy') }
     } else { autoIdleSince = 0; autoSleepySent = false }
@@ -3718,7 +3717,7 @@ export function apply(ctx, config) {
           } else {
             pendingGratefulAt = 0
             // V3：收到新消息的一瞬先好奇（随即 turn/start → thinking 会自然接管）
-            if (V3_COMPANION_SHAPES.has(readUiConfig().companionShape)) setCompanionMood('curious', 1200)
+            if (MODERN_COMPANION_SHAPES.has(readUiConfig().companionShape)) setCompanionMood('curious', 1200)
           }
         } catch { }
       }

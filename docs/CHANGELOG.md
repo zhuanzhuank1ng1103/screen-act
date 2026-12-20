@@ -8,6 +8,8 @@
 - **V3 长按特动 · 困困毛绒主题重做**：三只都改为 22 帧 ×100ms = 2.2s——小羊团「奶油卷慢慢转一圈，再困困地眯眼」、仓鼠团「把困意慢慢藏进腮帮，鼓满、停一下，再慢慢呼出来」、小树懒「抱抱慢慢收紧、眼皮慢慢合上、再松回来」；比 0.65.0 的 6–7 帧 / 0.9s 更细更符合系列。
 - **表情不重复（V3 修订）**：基础五表情 + 眨眼不动；特色三表情重画——`sleepy` 由闭眼弧改为**半垂眼皮**（不再和 grateful 的闭眼撞眼型）；`curious` 由侧目改为**星星眼 + 小 O 嘴**（不再跟 thinking 撞）；`shy` 保持。依赖这些表情的 idle/long/drag 帧一起重生成。以后 V2 等 V3 定版后也按「五基础 + 眨眼不动，特色三可重做」接。
 - **V3 专属情绪符号**：新增 6 枚自定义 256px 符号（`emotion-v3-{thinking,happy,surprised,grateful,sleepy,curious}.png/svg`）——毛线团（思考）、软星星（开心）、感叹号（惊讶）、毛绒爱心（感激）、Zzz（困倦）、问号（好奇）。V3 走 `emotionSymbolsV3`，V2 继续用原 emoji 素材；触发/冷却沿用 `TriggerEmotionSymbol`。
+- **V2 补齐 8 表情**：猫团 / 小幽灵 / 猪团另补 `sleepy` / `curious` / `shy`（9 张 PNG+SVG；`scripts/build-v2-special.mjs`），**五基础 + 眨眼原样不动**。V2 摸头改成 `grateful` 轻回弹（0–180ms）→ `shy`（180–780ms）→ 原 mood（共 940ms）；拖动 140ms 后改成 `curious`；host 的 sleepy（闲置 90s）/ curious（新消息）触发也从 V3-only 扩到全部现代形（`MODERN_COMPANION_SHAPES`）。
+- **合同测试**：新增 `tests/test_companion_contract.mjs`：6 位现代形象（含 V2）逐位检查 8 表情 + 5 blink 的 SVG/PNG、V2 摸头/拖动接线、builder 不覆盖固定五基础+眨眼。`npm test` local/repo **93 pass**。
 - 只有本地：未 push、未 npm publish；等下次拍板再发。
 
 ## 0.65.0 — 2026-12-20
