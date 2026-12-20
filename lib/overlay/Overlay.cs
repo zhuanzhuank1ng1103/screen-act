@@ -1567,7 +1567,7 @@ class Overlay : Form
                         else if (k == "tray") cfgTrayStatus = v == "1";
                         else if (k == "lookglow") cfgLookGlow = v == "1";
                         else if (k == "pawstyle") cfgPawStyle = "sakura";
-                        else if (k == "csize") { float cs; if (float.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out cs)) cfgCompanionScale = Math.Max(0.7f, Math.Min(1.8f, cs)); }
+            else if (k == "csize") { float cs; if (float.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out cs)) cfgCompanionScale = Math.Max(0.7f, Math.Min(2.4f, cs)); }
                         else if (k == "bubblemat") cfgBubbleMaterial = v;
                         else if (k == "bubblealpha") { int ba; if (int.TryParse(v, out ba)) cfgBubbleOpacity = Math.Max(40, Math.Min(100, ba)); }
                         else if (k == "looktheme") cfgLookGlowTheme = v;

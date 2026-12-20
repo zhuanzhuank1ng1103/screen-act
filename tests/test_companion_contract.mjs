@@ -139,6 +139,22 @@ test('V4 玩偶系列 · 垂耳兔: three dolls, 27 delivered frames each, six s
   assert.ok(cl.includes('玩偶系列') && cl.includes('垂耳兔') && cl.includes('doll_red'))
 })
 
+test('companion size cap raised to 240% in settings, host clamp and overlay csize', () => {
+  const settings = read('client.src/40-settings.js')
+  assert.ok(settings.includes("范围 70–240（默认 100）"))
+  assert.ok(settings.includes('min: 70, max: 240'))
+  assert.ok(settings.includes('伙伴大小（70 到 240 百分比）'))
+  assert.ok(settings.includes('n >= 70 && n <= 240'))
+  assert.ok(settings.includes('Math.min(240, Math.max(70, Math.round(n)))'))
+  assert.ok(settings.includes('% · 范围 70–240'))
+  const idx = read('index.js')
+  assert.ok(idx.includes('Math.max(0.7, Math.min(2.4, Math.round(v * 100) / 100))'))
+  const cs = read('lib/overlay/Overlay.cs')
+  assert.ok(cs.includes('cfgCompanionScale = Math.Max(0.7f, Math.Min(2.4f, cs));'))
+  const cl = read('client.js')
+  assert.ok(cl.includes('范围 70–240（默认 100）'))
+})
+
 test('cat settings previews are regenerated from the new v9 neutral (not the stale old-cat thumbnail)', async () => {
   const sharp = createRequire(import.meta.url)('sharp')
   const src = read('client.src/10-previews.js')

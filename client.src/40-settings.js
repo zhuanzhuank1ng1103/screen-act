@@ -559,19 +559,19 @@ const avg = (r + g + b) / 3, warm = r - b, w = Math.max(0, Math.min(1, (avg - 12
 
         h(Row, {
           label: '小伙伴大小',
-          desc: '调整桌面上圆团的大小。手动输入百分比，范围 70–180（默认 100）。',
+          desc: '调整桌面上圆团的大小。手动输入百分比，范围 70–240（默认 100）。',
           disabled,
           control: h('div', { style: { display: 'flex', alignItems: 'center', gap: '6px' } },
             h('input', {
               ref: scaleRef,
-              type: 'number', min: 70, max: 180, step: 5, inputMode: 'numeric',
-              value: scaleText, 'aria-label': '小伙伴大小（70 到 180 百分比）',
+              type: 'number', min: 70, max: 240, step: 5, inputMode: 'numeric',
+              value: scaleText, 'aria-label': '小伙伴大小（70 到 240 百分比）',
               disabled,
               onChange: e => {
                 const t = e.target.value
                 setScaleText(t)
                 const n = Number(t)
-                if (t.trim() !== '' && Number.isFinite(n) && n >= 70 && n <= 180) {
+                if (t.trim() !== '' && Number.isFinite(n) && n >= 70 && n <= 240) {
                   const v = Math.round(n) / 100
                   setScaleUi(v)
                   pushScale(v)
@@ -579,7 +579,7 @@ const avg = (r + g + b) / 3, warm = r - b, w = Math.max(0, Math.min(1, (avg - 12
               },
               onBlur: e => {
                 const n = Number(e.target.value)
-                const pct = (e.target.value.trim() !== '' && Number.isFinite(n)) ? Math.min(180, Math.max(70, Math.round(n))) : Math.round(scaleUi * 100)
+                const pct = (e.target.value.trim() !== '' && Number.isFinite(n)) ? Math.min(240, Math.max(70, Math.round(n))) : Math.round(scaleUi * 100)
                 setScaleText(String(pct))
                 setScaleUi(pct / 100)
                 pushScale(pct / 100)
@@ -587,7 +587,7 @@ const avg = (r + g + b) / 3, warm = r - b, w = Math.max(0, Math.min(1, (avg - 12
               onKeyDown: e => { if (e.key === 'Enter') e.currentTarget.blur() },
               style: { width: '68px' },
             }),
-            h('span', { className: 'sa-desc' }, '% · 范围 70–180'),
+            h('span', { className: 'sa-desc' }, '% · 范围 70–240'),
           ),
         }),
         h(Row, {

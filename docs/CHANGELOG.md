@@ -4,6 +4,7 @@
 
 ## 未发布（2026-12-20，本地）
 
+- **小伙伴大小上限 180% → 240%**：设置页数字输入允许 70–240（文案/aria-label/失焦钳制同步），host `readUiConfig` 与 overlay `csize` 的钳制一起放到 2.4。仍是最小 70%。
 - **V4「玩偶系列 · 垂耳兔」接入三只新伙伴**：
   - 形象：`doll_red`（红毛衣 / 黑袜）、`doll_gray`（金发灰黑毛衣 / 白袜）、`doll_plum`（芋泥紫发白毛衣 / 暗红袜），UI 显示名 `垂耳兔`，tag 为「玩偶系列 · 红毛衣 / 灰黑毛衣 / 白毛衣」；描述统一为「三只戴着垂耳兔帽兜的小布偶，一只眼睛藏在刘海后面，抱着膝盖坐成一小团，安静地待在那里...」。
   - 素材：交图 A–F 全量缩到 256px，每只 27 帧 = 8 表情 + 5 眨眼 + `idle1..6` + `long1..6` + `dragL/dragR`；三只共 81 张。6 枚共用符号收为 `emotion-v4-{thinking,happy,surprised,grateful,sleepy,curious}.png`。生成器 `scripts/build-doll-v4-assets.mjs`，预览写 `client.src/11-v4-previews.js`（V4 只有 original 预览）。

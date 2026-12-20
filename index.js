@@ -230,7 +230,7 @@ export const Config = z.object({
   companionColor: z.union(['original', 'ocean', 'lavender', 'peach', 'amber', 'sakura', 'cloud', 'mint', 'butter', 'cocoa', 'custom']).default('original').volatile(),
   companionCustomColor: z.string().default('#67CDB4').volatile(),
   companionShape: z.union(['blob', 'star', 'cloud', 'cat', 'ghost', 'pig', 'sheep', 'hamster', 'sloth', 'doll_red', 'doll_gray', 'doll_plum']).default('blob').volatile(),
-  // 小伙伴整体大小：0.7–1.8 倍（100% = 默认 96px），设置页滑块用。
+  // 小伙伴整体大小：0.7–2.4 倍（100% = 默认 96px），设置页输入框用。
   companionScale: z.number().default(1).volatile(),
   reduceMotion: z.boolean().default(false).volatile(),
   moodRichness: z.union(['standard', 'quiet']).default('standard').volatile(),
@@ -3481,7 +3481,7 @@ function readUiConfig() {
     companionColor: (() => { const raw = String(cfgValue(c?.companionColor, 'original') || 'original'); const keep = ['original', 'lavender', 'sakura', 'cloud', 'mint', 'cocoa', 'custom']; const map = { ocean: 'mint', peach: 'sakura', amber: 'cocoa', butter: 'cloud' }; return keep.includes(raw) ? raw : (map[raw] || 'original') })(),
     companionCustomColor: /^#[0-9a-fA-F]{6}$/.test(String(cfgValue(c?.companionCustomColor, '#67CDB4') || '')) ? String(cfgValue(c?.companionCustomColor, '#67CDB4')) : '#67CDB4',
     companionShape: ['blob', 'star', 'cloud', 'cat', 'ghost', 'pig', 'sheep', 'hamster', 'sloth', 'doll_red', 'doll_gray', 'doll_plum'].includes(cfgValue(c?.companionShape, 'blob')) ? cfgValue(c?.companionShape, 'blob') : 'blob',
-    companionScale: (() => { const v = Number(cfgValue(c?.companionScale, 1)); return Number.isFinite(v) ? Math.max(0.7, Math.min(1.8, Math.round(v * 100) / 100)) : 1 })(),
+    companionScale: (() => { const v = Number(cfgValue(c?.companionScale, 1)); return Number.isFinite(v) ? Math.max(0.7, Math.min(2.4, Math.round(v * 100) / 100)) : 1 })(),
     reduceMotion: cfgValue(c?.reduceMotion, false) === true,
     moodRichness: cfgValue(c?.moodRichness, 'standard') === 'quiet' ? 'quiet' : 'standard',
     fontSize: fontSize === 'large' ? 'large' : 'standard',
