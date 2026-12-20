@@ -9,6 +9,7 @@ const V3 = ['sheep', 'hamster', 'sloth']
 const MOODS = ['neutral', 'happy', 'thinking', 'surprised', 'grateful', 'sleepy', 'curious', 'shy']
 const BLINKS = ['blink1', 'blink2', 'blink3', 'blinkhalf', 'blinkclosed']
 const LONG = { sheep: 7, hamster: 6, sloth: 6 }
+const IDLE = { sheep: 3, hamster: 4, sloth: 3 }
 
 test('V3 shape contract: 3 × 8 moods + 5 blink frames, svg + png', () => {
   for (const shape of V3) {
@@ -31,6 +32,26 @@ test('V3 long-press special frames exist (swirl spin / cheek puff / big hug)', (
   const cs = read('lib/overlay/Overlay.cs')
   assert.ok(cs.includes('moodOverride = "long" + (1 + (int)(t / 70))'))
   assert.ok(cs.includes('moodOverride = "long" + (1 + (int)(t / 90))'))
+})
+
+test('V3 idle signature frames + drag soft-lag frames exist', () => {
+  for (const [shape, n] of Object.entries(IDLE)) {
+    for (let i = 1; i <= n; i++) for (const ext of ['svg', 'png']) {
+      const p = `lib/overlay/assets/companion-${shape}-idle${i}.${ext}`
+      assert.ok(existsSync(new URL(p, root)), `missing ${p}`)
+    }
+  }
+  for (const shape of V3) for (const dir of ['L', 'R']) for (const ext of ['svg', 'png']) {
+    const p = `lib/overlay/assets/companion-${shape}-drag${dir}.${ext}`
+    assert.ok(existsSync(new URL(p, root)), `missing ${p}`)
+  }
+  const cs = read('lib/overlay/Overlay.cs')
+  assert.ok(cs.includes('reactKind == "idle"'))
+  assert.ok(cs.includes('StartReaction("idle", now, idleMs)'))
+  assert.ok(cs.includes('moodOverride = "dragR"'))
+  assert.ok(cs.includes('moodOverride = "dragL"'))
+  assert.ok(cs.includes('hoverR = 60.0 * Math.Max(0.01, cfgCompanionScale)'))
+  assert.ok(cs.includes('!IsV3ShapeKey(shapeKey) && tv < 0.8f'))
 })
 
 test('V3 assets are wired into the modern-shape lists (host + overlay + client)', () => {

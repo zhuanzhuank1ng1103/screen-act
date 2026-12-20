@@ -205,6 +205,8 @@ class Overlay : Form
     DateTime nextPetAt = DateTime.MinValue;
     bool hoverInsidePrev = false;
     bool wasDraggingPrev = false;
+    DateTime nextIdleAt = DateTime.MinValue;
+    readonly Random idleRng = new Random();
     bool settling = false;
     float pressX, pressY, dragOffsetX, dragOffsetY, dragTargetX, dragTargetY;
     float dragVelX = 0, dragVelY = 0, glideVelX = 0, glideVelY = 0;
@@ -426,6 +428,10 @@ class Overlay : Form
         return shapeKey == "cat" || shapeKey == "ghost" || shapeKey == "pig"
             || shapeKey == "sheep" || shapeKey == "hamster" || shapeKey == "sloth";
     }
+    static bool IsV3ShapeKey(string shapeKey)
+    {
+        return shapeKey == "sheep" || shapeKey == "hamster" || shapeKey == "sloth";
+    }
     bool IsV2Companion()
     {
         return IsModernShapeKey(cfgCompanionShape);
@@ -597,7 +603,9 @@ class Overlay : Form
                         int nb = Math.Min(255, (int)Math.Round(b + (target.B * lum - b) * mask));
                         px[i] = (a << 24) | (nr << 16) | (ng << 8) | nb;
                     }
-                    else if (tv < 0.8f && warm >= 18f && avg >= 65f && avg < 240f)
+                    // V3：特色点缀（奶油黄、焦糖线、卷角、描边/鼻子等）一律不跟着换色——只染奶白本体；
+                    // V2 保留原来的深色随色阶变化。
+                    else if (!IsV3ShapeKey(shapeKey) && tv < 0.8f && warm >= 18f && avg >= 65f && avg < 240f)
                     {
                         float k = Math.Max(0.3f, Math.Min(0.75f, avg / 200f));
                         int or = Math.Min(255, (int)Math.Round(target.R * k));
@@ -1498,7 +1506,7 @@ class Overlay : Form
                         if (k == "show") { companionVisible = v == "1"; if (!companionVisible) sayText = ""; }
                         else if (k == "glow") { if (v == "off" || v == "soft" || v == "strong") cfgGlow = v; }
                         else if (k == "color") { if ((v.Length == 7 && v[0] == '#') || v == "original" || v == "ocean" || v == "lavender" || v == "peach" || v == "amber" || v == "sakura" || v == "cloud" || v == "mint" || v == "butter" || v == "cocoa") cfgCompanionColor = v; }
-                        else if (k == "shape") { if (v == "blob" || v == "star" || v == "cloud" || IsModernShapeKey(v)) { cfgCompanionShape = v; emotionKey = ""; dragging = false; pressedOnCompanion = false; longPressHandled = false; hoverScale = 1f; hoverLift = 0f; companionTilt = 0f; reactKind = ""; hoverInsidePrev = false; wasDraggingPrev = false; nextBlinkAt = DateTime.MinValue; } }
+                        else if (k == "shape") { if (v == "blob" || v == "star" || v == "cloud" || IsModernShapeKey(v)) { cfgCompanionShape = v; emotionKey = ""; dragging = false; pressedOnCompanion = false; longPressHandled = false; hoverScale = 1f; hoverLift = 0f; companionTilt = 0f; reactKind = ""; hoverInsidePrev = false; wasDraggingPrev = false; nextBlinkAt = DateTime.MinValue; nextIdleAt = DateTime.MinValue; } }
                         else if (k == "reduce") cfgReduceMotion = v == "1";
                         else if (k == "richness") cfgMoodRichness = v == "quiet" ? "quiet" : "standard";
                         else if (k == "font")
@@ -1978,8 +1986,11 @@ class Overlay : Form
         }
         else if (reactKind == "drag")
         {
-            bool v3 = cfgCompanionShape == "sheep" || cfgCompanionShape == "hamster" || cfgCompanionShape == "sloth";
-            moodOverride = t < 140 ? "surprised" : (v3 ? "curious" : "happy");
+            if (t < 140) moodOverride = "surprised";
+            else if (!IsV3ShapeKey(cfgCompanionShape)) moodOverride = "happy";
+            else if (dragVelX > 140) moodOverride = "dragR";
+            else if (dragVelX < -140) moodOverride = "dragL";
+            else moodOverride = "curious";
             // 被拎着：起拖 80ms 内先轻微上提拉长，再叠加按速度的额外拉伸（总 ≤ 约 3.8%）
             float lift = (float)Math.Min(1.0, t / 80.0);
             float baseStretch = 0.022f * lift;
@@ -2014,6 +2025,29 @@ class Overlay : Form
                 double p = Math.Min(1.0, Math.Max(0.0, t / total));
                 sx = 0.99f + 0.02f * (float)Math.Sin(p * Math.PI * 3.0);
                 sy = 1.0f + 0.018f * (float)Math.Sin(p * Math.PI * 3.0);
+            }
+        }
+        else if (reactKind == "idle")
+        {
+            // 待机招牌：偶尔来一次的招牌动作（不是摸头/长按；只有 V3 会进这个槽）
+            if (cfgCompanionShape == "sheep")
+            {
+                if (t < 70) moodOverride = "idle1";
+                else if (t < 180) moodOverride = "idle2";
+                else if (t < 270) moodOverride = "idle3";
+            }
+            else if (cfgCompanionShape == "hamster")
+            {
+                if (t < 95) moodOverride = "idle1";
+                else if (t < 215) moodOverride = "idle2";
+                else if (t < 355) moodOverride = "idle3";
+                else if (t < 445) moodOverride = "idle4";
+            }
+            else if (cfgCompanionShape == "sloth")
+            {
+                if (t < 150) moodOverride = "idle1";
+                else if (t < 410) moodOverride = "idle2";
+                else if (t < 570) moodOverride = "idle3";
             }
         }
     }
@@ -2070,7 +2104,8 @@ class Overlay : Form
         if (gotMouse && companionVisible)
         {
             double dx = mp.X - compCx, dy = mp.Y - compCy;
-            hoveringCompanion = dx * dx + dy * dy < 60 * 60;
+            double hoverR = 60.0 * Math.Max(0.01, cfgCompanionScale);
+            hoveringCompanion = dx * dx + dy * dy < hoverR * hoverR;
         }
         bool insideBubble = bubbleRect.Width > 0 && gotMouse && bubbleRect.Contains(mp.X, mp.Y);
         bool overChip = bubbleChipRect.Width > 0 && gotMouse && bubbleChipRect.Contains(mp.X, mp.Y);
@@ -2108,7 +2143,7 @@ class Overlay : Form
             StartReaction("drop", now, 500);
             bounceAt = now;
         }
-        bool canStartPet = v2Now && !dragging && !pressedOnCompanion && reactKind.Length == 0
+        bool canStartPet = v2Now && !dragging && !pressedOnCompanion && (reactKind.Length == 0 || reactKind == "idle")
             && !drawerOpen && !(inputBar != null && inputBar.Visible);
         if (hoveringCompanion && !hoverInsidePrev && canStartPet && now >= nextPetAt)
             StartPetReaction(now);
@@ -2119,6 +2154,21 @@ class Overlay : Form
         {
             longPressHandled = true;
             StartReaction("long", now, 900);
+        }
+
+        // V3 待机招牌：空闲时每 8–14 秒偶尔来一次（duang / 鼓腮 / 抱抱慢眨眼）
+        bool idleEligible = v2Now && IsV3ShapeKey(cfgCompanionShape) && !cfgReduceMotion && cfgMoodRichness != "quiet"
+            && mood == "neutral" && reactKind.Length == 0 && !dragging && !pressedOnCompanion
+            && !hoveringCompanion && !drawerOpen && !(inputBar != null && inputBar.Visible) && !busy;
+        if (idleEligible)
+        {
+            if (nextIdleAt == DateTime.MinValue) nextIdleAt = now.AddMilliseconds(8000 + idleRng.Next(0, 6001));
+            if (now >= nextIdleAt)
+            {
+                double idleMs = cfgCompanionShape == "sheep" ? 270 : cfgCompanionShape == "hamster" ? 445 : 570;
+                StartReaction("idle", now, idleMs);
+                nextIdleAt = now.AddMilliseconds(idleMs + 8000 + idleRng.Next(0, 6001));
+            }
         }
 
         // ---- 同一时刻只挑一只气泡：toast > say > 手动 status > 自动 busy > hover ----

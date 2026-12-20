@@ -20,7 +20,8 @@ test('client.src 按文件名拼回 == client.js（逐字节）', () => {
 
 test('client 注册 id == package name（npm 包必须是 dsh-screen-act，不是 @local）', () => {
   const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
-  const client = readFileSync(join(root, 'client.js'), 'utf8')
+  // Windows CI checkout 可能是 CRLF；上一支断言已经归一化，这条也要一致，否则 id 对也可能误红。
+  const client = readFileSync(join(root, 'client.js'), 'utf8').replace(/\r\n/g, '\n')
   assert.ok(client.startsWith("window.__ModuleLoader__.load({\n  id: '" + pkg.name + "',"), 'client.js 的 __ModuleLoader__.load id 必须等于 package.json name')
 })
 
