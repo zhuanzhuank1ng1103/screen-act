@@ -4,6 +4,8 @@
 
 ## 0.63.5 — 2026-12-20
 
+- 修复崩溃（2026-12-20）：停用/重载 screen-act 时 stopOverlay() 向可能已退出的 overlay 子进程 stdin 写 QUIT → 异步 EPIPE 未处理 → DSH host atal uncaught exception 退出（exit 1）。根因是 lib/overlay.mjs 的 child.stdin.write 只有同步 try/catch、三条 stdio 都没有 rror 监听。修复：spawn 后给 child.stdin/stdout/stderr 挂 rror 处理器（+ stderr.resume()）。测试 82/82。
+
 - 观察顺序 guidance（最终版）：读屏先 `getAccessibilityTree`（UIA，快、0 token）；树里有文字/控件名就直接用；UIA 树没有/不够（canvas/图片/自绘/终端）才用 `screen_look`。WPF 同 nn1 短文本 n=5：5/5 success、wall 中位 15.9s、modelCalls 8、input 9.4k（基线 23.9s/9/20.2k；n 小，不作因果定论，原始 jsonl 在 bench/e2e/results）。
 - 设计批 A（two）：暗色主题配色卡选中态 + 抽屉对比度改用 DSH token；设置页 footer 版本号由 build-client 从 package.json 注入（单一真源）+ 测试。
 
