@@ -151,6 +151,7 @@ class Overlay : Form
     string mood = "neutral";
     static Dictionary<string, Bitmap> emotionSymbols = new Dictionary<string, Bitmap>();
     static Dictionary<string, Bitmap> emotionSymbolsV3 = new Dictionary<string, Bitmap>();
+    static Dictionary<string, Bitmap> emotionSymbolsV4 = new Dictionary<string, Bitmap>();
     Dictionary<string, DateTime> emotionCool = new Dictionary<string, DateTime>();
     string emotionKey = "";
     DateTime emotionStart = DateTime.MinValue;
@@ -303,6 +304,7 @@ class Overlay : Form
                 foreach (var sf in Directory.GetFiles(assetsDir, "companion-*-*.png")) LoadCompanionShape(sf);
         foreach (var _ep in new[] { new KeyValuePair<string,string>("thinking","emotion-thinking.png"), new KeyValuePair<string,string>("surprised","emotion-surprised.png"), new KeyValuePair<string,string>("happy","emotion-happy.png"), new KeyValuePair<string,string>("grateful","emotion-grateful.png"), new KeyValuePair<string,string>("sleepy","emotion-sleepy.png"), new KeyValuePair<string,string>("curious","emotion-curious.png"), new KeyValuePair<string,string>("shy","emotion-shy.png") }) { var _epath = Path.Combine(assetsDir, _ep.Value); if (File.Exists(_epath)) { using (var _eimg = Image.FromFile(_epath)) emotionSymbols[_ep.Key] = new Bitmap(_eimg); } }
                 foreach (var _ep in new[] { new KeyValuePair<string,string>("thinking","emotion-v3-thinking.png"), new KeyValuePair<string,string>("surprised","emotion-v3-surprised.png"), new KeyValuePair<string,string>("happy","emotion-v3-happy.png"), new KeyValuePair<string,string>("grateful","emotion-v3-grateful.png"), new KeyValuePair<string,string>("sleepy","emotion-v3-sleepy.png"), new KeyValuePair<string,string>("curious","emotion-v3-curious.png") }) { var _epath = Path.Combine(assetsDir, _ep.Value); if (File.Exists(_epath)) { using (var _eimg = Image.FromFile(_epath)) emotionSymbolsV3[_ep.Key] = new Bitmap(_eimg); } }
+                foreach (var _ek in new[] { "thinking", "surprised", "happy", "grateful", "sleepy", "curious" }) { var _epath4 = Path.Combine(assetsDir, "emotion-v4-" + _ek + ".png"); if (File.Exists(_epath4)) { using (var _eimg4 = Image.FromFile(_epath4)) emotionSymbolsV4[_ek] = new Bitmap(_eimg4); } }
                 var emoDir = Path.Combine(assetsDir, "emoji");
                 if (Directory.Exists(emoDir)) foreach (var ef in Directory.GetFiles(emoDir, "*.png")) LoadEmoji(ef);
                 var iconDir = Path.Combine(assetsDir, "icons");
@@ -409,7 +411,7 @@ class Overlay : Form
     void TriggerEmotionSymbol(string k)
     {
         if (!IsModernShapeKey(cfgCompanionShape)) { emotionKey = ""; return; }
-        var symbolsForShape = IsV3ShapeKey(cfgCompanionShape) ? emotionSymbolsV3 : emotionSymbols;
+        var symbolsForShape = IsV3ShapeKey(cfgCompanionShape) ? emotionSymbolsV3 : (IsV4ShapeKey(cfgCompanionShape) ? emotionSymbolsV4 : emotionSymbols);
         if (k == "neutral" || !symbolsForShape.ContainsKey(k)) { emotionKey = ""; return; }
         if (k == "thinking") { emotionKey = k; emotionStart = DateTime.Now; emotionUntil = DateTime.MaxValue; return; }
         if (emotionKey == k && DateTime.Now < emotionUntil) return;
@@ -429,11 +431,16 @@ class Overlay : Form
     static bool IsModernShapeKey(string shapeKey)
     {
         return shapeKey == "cat" || shapeKey == "ghost" || shapeKey == "pig"
-            || shapeKey == "sheep" || shapeKey == "hamster" || shapeKey == "sloth";
+            || shapeKey == "sheep" || shapeKey == "hamster" || shapeKey == "sloth"
+            || shapeKey == "doll_red" || shapeKey == "doll_gray" || shapeKey == "doll_plum";
     }
     static bool IsV3ShapeKey(string shapeKey)
     {
         return shapeKey == "sheep" || shapeKey == "hamster" || shapeKey == "sloth";
+    }
+    static bool IsV4ShapeKey(string shapeKey)
+    {
+        return shapeKey == "doll_red" || shapeKey == "doll_gray" || shapeKey == "doll_plum";
     }
     static readonly int[] SHEEP_IDLE_MS = { 80, 100, 110, 110, 105, 100, 95, 95, 90, 90, 90, 90 };
     static readonly int[] HAMSTER_IDLE_MS = { 110, 110, 115, 115, 110, 110, 110, 110, 110, 110, 110, 110, 110, 105, 100 };
@@ -442,6 +449,9 @@ class Overlay : Form
     static readonly int[] CAT_IDLE_MS = { 80, 90, 95, 100, 100, 95, 90, 90, 95, 100, 95, 90 };
     static readonly int[] GHOST_IDLE_MS = { 95, 100, 105, 105, 100, 95, 95, 95, 100, 100, 100, 95 };
     static readonly int[] PIG_IDLE_MS = { 90, 95, 100, 100, 95, 90, 90, 90, 95, 95, 95, 90 };
+    // V4「玩偶系列 · 垂耳兔」：交图是 6 张关键姿态，按柔和的节奏铺成约 1.1s / 2.2s。
+    static readonly int[] DOLL_IDLE_MS = { 150, 170, 200, 220, 200, 160 };
+    static readonly int[] DOLL_LONG_MS = { 250, 300, 400, 500, 450, 300 };
     static int TotalMs(int[] arr) { int n = 0; for (int i = 0; i < arr.Length; i++) n += arr[i]; return n; }
     static int IdleFrameAt(double t, int[] arr)
     {
@@ -457,6 +467,7 @@ class Overlay : Form
         if (shapeKey == "sheep") return TotalMs(SHEEP_IDLE_MS);
         if (shapeKey == "hamster") return TotalMs(HAMSTER_IDLE_MS);
         if (shapeKey == "sloth") return TotalMs(SLOTH_IDLE_MS);
+        if (IsV4ShapeKey(shapeKey)) return TotalMs(DOLL_IDLE_MS);
         return 0;
     }
     bool IsV2Companion()
@@ -594,7 +605,8 @@ class Overlay : Form
             shapeKey = "blob";
             if (!BlobMoods.TryGetValue(moodKey, out src)) BlobMoods.TryGetValue("neutral", out src);
         }
-        if (src == null || colorKey == "original") return src;
+        // V4 玩偶系列不参与调色：无论当前配置里残留什么配色，都直接画原画。
+        if (src == null || colorKey == "original" || IsV4ShapeKey(shapeKey)) return src;
         string cacheKey = shapeKey + "|" + colorKey + "|" + moodKey;
         Bitmap cached;
         if (BlobTinted.TryGetValue(cacheKey, out cached)) return cached;
@@ -2034,8 +2046,13 @@ class Overlay : Form
         }
         else if (reactKind == "long")
         {
-            // 长按特动：V2 / V3 每只都是 22 帧 ×100ms 的专属慢招牌，播完接回待机
-            if (t < 2200) moodOverride = "long" + (1 + (int)(t / 100));
+            // V4 的 6 张关键姿态按 DOLL_LONG_MS 铺满 2.2s；V2/V3 仍是 22 帧 ×100ms。
+            if (IsV4ShapeKey(cfgCompanionShape))
+            {
+                int li = IdleFrameAt(t, DOLL_LONG_MS);
+                if (li > 0) moodOverride = "long" + li;
+            }
+            else if (t < 2200) moodOverride = "long" + (1 + (int)(t / 100));
         }
         else if (reactKind == "idle")
         {
@@ -2045,7 +2062,8 @@ class Overlay : Form
                 : cfgCompanionShape == "pig" ? PIG_IDLE_MS
                 : cfgCompanionShape == "sheep" ? SHEEP_IDLE_MS
                 : cfgCompanionShape == "hamster" ? HAMSTER_IDLE_MS
-                : cfgCompanionShape == "sloth" ? SLOTH_IDLE_MS : null;
+                : cfgCompanionShape == "sloth" ? SLOTH_IDLE_MS
+                : IsV4ShapeKey(cfgCompanionShape) ? DOLL_IDLE_MS : null;
             if (idleFrames != null)
             {
                 int fi = IdleFrameAt(t, idleFrames);
@@ -2288,7 +2306,8 @@ class Overlay : Form
                 if (emotionKey.Length > 0 && now < emotionUntil && !drawerOpen && !(inputBar != null && inputBar.Visible))
                 {
                     Bitmap emBmp = null;
-                    if (IsV3ShapeKey(cfgCompanionShape)) emotionSymbolsV3.TryGetValue(emotionKey, out emBmp);
+                if (IsV3ShapeKey(cfgCompanionShape)) emotionSymbolsV3.TryGetValue(emotionKey, out emBmp);
+                else if (IsV4ShapeKey(cfgCompanionShape)) emotionSymbolsV4.TryGetValue(emotionKey, out emBmp);
                     if (emBmp == null) emotionSymbols.TryGetValue(emotionKey, out emBmp);
                     if (emBmp != null)
                     {

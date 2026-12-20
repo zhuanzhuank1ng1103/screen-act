@@ -1,7 +1,10 @@
 
+    const DOLL_SHAPE_IDS = ['doll_red', 'doll_gray', 'doll_plum']
+
     function TintPreview(props) {
       const [url, setUrl] = React.useState('')
       React.useEffect(() => {
+        if (DOLL_SHAPE_IDS.includes(props.shapeId)) { setUrl(props.src); return undefined }
         let alive = true
         try {
           const img = new Image()
@@ -89,6 +92,7 @@ const avg = (r + g + b) / 3, warm = r - b, w = Math.max(0, Math.min(1, (avg - 12
         { id: 'v1', title: 'v1 形象 · 经典三款', ids: ['blob', 'star', 'cloud'] },
         { id: 'v2', title: 'v2 形象 · 奶白软团三只', ids: ['cat', 'ghost', 'pig'] },
         { id: 'v3', title: 'v3 形象 · 困困毛绒三只', ids: ['sheep', 'hamster', 'sloth'] },
+        { id: 'v4', title: 'v4 形象 · 玩偶系列', ids: ['doll_red', 'doll_gray', 'doll_plum'] },
       ]
       const [shapePage, setShapePage] = React.useState(0)
       React.useEffect(() => {
@@ -267,7 +271,10 @@ const avg = (r + g + b) / 3, warm = r - b, w = Math.max(0, Math.min(1, (avg - 12
         if (immediate) commit()
         else customColorTimerRef.current = setTimeout(commit, 60)
       }
-      const palette = value.companionColor === 'custom' ? { id: 'custom', name: '自选色', desc: '你刚刚调出来的颜色。', body: _customHex, glow: _customHex } : (COMPANION_PALETTES.find((p) => p.id === value.companionColor) || COMPANION_PALETTES[0])
+      const isDollShape = DOLL_SHAPE_IDS.includes(String(value.companionShape || 'blob'))
+      const palette = isDollShape
+        ? { ...COMPANION_PALETTES[0], id: 'original', name: '原色', desc: '' }
+        : (value.companionColor === 'custom' ? { id: 'custom', name: '自选色', desc: '你刚刚调出来的颜色。', body: _customHex, glow: _customHex } : (COMPANION_PALETTES.find((p) => p.id === value.companionColor) || COMPANION_PALETTES[0]))
       const sessionOptions = [
         h('option', { value: '', key: '__none' }, '未接入'),
         ...sessions.items.map((s) => h('option', { value: s.sessionId, key: s.sessionId },
@@ -446,26 +453,26 @@ const avg = (r + g + b) / 3, warm = r - b, w = Math.max(0, Math.min(1, (avg - 12
       }
       const shape = COMPANION_SHAPES.find((s) => s.id === value.companionShape) || COMPANION_SHAPES[0]
       const shapePalettePreview = (COMPANION_PREVIEWS[shape.id] || COMPANION_PREVIEWS.blob || {})
-      const _previewFilter = _filterForShape(shape.id)
-      const lookPreview = shapePalettePreview[palette.id === 'custom' ? 'original' : palette.id] || COMPANION_PREVIEWS.blob.original
+      const _previewFilter = isDollShape ? '' : _filterForShape(shape.id)
+      const lookPreview = isDollShape ? shapePalettePreview.original : (shapePalettePreview[palette.id === 'custom' ? 'original' : palette.id] || COMPANION_PREVIEWS.blob.original)
       const lookCard = h('section', { className: 'sa-card', id: 'sa-look' },
-        sectionHead('01', '小伙伴的形象', '它最早是一颗带小泪滴的绿色圆团。现在有九位小伙伴（v1 / v2 / v3）、六套主打色——最初的样子，一直留在第一格，随时可以回来。'),
+        sectionHead('01', '小伙伴的形象', '它最早是一颗带小泪滴的绿色圆团。现在有十二位小伙伴（v1 / v2 / v3 / v4 玩偶系列）；前九位有六套主打色，玩偶系列保留原色——最初的样子，一直留在第一格，随时可以回来。'),
         h('div', {
           className: 'sa-look-stage' + (value.reduceMotion ? ' quiet' : ''),
           style: { '--sa-palette-body': palette.body, '--sa-palette-glow': palette.glow },
         },
           h('div', { className: 'sa-look-orb' },
-            (value.companionColor === 'custom') ? h(TintPreview, { src: lookPreview, shapeId: shape.id, hex: _customHex, alt: '小伙伴的当前形象预览：' + shape.name + '，' + palette.name }) : h('img', { src: lookPreview, alt: '小伙伴的当前形象预览：' + shape.name + '，' + palette.name, draggable: false, style: _previewFilter ? { filter: _previewFilter } : undefined }),
+            (!isDollShape && value.companionColor === 'custom') ? h(TintPreview, { src: lookPreview, shapeId: shape.id, hex: _customHex, alt: '小伙伴的当前形象预览：' + shape.name + '，' + palette.name }) : h('img', { src: lookPreview, alt: '小伙伴的当前形象预览：' + shape.name + '，' + (isDollShape ? shape.tag : palette.name), draggable: false, style: _previewFilter ? { filter: _previewFilter } : undefined }),
           ),
           h('div', { className: 'sa-look-meta' },
-            h('span', { className: 'sa-look-name' }, shape.name + ' · ' + palette.name),
-            h('span', { className: 'sa-look-desc' }, shape.desc + ' ' + palette.desc),
+            h('span', { className: 'sa-look-name' }, isDollShape ? shape.name + ' · ' + shape.tag.replace('玩偶系列 · ', '') : shape.name + ' · ' + palette.name),
+            h('span', { className: 'sa-look-desc' }, isDollShape ? shape.desc : shape.desc + ' ' + palette.desc),
             h('span', { className: 'sa-look-tag' }, shape.id === 'blob' && palette.id === 'original' ? '初代圆团 · 一直保留' : shape.tag),
           ),
         ),
         h('details', { className: 'sa-fold' },
           h('summary', null, '换形象 / 换颜色'),
-                  h('div', { className: 'sa-subhead' },
+                  h('div', { className: 'sa-subhead', key: 'shape-head' },
                     h('span', { className: 'sa-subhead-title' }, '形象款式'),
                     (shape.id !== 'blob' || palette.id !== 'original')
                       ? h('button', { type: 'button', className: 'sa-linkbtn', disabled, onClick: () => { setField('companionShape', 'blob'); setField('companionColor', 'original') } }, '回到初代圆团')
@@ -501,12 +508,12 @@ const avg = (r + g + b) / 3, warm = r - b, w = Math.max(0, Math.min(1, (avg - 12
                           'aria-pressed': s.id === shape.id,
                           'aria-label': '形象款式：' + s.name,
                           disabled,
-                          onClick: () => setField('companionShape', s.id),
+                          onClick: () => { setField('companionShape', s.id); if (DOLL_SHAPE_IDS.includes(s.id)) setField('companionColor', 'original') },
                         },
-                          (value.companionColor === 'custom') ? h(TintPreview, { className: 'sa-shape-img', src: ((COMPANION_PREVIEWS[s.id] || COMPANION_PREVIEWS.blob || {})['original']) || COMPANION_PREVIEWS.blob.original, shapeId: s.id, hex: _customHex, alt: '' }) : h('img', {
+                          (value.companionColor === 'custom' && !DOLL_SHAPE_IDS.includes(s.id)) ? h(TintPreview, { className: 'sa-shape-img', src: ((COMPANION_PREVIEWS[s.id] || COMPANION_PREVIEWS.blob || {})['original']) || COMPANION_PREVIEWS.blob.original, shapeId: s.id, hex: _customHex, alt: '' }) : h('img', {
                             className: 'sa-shape-img',
-                            src: ((COMPANION_PREVIEWS[s.id] || COMPANION_PREVIEWS.blob || {})[palette.id === 'custom' ? 'original' : palette.id]) || COMPANION_PREVIEWS.blob.original,
-                            style: _filterForShape(s.id) ? { filter: _filterForShape(s.id) } : undefined,
+                            src: (DOLL_SHAPE_IDS.includes(s.id) ? ((COMPANION_PREVIEWS[s.id] || {}).original) : ((COMPANION_PREVIEWS[s.id] || COMPANION_PREVIEWS.blob || {})[palette.id === 'custom' ? 'original' : palette.id])) || COMPANION_PREVIEWS.blob.original,
+                            style: (!DOLL_SHAPE_IDS.includes(s.id) && _filterForShape(s.id)) ? { filter: _filterForShape(s.id) } : undefined,
                             alt: '', draggable: false,
                           }),
                           h('span', { className: 'sa-shape-text' },
@@ -517,13 +524,16 @@ const avg = (r + g + b) / 3, warm = r - b, w = Math.max(0, Math.min(1, (avg - 12
                       ),
                     ]
                   })(),
-                  h('div', { className: 'sa-subhead' },
+                  ...(isDollShape ? [
+                    h('p', { className: 'sa-desc', key: 'doll-color-note' }, '玩偶系列保留原画配色，不支持调色。'),
+                  ] : [
+                  h('div', { className: 'sa-subhead', key: 'palette-head' },
                     h('span', { className: 'sa-subhead-title' }, '配色主题'),
                     value.companionColor !== 'original'
                       ? h('button', { type: 'button', className: 'sa-linkbtn', disabled, onClick: () => setField('companionColor', 'original') }, '回到初代色')
                       : null,
                   ),
-                  h('div', { className: 'sa-swatches', role: 'group', 'aria-label': '圆团配色主题' },
+                  h('div', { className: 'sa-swatches', role: 'group', 'aria-label': '圆团配色主题', key: 'palette-swatches' },
                     ...COMPANION_PALETTES.map((p) => h('button', {
                       type: 'button', key: p.id,
                       className: 'sa-swatch' + (p.id === palette.id ? ' active' : ''),
@@ -536,14 +546,15 @@ const avg = (r + g + b) / 3, warm = r - b, w = Math.max(0, Math.min(1, (avg - 12
                       h('span', { className: 'sa-swatch-name' }, p.name),
                     )),
                   ),
-                  h('div', { className: 'sa-custompalette' + (value.companionColor === 'custom' ? ' active' : '') },
+                  h('div', { className: 'sa-custompalette' + (value.companionColor === 'custom' ? ' active' : ''), key: 'palette-custom' },
           h('button', { type: 'button', className: 'sa-palette-btn', disabled, onClick: () => setField('companionColor', 'custom') },
             h('span', { className: 'sa-palette-art', 'aria-hidden': 'true', dangerouslySetInnerHTML: { __html: "<svg viewBox=\"0 0 64 64\" width=\"34\" height=\"34\" xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M32 5C17 5 5 15 5 30c0 13 9 22 20 22 6 0 8-4 5-9-2-4 1-8 6-8h5c8 0 13-4 13-13C54 13 44 5 32 5z\" fill=\"#ffd6e4\" stroke=\"#9a5d72\" stroke-width=\"2.2\"/><circle cx=\"18\" cy=\"21\" r=\"4\" fill=\"#67cdb4\"/><circle cx=\"30\" cy=\"14\" r=\"4\" fill=\"#ffbc54\"/><circle cx=\"43\" cy=\"20\" r=\"4\" fill=\"#c28aff\"/><circle cx=\"47\" cy=\"32\" r=\"3.5\" fill=\"#5aa8ee\"/><circle cx=\"23\" cy=\"38\" r=\"2.2\" fill=\"#3a2e39\"/><circle cx=\"35\" cy=\"38\" r=\"2.2\" fill=\"#3a2e39\"/><path d=\"M26 44q4 4 8 0\" stroke=\"#9a5d72\" stroke-width=\"1.8\" fill=\"none\" stroke-linecap=\"round\"/><circle cx=\"17\" cy=\"43\" r=\"2.5\" fill=\"#ff9fb8\" opacity=\".8\"/><circle cx=\"43\" cy=\"43\" r=\"2.5\" fill=\"#ff9fb8\" opacity=\".8\"/></svg>" } }),
             h('span', { className: 'sa-palette-text' }, h('span', { className: 'sa-palette-name' }, '自选色 · Q 版调色板'), h('span', { className: 'sa-palette-desc' }, '点这里，调一个只属于它的颜色')),
           ),
           h('input', { type: 'color', className: 'sa-palette-color', value: _customHex, disabled, 'aria-label': '自选颜色', onChange: e => queueCustomColor(e.target.value, false) }),
         ),
-        h('p', { className: 'sa-desc' }, 'v1、v2 与 v3 的形象都可以换配色和光效；换色只改形象本体与光晕，眼睛、泪滴以及思考、开心、惊讶等状态表情都保持原样。'),
+        ]),
+        h('p', { className: 'sa-desc' }, 'v1、v2 与 v3 的形象都可以换配色和光效；换色只改形象本体与光晕，眼睛、泪滴以及思考、开心、惊讶等状态表情都保持原样。v4 玩偶系列保留原画配色，不支持调色，光效仍可调。'),
         ),
 
         h(Row, {

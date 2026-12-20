@@ -26,8 +26,8 @@ import { execFileSync, spawn } from 'node:child_process'
 import z from '@deepseek-ai/schemastery'
 
 export const inject = ['tools']
-// V2 起（现代代际）的形象：共享五种基础情绪、眨眼、richMood。
-const MODERN_COMPANION_SHAPES = new Set(['cat', 'ghost', 'pig', 'sheep', 'hamster', 'sloth'])
+// V2 起（现代代际）的形象：共享五种基础情绪、眨眼、richMood + 招牌动作。V4 玩偶系列也走这一套。
+const MODERN_COMPANION_SHAPES = new Set(['cat', 'ghost', 'pig', 'sheep', 'hamster', 'sloth', 'doll_red', 'doll_gray', 'doll_plum'])
 // V3 的 sleepy / curious / shy 三个扩展表情；V2 已补齐八表情，现在全现代代际共用。
 
 // ---- v0.60/0.61：语音唤醒栈（45MB）按需下载：清单、SHA-256 校验、重试、解压兜底、状态 ----
@@ -229,7 +229,7 @@ export const Config = z.object({
   // 圆团配色：original = 初代色（初代绿绿团 / v2 奶白，保留）。本体、各表情和光晕一起变色，眼睛/泪滴不变。
   companionColor: z.union(['original', 'ocean', 'lavender', 'peach', 'amber', 'sakura', 'cloud', 'mint', 'butter', 'cocoa', 'custom']).default('original').volatile(),
   companionCustomColor: z.string().default('#67CDB4').volatile(),
-  companionShape: z.union(['blob', 'star', 'cloud', 'cat', 'ghost', 'pig', 'sheep', 'hamster', 'sloth']).default('blob').volatile(),
+  companionShape: z.union(['blob', 'star', 'cloud', 'cat', 'ghost', 'pig', 'sheep', 'hamster', 'sloth', 'doll_red', 'doll_gray', 'doll_plum']).default('blob').volatile(),
   // 小伙伴整体大小：0.7–1.8 倍（100% = 默认 96px），设置页滑块用。
   companionScale: z.number().default(1).volatile(),
   reduceMotion: z.boolean().default(false).volatile(),
@@ -3480,7 +3480,7 @@ function readUiConfig() {
     glow: ['off', 'soft', 'strong'].includes(glow) ? glow : 'soft',
     companionColor: (() => { const raw = String(cfgValue(c?.companionColor, 'original') || 'original'); const keep = ['original', 'lavender', 'sakura', 'cloud', 'mint', 'cocoa', 'custom']; const map = { ocean: 'mint', peach: 'sakura', amber: 'cocoa', butter: 'cloud' }; return keep.includes(raw) ? raw : (map[raw] || 'original') })(),
     companionCustomColor: /^#[0-9a-fA-F]{6}$/.test(String(cfgValue(c?.companionCustomColor, '#67CDB4') || '')) ? String(cfgValue(c?.companionCustomColor, '#67CDB4')) : '#67CDB4',
-    companionShape: ['blob', 'star', 'cloud', 'cat', 'ghost', 'pig', 'sheep', 'hamster', 'sloth'].includes(cfgValue(c?.companionShape, 'blob')) ? cfgValue(c?.companionShape, 'blob') : 'blob',
+    companionShape: ['blob', 'star', 'cloud', 'cat', 'ghost', 'pig', 'sheep', 'hamster', 'sloth', 'doll_red', 'doll_gray', 'doll_plum'].includes(cfgValue(c?.companionShape, 'blob')) ? cfgValue(c?.companionShape, 'blob') : 'blob',
     companionScale: (() => { const v = Number(cfgValue(c?.companionScale, 1)); return Number.isFinite(v) ? Math.max(0.7, Math.min(1.8, Math.round(v * 100) / 100)) : 1 })(),
     reduceMotion: cfgValue(c?.reduceMotion, false) === true,
     moodRichness: cfgValue(c?.moodRichness, 'standard') === 'quiet' ? 'quiet' : 'standard',

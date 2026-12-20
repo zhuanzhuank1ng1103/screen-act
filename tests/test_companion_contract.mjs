@@ -5,21 +5,23 @@ import { createRequire } from 'node:module'
 
 const root = new URL('../', import.meta.url)
 const read = (p) => readFileSync(new URL(p, root), 'utf8')
-const MODERN = ['cat', 'ghost', 'pig', 'sheep', 'hamster', 'sloth']
+const MODERN = ['cat', 'ghost', 'pig', 'sheep', 'hamster', 'sloth', 'doll_red', 'doll_gray', 'doll_plum']
 const BASE5 = ['neutral', 'happy', 'thinking', 'surprised', 'grateful']
 const SPECIAL3 = ['sleepy', 'curious', 'shy']
 const BLINKS = ['blink1', 'blink2', 'blink3', 'blinkhalf', 'blinkclosed']
+const RASTER_ONLY = new Set(['doll_red', 'doll_gray', 'doll_plum'])
 
 test('modern companion contract: every shape has 5 base + 3 special + 5 blink frames', () => {
   for (const shape of MODERN) {
+    const exts = RASTER_ONLY.has(shape) ? ['png'] : ['svg', 'png']
     for (const mood of [...BASE5, ...SPECIAL3]) {
-      for (const ext of ['svg', 'png']) {
+      for (const ext of exts) {
         assert.ok(existsSync(new URL(`lib/overlay/assets/companion-${shape}-${mood}.${ext}`, root)),
           `missing companion-${shape}-${mood}.${ext}`)
       }
     }
     for (const b of BLINKS) {
-      for (const ext of ['svg', 'png']) {
+      for (const ext of exts) {
         assert.ok(existsSync(new URL(`lib/overlay/assets/companion-${shape}-${b}.${ext}`, root)),
           `missing companion-${shape}-${b}.${ext}`)
       }
@@ -89,6 +91,52 @@ test('V2 signature actions aligned with V3: each has 12 idle + 22 long + 2 drag 
   assert.equal(durations.pig.length, 12)
   assert.ok(durations.cat.reduce((a, b) => a + b, 0) > 1000 && durations.cat.reduce((a, b) => a + b, 0) < 1300)
   assert.ok(read('scripts/build-v2-signature.mjs').includes('V2「奶白软团三只」补齐'))
+})
+
+test('V4 玩偶系列 · 垂耳兔: three dolls, 27 delivered frames each, six shared symbols', () => {
+  const V4 = ['doll_red', 'doll_gray', 'doll_plum']
+  const base = ['neutral', 'happy', 'thinking', 'surprised', 'grateful', 'sleepy', 'curious', 'shy']
+  for (const shape of V4) {
+    assert.ok(existsSync(new URL(`lib/overlay/assets/companion-${shape}-neutral.png`, root)), `missing ${shape} neutral`)
+    for (const m of base) assert.ok(existsSync(new URL(`lib/overlay/assets/companion-${shape}-${m}.png`, root)), `missing ${shape} ${m}`)
+    for (const b of BLINKS) assert.ok(existsSync(new URL(`lib/overlay/assets/companion-${shape}-${b}.png`, root)), `missing ${shape} ${b}`)
+    for (let i = 1; i <= 6; i++) {
+      assert.ok(existsSync(new URL(`lib/overlay/assets/companion-${shape}-idle${i}.png`, root)), `missing ${shape} idle${i}`)
+      assert.ok(existsSync(new URL(`lib/overlay/assets/companion-${shape}-long${i}.png`, root)), `missing ${shape} long${i}`)
+    }
+    for (const d of ['dragL', 'dragR']) assert.ok(existsSync(new URL(`lib/overlay/assets/companion-${shape}-${d}.png`, root)), `missing ${shape} ${d}`)
+  }
+  for (const k of ['thinking', 'happy', 'surprised', 'grateful', 'sleepy', 'curious']) {
+    assert.ok(existsSync(new URL(`lib/overlay/assets/emotion-v4-${k}.png`, root)), `missing emotion-v4-${k}.png`)
+  }
+  const cs = read('lib/overlay/Overlay.cs')
+  assert.ok(cs.includes('shapeKey == "doll_red" || shapeKey == "doll_gray" || shapeKey == "doll_plum"'))
+  assert.ok(cs.includes('static readonly int[] DOLL_IDLE_MS = { 150, 170, 200, 220, 200, 160 };'))
+  assert.ok(cs.includes('static readonly int[] DOLL_LONG_MS = { 250, 300, 400, 500, 450, 300 };'))
+  assert.ok(cs.includes('IsV4ShapeKey(cfgCompanionShape) ? DOLL_IDLE_MS'))
+  assert.ok(cs.includes('emotionSymbolsV4'))
+  assert.ok(cs.includes('emotion-v4-'))
+  assert.ok(cs.includes('colorKey == "original" || IsV4ShapeKey(shapeKey)'))
+  const idx = read('index.js')
+  assert.ok(idx.includes("'doll_red', 'doll_gray', 'doll_plum'"))
+  const head = read('client.src/00-head.js')
+  assert.ok(head.includes("id: 'doll_red', name: '垂耳兔'"))
+  assert.ok(head.includes("id: 'doll_gray', name: '垂耳兔'"))
+  assert.ok(head.includes("id: 'doll_plum', name: '垂耳兔'"))
+  assert.ok(head.includes('三只戴着垂耳兔帽兜的小布偶，一只眼睛藏在刘海后面，抱着膝盖坐成一小团，安静地待在那里...'))
+  const settings = read('client.src/40-settings.js')
+  assert.ok(settings.includes("v4 形象 · 玩偶系列"))
+  assert.ok(settings.includes("玩偶系列保留原画配色，不支持调色。"))
+  assert.ok(settings.includes('if (DOLL_SHAPE_IDS.includes(props.shapeId)) { setUrl(props.src); return undefined }'))
+  const dollGate = settings.indexOf('...(isDollShape ? [')
+  assert.ok(dollGate > settings.indexOf("'形象款式'"), 'V4 no-color gate must not hide the shape chooser')
+  assert.ok(dollGate < settings.indexOf("'配色主题'"), 'V4 no-color gate must start at the palette section')
+  const v4pre = read('client.src/11-v4-previews.js')
+  const m = v4pre.match(/const COMPANION_PREVIEWS_V4 = (.*)\n/)
+  const previews = JSON.parse(m[1])
+  for (const shape of V4) assert.deepEqual(Object.keys(previews[shape]), ['original'])
+  const cl = read('client.js')
+  assert.ok(cl.includes('玩偶系列') && cl.includes('垂耳兔') && cl.includes('doll_red'))
 })
 
 test('cat settings previews are regenerated from the new v9 neutral (not the stale old-cat thumbnail)', async () => {

@@ -59,8 +59,8 @@ test('V3 idle signature frames + drag soft-lag frames exist', () => {
 
 test('V3 assets are wired into the modern-shape lists (host + overlay + client)', () => {
   const idx = read('index.js')
-  assert.match(idx, /MODERN_COMPANION_SHAPES = new Set\(\['cat', 'ghost', 'pig', 'sheep', 'hamster', 'sloth'\]\)/)
-  assert.match(idx, /companionShape: z\.union\(\['blob', 'star', 'cloud', 'cat', 'ghost', 'pig', 'sheep', 'hamster', 'sloth'\]\)/)
+  assert.match(idx, /MODERN_COMPANION_SHAPES = new Set\(\['cat', 'ghost', 'pig', 'sheep', 'hamster', 'sloth', 'doll_red', 'doll_gray', 'doll_plum'\]\)/)
+  assert.match(idx, /companionShape: z\.union\(\['blob', 'star', 'cloud', 'cat', 'ghost', 'pig', 'sheep', 'hamster', 'sloth', 'doll_red', 'doll_gray', 'doll_plum'\]\)/)
   const cs = read('lib/overlay/Overlay.cs')
   assert.match(cs, /IsModernShapeKey[\s\S]*?shapeKey == "sheep"[\s\S]*?shapeKey == "hamster"[\s\S]*?shapeKey == "sloth"/)
   const cl = read('client.js')
@@ -126,5 +126,5 @@ test('V3-specific emotion symbols exist and are wired separately', () => {
   const cs = read('lib/overlay/Overlay.cs')
   assert.ok(cs.includes('emotionSymbolsV3'))
   assert.ok(cs.includes('emotion-v3-thinking.png'))
-  assert.ok(cs.includes('IsV3ShapeKey(cfgCompanionShape) ? emotionSymbolsV3 : emotionSymbols'))
+  assert.ok(cs.includes('IsV3ShapeKey(cfgCompanionShape) ? emotionSymbolsV3 : (IsV4ShapeKey(cfgCompanionShape) ? emotionSymbolsV4 : emotionSymbols)'))
 })
