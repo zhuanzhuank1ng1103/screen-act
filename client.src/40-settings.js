@@ -272,9 +272,8 @@ const avg = (r + g + b) / 3, warm = r - b, w = Math.max(0, Math.min(1, (avg - 12
         else customColorTimerRef.current = setTimeout(commit, 60)
       }
       const isDollShape = DOLL_SHAPE_IDS.includes(String(value.companionShape || 'blob'))
-      const palette = isDollShape
-        ? { ...COMPANION_PALETTES[0], id: 'original', name: '原色', desc: '' }
-        : (value.companionColor === 'custom' ? { id: 'custom', name: '自选色', desc: '你刚刚调出来的颜色。', body: _customHex, glow: _customHex } : (COMPANION_PALETTES.find((p) => p.id === value.companionColor) || COMPANION_PALETTES[0]))
+      const paletteId = isDollShape && value.companionColor === 'custom' ? 'original' : value.companionColor
+      const palette = paletteId === 'custom' ? { id: 'custom', name: '自选色', desc: '你刚刚调出来的颜色。', body: _customHex, glow: _customHex } : (COMPANION_PALETTES.find((p) => p.id === paletteId) || COMPANION_PALETTES[0])
       const sessionOptions = [
         h('option', { value: '', key: '__none' }, '未接入'),
         ...sessions.items.map((s) => h('option', { value: s.sessionId, key: s.sessionId },
@@ -456,7 +455,7 @@ const avg = (r + g + b) / 3, warm = r - b, w = Math.max(0, Math.min(1, (avg - 12
       const _previewFilter = isDollShape ? '' : _filterForShape(shape.id)
       const lookPreview = isDollShape ? shapePalettePreview.original : (shapePalettePreview[palette.id === 'custom' ? 'original' : palette.id] || COMPANION_PREVIEWS.blob.original)
       const lookCard = h('section', { className: 'sa-card', id: 'sa-look' },
-        sectionHead('01', '小伙伴的形象', '它最早是一颗带小泪滴的绿色圆团。现在有十二位小伙伴（v1 / v2 / v3 / v4 玩偶系列）；前九位有六套主打色，玩偶系列保留原色——最初的样子，一直留在第一格，随时可以回来。'),
+        sectionHead('01', '小伙伴的形象', '它最早是一颗带小泪滴的绿色圆团。现在有十二位小伙伴（v1 / v2 / v3 / v4 玩偶系列）；前九位有六套主打色，玩偶系列保留原画配色、可以单独调光效颜色——最初的样子，一直留在第一格，随时可以回来。'),
         h('div', {
           className: 'sa-look-stage' + (value.reduceMotion ? ' quiet' : ''),
           style: { '--sa-palette-body': palette.body, '--sa-palette-glow': palette.glow },
@@ -508,7 +507,7 @@ const avg = (r + g + b) / 3, warm = r - b, w = Math.max(0, Math.min(1, (avg - 12
                           'aria-pressed': s.id === shape.id,
                           'aria-label': '形象款式：' + s.name,
                           disabled,
-                          onClick: () => { setField('companionShape', s.id); if (DOLL_SHAPE_IDS.includes(s.id)) setField('companionColor', 'original') },
+                          onClick: () => { setField('companionShape', s.id); if (DOLL_SHAPE_IDS.includes(s.id) && value.companionColor === 'custom') setField('companionColor', 'original') },
                         },
                           (value.companionColor === 'custom' && !DOLL_SHAPE_IDS.includes(s.id)) ? h(TintPreview, { className: 'sa-shape-img', src: ((COMPANION_PREVIEWS[s.id] || COMPANION_PREVIEWS.blob || {})['original']) || COMPANION_PREVIEWS.blob.original, shapeId: s.id, hex: _customHex, alt: '' }) : h('img', {
                             className: 'sa-shape-img',
@@ -525,7 +524,26 @@ const avg = (r + g + b) / 3, warm = r - b, w = Math.max(0, Math.min(1, (avg - 12
                     ]
                   })(),
                   ...(isDollShape ? [
-                    h('p', { className: 'sa-desc', key: 'doll-color-note' }, '玩偶系列保留原画配色，不支持调色。'),
+                    h('div', { className: 'sa-subhead', key: 'doll-glow-head' },
+                      h('span', { className: 'sa-subhead-title' }, '光效颜色 · 主打色'),
+                      value.companionColor !== 'original'
+                        ? h('button', { type: 'button', className: 'sa-linkbtn', disabled, onClick: () => setField('companionColor', 'original') }, '恢复初始光效')
+                        : null,
+                    ),
+                    h('div', { className: 'sa-swatches sa-glowboard', role: 'group', 'aria-label': '玩偶系列光效颜色', key: 'doll-glow-swatches' },
+                      ...COMPANION_PALETTES.map((p) => h('button', {
+                        type: 'button', key: p.id,
+                        className: 'sa-swatch' + (p.id === palette.id ? ' active' : ''),
+                        'aria-pressed': p.id === palette.id,
+                        'aria-label': '光效颜色：' + p.name,
+                        disabled,
+                        onClick: () => setField('companionColor', p.id),
+                      },
+                        h('span', { className: 'sa-swatch-dot', style: { background: 'radial-gradient(circle at 35% 30%, #fff 0%, ' + p.glow + ' 45%, ' + p.body + ' 100%)' } }),
+                        h('span', { className: 'sa-swatch-name' }, p.name),
+                      )),
+                    ),
+                    h('p', { className: 'sa-desc', key: 'doll-glow-note' }, '光效板只调整身后的光晕颜色；三只垂耳兔的原画配色不变。'),
                   ] : [
                   h('div', { className: 'sa-subhead', key: 'palette-head' },
                     h('span', { className: 'sa-subhead-title' }, '配色主题'),
@@ -554,7 +572,7 @@ const avg = (r + g + b) / 3, warm = r - b, w = Math.max(0, Math.min(1, (avg - 12
           h('input', { type: 'color', className: 'sa-palette-color', value: _customHex, disabled, 'aria-label': '自选颜色', onChange: e => queueCustomColor(e.target.value, false) }),
         ),
         ]),
-        h('p', { className: 'sa-desc' }, 'v1、v2 与 v3 的形象都可以换配色和光效；换色只改形象本体与光晕，眼睛、泪滴以及思考、开心、惊讶等状态表情都保持原样。v4 玩偶系列保留原画配色，不支持调色，光效仍可调。'),
+        h('p', { className: 'sa-desc' }, 'v1、v2 与 v3 的形象都可以换配色和光效；换色只改形象本体与光晕，眼睛、泪滴以及思考、开心、惊讶等状态表情都保持原样。v4 玩偶系列保留原画配色，不调本体颜色；用上面的光效板单独调光晕。'),
         ),
 
         h(Row, {
@@ -592,7 +610,7 @@ const avg = (r + g + b) / 3, warm = r - b, w = Math.max(0, Math.min(1, (avg - 12
         }),
         h(Row, {
           label: '环绕光晕',
-          desc: '小伙伴身后那圈柔光，会自动跟着配色变色；也可以关掉。',
+          desc: isDollShape ? '小伙伴身后那圈柔光，颜色跟上面的光效板走；也可以关掉。' : '小伙伴身后那圈柔光，会自动跟着配色变色；也可以关掉。',
           disabled,
           control: h('select', {
             className: 'sa-select', 'aria-label': '环绕光晕', disabled,

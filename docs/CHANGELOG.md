@@ -4,12 +4,13 @@
 
 ## 未发布（2026-12-20，本地）
 
+- **V4「玩偶系列 · 垂耳兔」光效颜色板**：V4 选中后，原来配色主题消失的位置现在是「光效颜色 · 主打色」板——六个主打色光效（初代色 / 雾紫 / 樱花粉 / 云朵白 / 薄荷绿 / 可可棕）。点选只改 `companionColor` 背后的 halo/shadow 光效颜色，`GetCompanionBitmap` 对 V4 仍直接返回原画，不 tint；没有自选色 Q 版调色板。若从 V3 的自选色切来会回到 original；从其他主打色切来则沿用为光效色。原来的“玩偶系列保留原画配色，不支持调色”提示换成“光效板只调整身后的光晕颜色；三只垂耳兔的原画配色不变。” 环境光晕下拉文案在 V4 也跟光效板走。
 - **小伙伴大小上限 180% → 240%**：设置页数字输入允许 70–240（文案/aria-label/失焦钳制同步），host `readUiConfig` 与 overlay `csize` 的钳制一起放到 2.4。仍是最小 70%。
 - **V4「玩偶系列 · 垂耳兔」接入三只新伙伴**：
   - 形象：`doll_red`（红毛衣 / 黑袜）、`doll_gray`（金发灰黑毛衣 / 白袜）、`doll_plum`（芋泥紫发白毛衣 / 暗红袜），UI 显示名 `垂耳兔`，tag 为「玩偶系列 · 红毛衣 / 灰黑毛衣 / 白毛衣」；描述统一为「三只戴着垂耳兔帽兜的小布偶，一只眼睛藏在刘海后面，抱着膝盖坐成一小团，安静地待在那里...」。
   - 素材：交图 A–F 全量缩到 256px，每只 27 帧 = 8 表情 + 5 眨眼 + `idle1..6` + `long1..6` + `dragL/dragR`；三只共 81 张。6 枚共用符号收为 `emotion-v4-{thinking,happy,surprised,grateful,sleepy,curious}.png`。生成器 `scripts/build-doll-v4-assets.mjs`，预览写 `client.src/11-v4-previews.js`（V4 只有 original 预览）。
   - V4 走现代代际同一套互动：待机招牌（`DOLL_IDLE_MS` 6 帧约 1.1s）、长按特动（`DOLL_LONG_MS` 6 帧铺满 2.2s）、拖动 `dragL/R`、8 表情、5 眨眼、专属水彩情绪符号；host / Overlay / client 名单都加了三只。
-  - **V4 不支持调色**：设置页选到玩偶系列时隐藏/禁用配色主题与自选色（只显示“玩偶系列保留原画配色，不支持调色。”）；点选 V4 形象时把 `companionColor` 复位为 original；Overlay 的 `GetCompanionBitmap` 对 V4 直接返回原画，不做 tint；预览只用 original。其它 V2/V3 换色行为不变。
+  - **V4 本体不调色**：Overlay 的 `GetCompanionBitmap` 对 V4 直接返回原画，不做 tint；预览只用 original。配色主题的位置后续换成 V4 专属光效板（见顶部最新条目），其它 V2/V3 换色行为不变。
   - 设置页 v4 页标题「v4 形象 · 玩偶系列」；小伙伴总数文案改十二位；README / README.dev / DETAIL 同步。测试：`test_companion_contract.mjs` 增加 V4 合同；`npm test` 97 pass、`npm run check` 81 files 0 failed。
   - 修复（实机发现）：最初把“V4 不调色”的条件写早了一段，选中 V4 后连「形象款式」一起被藏掉（换不了小伙伴，也回不到有调色板的旧形象）。现在条件只包住配色主题，形象款式 pager / 卡片始终显示；测试加了位置断言防止再写早。实机验证：V4 选中时三张垂耳兔卡片和前后翻页都在、配色区只剩“不支持调色”提示；选回 V3 小羊团后配色控件恢复，再选回 V4 红毛衣正常。
 - **V2「奶白软团三只」补齐 V3 同款互动招牌**：
