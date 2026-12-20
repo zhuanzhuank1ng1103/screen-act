@@ -36,7 +36,7 @@ test('V2 three special expressions are wired: pet uses shy, drag uses signature/
   assert.ok(cs.includes('else if (IsV2Companion() && dragVelX < -140) moodOverride = "dragL";'), 'V2 drag should reach dragL')
   assert.ok(cs.includes('else moodOverride = "curious";'), 'V2 slow drag should reach curious')
   const idx = read('index.js')
-  assert.ok(idx.includes("setCompanionMood('curious', 1200)"))
+  assert.ok(idx.includes('curiousLead?.userMessage({ thanks })'))
   assert.ok(idx.includes("else if (MODERN_COMPANION_SHAPES.has(readUiConfig().companionShape)) {"))
   assert.equal(idx.includes('V3_COMPANION_SHAPES'), false, 'special mood triggers should not be V3-only any more')
 })
@@ -158,14 +158,20 @@ test('companion size range is 120–240% in settings, host clamp and overlay csi
   assert.ok(cl.includes('范围 120–240（默认 120）'))
 })
 
-test('thinking emotion symbol: all modern shapes share one persistent rule and are not overwritten by curious TTL', () => {
+test('thinking emotion symbol: all modern shapes persist after a 2s curious lead', () => {
   const cs = read('lib/overlay/Overlay.cs')
   assert.ok(cs.includes('if (k == "thinking") { emotionKey = k; emotionStart = DateTime.Now; emotionUntil = DateTime.MaxValue; return; }'))
   assert.ok(cs.includes('if (!IsModernShapeKey(cfgCompanionShape)) { emotionKey = ""; return; }'))
   const idx = read('index.js')
-  assert.ok(idx.includes("let lastCompanionMoodSent = 'neutral'"))
-  assert.ok(idx.includes('if (ok) lastCompanionMoodSent = mood'))
-  assert.ok(idx.includes("lastCompanionMoodSent !== 'thinking') setCompanionMood('curious', 1200)"))
+  assert.ok(idx.includes("import { createCuriousLead } from './lib/curious-lead.mjs'"))
+  assert.ok(idx.includes('curiousLead = createCuriousLead({ setMood: (mood) => setCompanionMood(mood) })'))
+  assert.ok(idx.includes('if (curiousLead) curiousLead.cancelPending()'), 'any other mood cancels the pending switch')
+  assert.ok(idx.includes('curiousLead?.turnStart()'), 'turn/start uses the lead state machine')
+  assert.ok(idx.includes('curiousLead?.ensureThinking()'), 'auto-status running uses the lead state machine')
+  assert.ok(idx.includes('curiousLead?.turnEnd()'), 'turn/end cancels pending thinking and resets the per-turn slot')
+  assert.ok(idx.includes('if (modern) curiousLead?.userMessage({ thanks })'))
+  assert.equal(idx.includes('lastCompanionMoodSent'), false, 'the old guard that killed curious is gone')
+  assert.equal(idx.includes("setCompanionMood('curious', 1200)"), false, 'curious is no longer a 1.2s TTL replacement for thinking')
 })
 
 test('new-install baseline is the V4 red-sweater 垂耳兔 at 120%', () => {

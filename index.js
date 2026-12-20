@@ -14,6 +14,7 @@ import { zipStore } from './lib/diag-zip.mjs'
 import { recordVoice, playWav } from './lib/voice.mjs'
 import { createInterruptGate } from './lib/interrupt-gate.mjs'
 import { statusPhraseForEvent, createStatusPhraseGate } from './lib/status-phrases.mjs'
+import { createCuriousLead } from './lib/curious-lead.mjs'
 import * as takeoverTrace from './lib/takeover-trace.mjs'
 import { classifyError } from './lib/error-classify.mjs'
 import { readFile, writeFile, unlink } from 'node:fs/promises'
@@ -287,17 +288,19 @@ let lastGratefulAt = 0
 // 过程态 thinking 由 turn/start、turn/end 管；happy/surprised/grateful 是瞬间情绪，到点回 neutral（待机）。
 let moodDirectorTimer = null
 let moodDirectorGen = 0
-let lastCompanionMoodSent = 'neutral'
+let curiousLead = null
 let pendingGratefulAt = 0
 let autoIdleSince = 0
 let autoSleepySent = false
 function setCompanionMood(mood, ttlMs = 0) {
   try {
+    // 任何别的心情指令都先取消「好奇 → 思考」的待切定时器；旧定时器不能在
+    // turn/end 或手动 mood 之后，再把小人翻回 thinking。
+    if (curiousLead) curiousLead.cancelPending()
     if (!MODERN_COMPANION_SHAPES.has(readUiConfig().companionShape)) return false
     if (moodDirectorTimer) { clearTimeout(moodDirectorTimer); moodDirectorTimer = null }
     const gen = ++moodDirectorGen
     const ok = sendOverlay('MOOD ' + mood)
-    if (ok) lastCompanionMoodSent = mood
     if (ttlMs > 0) {
       moodDirectorTimer = setTimeout(() => {
         if (gen !== moodDirectorGen) return
@@ -308,6 +311,7 @@ function setCompanionMood(mood, ttlMs = 0) {
     return ok
   } catch { return false }
 }
+curiousLead = createCuriousLead({ setMood: (mood) => setCompanionMood(mood) })
 let permissionCatalogAt = 0
 let questionGate = null
 let approvalGate = null
@@ -2570,19 +2574,29 @@ function writeCuaEvidence(ev) {
     writeFileSync(p, JSON.stringify(ev), 'utf8')
   } catch { }
 }
+let autoSelfCheckTimer = null
 function scheduleAutoSelfCheck() {
+  // 单元测试会用假 ctx 反复 apply()；自动自检不是测试要跑的东西。
+  // 旧实现留下一个 3 秒后触发的定时器：测试清理后 screenConfig=null → autoStart 回退
+  // 成 true → runSelfCheck 里 ensureAutoOverlay() 真的拉起一份 repo 资产 overlay，还会
+  // 往它发“自检有 N 项要注意”。这正是 npm test 时桌面多出小人并卡住的原因。
+  if (process.env.NODE_TEST_CONTEXT) return
+  if (!readUiConfig().autoStart) return
   const marker = autoCheckMarkerPath()
   try { const m = JSON.parse(readFileSync(marker, 'utf8')); if (m && m.version === PLUGIN_VERSION) return } catch { }
-  const timer = setTimeout(async () => {
+  autoSelfCheckTimer = setTimeout(async () => {
+    autoSelfCheckTimer = null
+    if (!screenHostCtx) return
     try {
       const report = await runSelfCheck(null)
+      if (!screenHostCtx) return
       const warned = (report.checks || []).filter((c) => c.status !== 'ok').length
       try { mkdirSync(dirname(marker), { recursive: true }); writeFileSync(marker, JSON.stringify({ version: PLUGIN_VERSION, at: new Date().toISOString(), ok: report.ok, summary: report.summary })) } catch { }
       const actionable = (report.checks || []).filter((c) => c.status === 'fail' || (c.status === 'warn' && !/还不能判断|拿不到当前模型路由/.test(String(c.detail || ''))))
       if (report.ok === false || actionable.length > 0) { try { sendOverlay('STATUS warn|自检有 ' + actionable.length + ' 项要注意 · 去设置里看下一步') } catch { } }
     } catch (error) { noteError('autoSelfCheck', error) }
   }, 3000)
-  if (timer && typeof timer.unref === 'function') timer.unref()
+  if (autoSelfCheckTimer && typeof autoSelfCheckTimer.unref === 'function') autoSelfCheckTimer.unref()
 }
 
 function sendJson(res, status, data) {
@@ -3375,7 +3389,8 @@ async function pollAutoStatus() {
       const wasRunning = autoStateLastKey.startsWith('1|')
       autoStateLastKey = key
       sendOverlay(`BUSY ${running ? 1 : 0}|${q}`)
-      if (running && !wasRunning && MODERN_COMPANION_SHAPES.has(readUiConfig().companionShape)) setCompanionMood('thinking')
+      // 新消息的 curious 2 秒还在走时，别被轮询提前切成 thinking；让它到点自己切。
+      if (running && !wasRunning && MODERN_COMPANION_SHAPES.has(readUiConfig().companionShape)) curiousLead?.ensureThinking()
       scheduleDrawerPush(0)
     }
   } catch { /* 轮询失败静默，下一拍再试 */ } finally {
@@ -3558,6 +3573,8 @@ function scheduleOverlayRestart() {
 
 async function ensureAutoOverlay() {
   try {
+    // 插件已卸载/重载，或测试 cleanup 之后，迟到的异步回调不能再拉起 overlay。
+    if (!screenHostCtx) return
     if (!readUiConfig().autoStart) return
     if (overlayStatus().running) { applyOverlayConfig(); startAutoStatus(); return }
     await startOverlay({ log: false, onEvent: (line) => handleOverlayEvent(line, null), onExit: () => scheduleOverlayRestart() })
@@ -3697,11 +3714,12 @@ export function apply(ctx, config) {
       if (t === 'turn/end' && streamFollow.owner === ownerSession && streamFollow.text) {
         streamFollow.text = ''
       }
-      if (t === 'turn/start') { try { autoIdleSince = 0; autoSleepySent = false; setCompanionMood('thinking') } catch { } }
+      if (t === 'turn/start') { try { autoIdleSince = 0; autoSleepySent = false; curiousLead?.turnStart() } catch { } }
       if (t === 'turn/end') {
         agentStreamText = ''; agentStreamOwner = ''
         try {
           autoIdleSince = 0; autoSleepySent = false
+          curiousLead?.turnEnd()
           const rk = String(event.data?.reason?.kind || '')
           const thanks = pendingGratefulAt > 0 && Date.now() - pendingGratefulAt < 120000
           pendingGratefulAt = 0
@@ -3714,12 +3732,13 @@ export function apply(ctx, config) {
         try {
           autoIdleSince = 0; autoSleepySent = false
           const ut = _contentText(event.data)
-          if (/谢谢|感谢|辛苦|太棒|好棒|真棒|喜欢|爱你/.test(ut) && MODERN_COMPANION_SHAPES.has(readUiConfig().companionShape)) {
+          const modern = MODERN_COMPANION_SHAPES.has(readUiConfig().companionShape)
+          const thanks = /谢谢|感谢|辛苦|太棒|好棒|真棒|喜欢|爱你/.test(ut)
+          if (modern) curiousLead?.userMessage({ thanks })
+          if (thanks && modern) {
             lastGratefulAt = Date.now(); pendingGratefulAt = Date.now()
           } else {
             pendingGratefulAt = 0
-            // 收到新消息的一瞬先好奇；但 turn/start 的 thinking 已到时，不能再被 curious 的 TTL 顶掉。
-            if (MODERN_COMPANION_SHAPES.has(readUiConfig().companionShape) && lastCompanionMoodSent !== 'thinking') setCompanionMood('curious', 1200)
           }
         } catch { }
       }
@@ -3869,6 +3888,8 @@ export function apply(ctx, config) {
       if (overlayRestartTimer) { clearTimeout(overlayRestartTimer); overlayRestartTimer = null }
       if (overlayHeartbeatTimer) { clearInterval(overlayHeartbeatTimer); overlayHeartbeatTimer = null }
       if (overlayRestartStableTimer) { clearTimeout(overlayRestartStableTimer); overlayRestartStableTimer = null }
+      if (autoSelfCheckTimer) { clearTimeout(autoSelfCheckTimer); autoSelfCheckTimer = null }
+      try { curiousLead?.turnEnd() } catch { }
       overlayRestartAttempts = 0
       stopOwnerWatch()
       stopAutoStatus()

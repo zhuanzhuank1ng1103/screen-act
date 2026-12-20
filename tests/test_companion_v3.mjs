@@ -73,14 +73,15 @@ test('V3 assets are wired into the modern-shape lists (host + overlay + client)'
 
 test('foundation: moodDirector is the single host outlet and has TTLs', () => {
   const idx = read('index.js')
+  const curiousLead = read('lib/curious-lead.mjs')
   assert.match(idx, /function setCompanionMood\(mood, ttlMs = 0\)/)
   assert.equal((idx.match(/sendOverlay\('MOOD /g) || []).length, 1, 'only setCompanionMood should send raw MOOD')
-  assert.ok(idx.includes("setCompanionMood('thinking')"))
+  assert.ok(curiousLead.includes("setMood('thinking')"))
   assert.ok(idx.includes("setCompanionMood(thanks ? 'grateful' : 'happy', thanks ? 1600 : 3000)"))
   assert.ok(idx.includes("setCompanionMood('surprised', 1200)"))
   assert.ok(idx.includes("setCompanionMood(thanks ? 'grateful' : 'happy'"))
   assert.ok(idx.includes('pendingGratefulAt'))
-  assert.ok(idx.includes("setCompanionMood('curious', 1200)"))
+  assert.ok(idx.includes("import { createCuriousLead } from './lib/curious-lead.mjs'"))
   assert.ok(idx.includes("setCompanionMood('sleepy')"))
 })
 

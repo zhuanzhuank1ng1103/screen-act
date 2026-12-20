@@ -5,7 +5,7 @@ window.__ModuleLoader__.load({
     const h = React.createElement
     const PACKAGE = 'dsh-screen-act'
     const NS = 'screen-act'
-    const SCREEN_ACT_VERSION = '0.67.0'
+    const SCREEN_ACT_VERSION = '0.67.1'
 
     const DEFAULTS = {
       autoStart: true,

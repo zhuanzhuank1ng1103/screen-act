@@ -2,6 +2,12 @@
 
 > **对账提醒（2026-12-19）**：本文件是追加式开发记录，不是现状验收单。早期条目之间、早期条目与当前源码之间可能有冲突——例如 T01 任务数、T02 阈值、B4/B6 的“未做/已做”、B3 的颜色文案、复用的 B 编号、旧的大小上限和旧光效说法，都只能当历史线索。现状只以前源码、`npm test` 当前输出和实机证据为准；未在最新条目里写清“怎么验的”，就不能按已验收引用。
 
+## 0.67.1 — 2026-12-20
+
+- **修复「好奇」情绪符号触发不合理、正常流程看不到**：0.67.0 为了防止好奇顶掉 thinking 加了 `lastCompanionMoodSent !== 'thinking'`，但 DSH 实际事件顺序是 `turn/start` 先到，新消息事件到的时候条件永远不成立，`curious` 被直接跳过。现在新增 `lib/curious-lead.mjs`：每轮第一条普通 `user/message` 先显示 `curious` **2 秒**，再自动切 `thinking` 并常驻到这一轮结束；同一轮后续消息不再重复好奇。含「谢谢/感谢/辛苦/太棒/好棒/真棒/喜欢/爱你」的消息照旧不闪好奇，正常完成时用 `grateful` 收尾。`turn/end` 或任何其它心情会取消待切的 `thinking`，自动状态 poll、乱序的 message-first、overlay 未运行也不会打断或留下幽灵定时器。V2 / V3 / V4 共用，V1 不变。
+- **修复思考/跑测试时桌面闪「自检有 N 项要注意」并多出测试小人**：根因是 `scheduleAutoSelfCheck()` 在测试里反复调用 `apply()` 时也排了 3 秒后的自动自检，且插件 cleanup 没清掉这个定时器、版本 bump 后 `auto-check.json` 又是旧版本；测试清理后 `screenConfig=null` 让 `autoStart` 回退默认 `true`，迟到的自检调用 `ensureAutoOverlay()` 用**仓库资产**真的拉起 overlay（一份或几份），再向它发自检状态，并且子进程句柄把 `node --test` worker 挂住不退出。现在：测试进程（`NODE_TEST_CONTEXT`）不排自动自检；`autoStart=false` 不排；cleanup 清掉 `autoSelfCheckTimer`；异步自检醒来的第一刻以及 `ensureAutoOverlay()` 都要求 `screenHostCtx` 还在，卸载/重载后的迟到回调不能再启动 overlay。把旧 marker 删掉重跑全量测试验证：不生成 marker、不新增 overlay、不再卡住。
+- **验证**：`npm test` **110 pass / 0 fail**（约 8s，清理 marker 后重跑）；`npm run check` 通过；测试期间始终只有 1 个正式 overlay（本地插件资产），结束后无残留 worker。新增测试含真实 `turn/start` + `user/message` 回调的时序验证：thinking → curious 2s → thinking 常驻，同轮后续消息不重启好奇。
+
 ## 0.67.0 — 2026-12-20
 
 - **新增 V4「玩偶系列 · 垂耳兔」**：三只戴垂耳兔帽兜的小布偶——红毛衣（`doll_red`）、灰黑毛衣（`doll_gray`）、白毛衣（`doll_plum`）。每只 27 帧：8 表情 + 5 眨眼 + `idle1..6` + `long1..6` + `dragL/dragR`，三只共 81 张 + 6 枚共用 `emotion-v4-*` 水彩情绪符号。描述统一为「三只戴着垂耳兔帽兜的小布偶，一只眼睛藏在刘海后面，抱着膝盖坐成一小团，安静地待在那里...」。设置页新增 v4 页「v4 形象 · 玩偶系列」；**新的下载默认就是红毛衣垂耳兔（`doll_red`）、大小 120%**，之前保存过形象/大小的老用户仍按自己的配置。生成器 `scripts/build-doll-v4-assets.mjs`。

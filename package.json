@@ -1,6 +1,6 @@
 {
   "name": "dsh-screen-act",
-  "version": "0.67.0",
+  "version": "0.67.1",
   "type": "module",
   "description": "screen-act gives DeepSeek Harness desktop perception: zero-token local OCR reads on-screen text into precise coordinates (find buttons, read dialogs, confirm whether a click worked), while DSH official CUA does the clicking and typing. Together you can ask: “Open Calculator and work out 123 × 456” or “Type this into the search box on this page, hit Search, and read me the first result.” Many expressive companions have joined — from the original little blob to the new doll series — with adjustable style, size and glow. Also includes colour-coded status glow, non-clicking paw hints, and a floating conversation panel with synced questions and approvals, collapsible queued messages, and dismissible review cards.",
   "engines": {
@@ -52,7 +52,7 @@
   },
   "homepage": "https://github.com/zhuanzhuank1ng1103/screen-act#readme",
   "scripts": {
-    "test": "node --test tests/test_coords.mjs tests/test_ocr_snapshot.mjs tests/test_client_build.mjs tests/test_overlay_protocol.mjs tests/test_config_schema.mjs tests/test_voice_manifest.mjs tests/test_voice_status_text.mjs tests/test_diag_zip.mjs tests/test_bench_stats.mjs tests/test_ocr_incremental.mjs tests/test_interrupt_gate.mjs tests/test_interrupt_wiring.mjs tests/test_takeover_trace.mjs tests/test_stability_diag.mjs tests/test_error_classify.mjs tests/test_background_completion.mjs tests/test_status_phrases.mjs tests/test_dual_gate_mirror.mjs tests/test_glow_dual.mjs tests/test_drawer_ui.mjs tests/test_rc4_fixes.mjs tests/test_check_heal.mjs tests/test_companion_v3.mjs tests/test_companion_contract.mjs",
+    "test": "node --test tests/test_coords.mjs tests/test_ocr_snapshot.mjs tests/test_client_build.mjs tests/test_overlay_protocol.mjs tests/test_config_schema.mjs tests/test_voice_manifest.mjs tests/test_voice_status_text.mjs tests/test_diag_zip.mjs tests/test_bench_stats.mjs tests/test_ocr_incremental.mjs tests/test_interrupt_gate.mjs tests/test_interrupt_wiring.mjs tests/test_takeover_trace.mjs tests/test_stability_diag.mjs tests/test_error_classify.mjs tests/test_background_completion.mjs tests/test_status_phrases.mjs tests/test_dual_gate_mirror.mjs tests/test_glow_dual.mjs tests/test_drawer_ui.mjs tests/test_rc4_fixes.mjs tests/test_check_heal.mjs tests/test_companion_v3.mjs tests/test_companion_contract.mjs tests/test_curious_lead.mjs tests/test_auto_self_check_guard.mjs",
     "build:client": "node scripts/build-client.mjs",
     "prepublishOnly": "npm run build:client && npm test && node scripts/verify-release-match.mjs",
     "verify:local": "node scripts/verify-release-match.mjs --require-local",
