@@ -223,8 +223,8 @@ class Overlay : Form
     // 设置页传下来的偏好（默认 = v0.18.3 的样子）
     string cfgGlow = "soft";
     string cfgCompanionColor = "original";
-    string cfgCompanionShape = "blob";
-    float cfgCompanionScale = 1f;
+    string cfgCompanionShape = "doll_red";
+    float cfgCompanionScale = 1.2f;
     bool cfgShowInCapture = false;
     bool cfgReduceMotion = false;
     string cfgMoodRichness = "standard";
@@ -413,6 +413,7 @@ class Overlay : Form
         if (!IsModernShapeKey(cfgCompanionShape)) { emotionKey = ""; return; }
         var symbolsForShape = IsV3ShapeKey(cfgCompanionShape) ? emotionSymbolsV3 : (IsV4ShapeKey(cfgCompanionShape) ? emotionSymbolsV4 : emotionSymbols);
         if (k == "neutral" || !symbolsForShape.ContainsKey(k)) { emotionKey = ""; return; }
+        // V2 / V3 / V4 共用：thinking 情绪符号常驻到思考结束（下一次 MOOD 把它换掉或清掉），不按形状分叉。
         if (k == "thinking") { emotionKey = k; emotionStart = DateTime.Now; emotionUntil = DateTime.MaxValue; return; }
         if (emotionKey == k && DateTime.Now < emotionUntil) return;
         DateTime last;
@@ -1567,7 +1568,7 @@ class Overlay : Form
                         else if (k == "tray") cfgTrayStatus = v == "1";
                         else if (k == "lookglow") cfgLookGlow = v == "1";
                         else if (k == "pawstyle") cfgPawStyle = "sakura";
-            else if (k == "csize") { float cs; if (float.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out cs)) cfgCompanionScale = Math.Max(0.7f, Math.Min(2.4f, cs)); }
+            else if (k == "csize") { float cs; if (float.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out cs)) cfgCompanionScale = Math.Max(1.2f, Math.Min(2.4f, cs)); }
                         else if (k == "bubblemat") cfgBubbleMaterial = v;
                         else if (k == "bubblealpha") { int ba; if (int.TryParse(v, out ba)) cfgBubbleOpacity = Math.Max(40, Math.Min(100, ba)); }
                         else if (k == "looktheme") cfgLookGlowTheme = v;

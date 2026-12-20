@@ -229,9 +229,9 @@ export const Config = z.object({
   // 圆团配色：original = 初代色（初代绿绿团 / v2 奶白，保留）。本体、各表情和光晕一起变色，眼睛/泪滴不变。
   companionColor: z.union(['original', 'ocean', 'lavender', 'peach', 'amber', 'sakura', 'cloud', 'mint', 'butter', 'cocoa', 'custom']).default('original').volatile(),
   companionCustomColor: z.string().default('#67CDB4').volatile(),
-  companionShape: z.union(['blob', 'star', 'cloud', 'cat', 'ghost', 'pig', 'sheep', 'hamster', 'sloth', 'doll_red', 'doll_gray', 'doll_plum']).default('blob').volatile(),
-  // 小伙伴整体大小：0.7–2.4 倍（100% = 默认 96px），设置页输入框用。
-  companionScale: z.number().default(1).volatile(),
+  companionShape: z.union(['blob', 'star', 'cloud', 'cat', 'ghost', 'pig', 'sheep', 'hamster', 'sloth', 'doll_red', 'doll_gray', 'doll_plum']).default('doll_red').volatile(),
+  // 小伙伴整体大小：1.2–2.4 倍（120% = 默认 96×1.2 px），设置页输入框用。
+  companionScale: z.number().default(1.2).volatile(),
   reduceMotion: z.boolean().default(false).volatile(),
   moodRichness: z.union(['standard', 'quiet']).default('standard').volatile(),
   fontSize: z.union(['standard', 'large']).default('standard').volatile(),
@@ -287,6 +287,7 @@ let lastGratefulAt = 0
 // 过程态 thinking 由 turn/start、turn/end 管；happy/surprised/grateful 是瞬间情绪，到点回 neutral（待机）。
 let moodDirectorTimer = null
 let moodDirectorGen = 0
+let lastCompanionMoodSent = 'neutral'
 let pendingGratefulAt = 0
 let autoIdleSince = 0
 let autoSleepySent = false
@@ -296,6 +297,7 @@ function setCompanionMood(mood, ttlMs = 0) {
     if (moodDirectorTimer) { clearTimeout(moodDirectorTimer); moodDirectorTimer = null }
     const gen = ++moodDirectorGen
     const ok = sendOverlay('MOOD ' + mood)
+    if (ok) lastCompanionMoodSent = mood
     if (ttlMs > 0) {
       moodDirectorTimer = setTimeout(() => {
         if (gen !== moodDirectorGen) return
@@ -3480,8 +3482,8 @@ function readUiConfig() {
     glow: ['off', 'soft', 'strong'].includes(glow) ? glow : 'soft',
     companionColor: (() => { const raw = String(cfgValue(c?.companionColor, 'original') || 'original'); const keep = ['original', 'lavender', 'sakura', 'cloud', 'mint', 'cocoa', 'custom']; const map = { ocean: 'mint', peach: 'sakura', amber: 'cocoa', butter: 'cloud' }; return keep.includes(raw) ? raw : (map[raw] || 'original') })(),
     companionCustomColor: /^#[0-9a-fA-F]{6}$/.test(String(cfgValue(c?.companionCustomColor, '#67CDB4') || '')) ? String(cfgValue(c?.companionCustomColor, '#67CDB4')) : '#67CDB4',
-    companionShape: ['blob', 'star', 'cloud', 'cat', 'ghost', 'pig', 'sheep', 'hamster', 'sloth', 'doll_red', 'doll_gray', 'doll_plum'].includes(cfgValue(c?.companionShape, 'blob')) ? cfgValue(c?.companionShape, 'blob') : 'blob',
-    companionScale: (() => { const v = Number(cfgValue(c?.companionScale, 1)); return Number.isFinite(v) ? Math.max(0.7, Math.min(2.4, Math.round(v * 100) / 100)) : 1 })(),
+    companionShape: ['blob', 'star', 'cloud', 'cat', 'ghost', 'pig', 'sheep', 'hamster', 'sloth', 'doll_red', 'doll_gray', 'doll_plum'].includes(cfgValue(c?.companionShape, 'doll_red')) ? cfgValue(c?.companionShape, 'doll_red') : 'doll_red',
+    companionScale: (() => { const v = Number(cfgValue(c?.companionScale, 1.2)); return Number.isFinite(v) ? Math.max(1.2, Math.min(2.4, Math.round(v * 100) / 100)) : 1.2 })(),
     reduceMotion: cfgValue(c?.reduceMotion, false) === true,
     moodRichness: cfgValue(c?.moodRichness, 'standard') === 'quiet' ? 'quiet' : 'standard',
     fontSize: fontSize === 'large' ? 'large' : 'standard',
@@ -3716,8 +3718,8 @@ export function apply(ctx, config) {
             lastGratefulAt = Date.now(); pendingGratefulAt = Date.now()
           } else {
             pendingGratefulAt = 0
-            // V3：收到新消息的一瞬先好奇（随即 turn/start → thinking 会自然接管）
-            if (MODERN_COMPANION_SHAPES.has(readUiConfig().companionShape)) setCompanionMood('curious', 1200)
+            // 收到新消息的一瞬先好奇；但 turn/start 的 thinking 已到时，不能再被 curious 的 TTL 顶掉。
+            if (MODERN_COMPANION_SHAPES.has(readUiConfig().companionShape) && lastCompanionMoodSent !== 'thinking') setCompanionMood('curious', 1200)
           }
         } catch { }
       }

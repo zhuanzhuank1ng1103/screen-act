@@ -96,7 +96,7 @@ const avg = (r + g + b) / 3, warm = r - b, w = Math.max(0, Math.min(1, (avg - 12
       ]
       const [shapePage, setShapePage] = React.useState(0)
       React.useEffect(() => {
-        const cur = String(value.companionShape || 'blob')
+        const cur = String(value.companionShape || 'doll_red')
         const idx = SHAPE_PAGES.findIndex((p) => p.ids.includes(cur))
         if (idx >= 0) setShapePage(idx)
       }, [value.companionShape])
@@ -106,7 +106,7 @@ const avg = (r + g + b) / 3, warm = r - b, w = Math.max(0, Math.min(1, (avg - 12
       const customColorTimerRef = React.useRef(0)
       const scaleRef = React.useRef(null)
       React.useEffect(() => {
-        const v = Number(value.companionScale) || 1
+        const v = Number(value.companionScale) || 1.2
         if (!scaleRef.current || document.activeElement !== scaleRef.current) { setScaleUi(v); setScaleText(String(Math.round(v * 100))) }
       }, [value.companionScale])
 
@@ -271,7 +271,7 @@ const avg = (r + g + b) / 3, warm = r - b, w = Math.max(0, Math.min(1, (avg - 12
         if (immediate) commit()
         else customColorTimerRef.current = setTimeout(commit, 60)
       }
-      const isDollShape = DOLL_SHAPE_IDS.includes(String(value.companionShape || 'blob'))
+      const isDollShape = DOLL_SHAPE_IDS.includes(String(value.companionShape || 'doll_red'))
       const paletteId = isDollShape && value.companionColor === 'custom' ? 'original' : value.companionColor
       const palette = paletteId === 'custom' ? { id: 'custom', name: '自选色', desc: '你刚刚调出来的颜色。', body: _customHex, glow: _customHex } : (COMPANION_PALETTES.find((p) => p.id === paletteId) || COMPANION_PALETTES[0])
       const sessionOptions = [
@@ -455,7 +455,7 @@ const avg = (r + g + b) / 3, warm = r - b, w = Math.max(0, Math.min(1, (avg - 12
       const _previewFilter = isDollShape ? '' : _filterForShape(shape.id)
       const lookPreview = isDollShape ? shapePalettePreview.original : (shapePalettePreview[palette.id === 'custom' ? 'original' : palette.id] || COMPANION_PREVIEWS.blob.original)
       const lookCard = h('section', { className: 'sa-card', id: 'sa-look' },
-        sectionHead('01', '小伙伴的形象', '它最早是一颗带小泪滴的绿色圆团。现在有十二位小伙伴（v1 / v2 / v3 / v4 玩偶系列）；前九位有六套主打色，玩偶系列保留原画配色、可以单独调光效颜色——最初的样子，一直留在第一格，随时可以回来。'),
+        sectionHead('01', '小伙伴的形象', '它最早是一颗带小泪滴的绿色圆团。现在来了许多小伙伴（v1 / v2 / v3 / v4 玩偶系列）；较早几代有六套主打色，玩偶系列保留原画配色、可以单独调光效颜色——最初的样子，一直留在第一格，随时可以回来。'),
         h('div', {
           className: 'sa-look-stage' + (value.reduceMotion ? ' quiet' : ''),
           style: { '--sa-palette-body': palette.body, '--sa-palette-glow': palette.glow },
@@ -577,19 +577,19 @@ const avg = (r + g + b) / 3, warm = r - b, w = Math.max(0, Math.min(1, (avg - 12
 
         h(Row, {
           label: '小伙伴大小',
-          desc: '调整桌面上圆团的大小。手动输入百分比，范围 70–240（默认 100）。',
+          desc: '调整桌面上圆团的大小。手动输入百分比，范围 120–240（默认 120）。',
           disabled,
           control: h('div', { style: { display: 'flex', alignItems: 'center', gap: '6px' } },
             h('input', {
               ref: scaleRef,
-              type: 'number', min: 70, max: 240, step: 5, inputMode: 'numeric',
-              value: scaleText, 'aria-label': '小伙伴大小（70 到 240 百分比）',
+              type: 'number', min: 120, max: 240, step: 5, inputMode: 'numeric',
+              value: scaleText, 'aria-label': '小伙伴大小（120 到 240 百分比）',
               disabled,
               onChange: e => {
                 const t = e.target.value
                 setScaleText(t)
                 const n = Number(t)
-                if (t.trim() !== '' && Number.isFinite(n) && n >= 70 && n <= 240) {
+                if (t.trim() !== '' && Number.isFinite(n) && n >= 120 && n <= 240) {
                   const v = Math.round(n) / 100
                   setScaleUi(v)
                   pushScale(v)
@@ -597,7 +597,7 @@ const avg = (r + g + b) / 3, warm = r - b, w = Math.max(0, Math.min(1, (avg - 12
               },
               onBlur: e => {
                 const n = Number(e.target.value)
-                const pct = (e.target.value.trim() !== '' && Number.isFinite(n)) ? Math.min(240, Math.max(70, Math.round(n))) : Math.round(scaleUi * 100)
+                const pct = (e.target.value.trim() !== '' && Number.isFinite(n)) ? Math.min(240, Math.max(120, Math.round(n))) : Math.round(scaleUi * 100)
                 setScaleText(String(pct))
                 setScaleUi(pct / 100)
                 pushScale(pct / 100)
@@ -605,7 +605,7 @@ const avg = (r + g + b) / 3, warm = r - b, w = Math.max(0, Math.min(1, (avg - 12
               onKeyDown: e => { if (e.key === 'Enter') e.currentTarget.blur() },
               style: { width: '68px' },
             }),
-            h('span', { className: 'sa-desc' }, '% · 范围 70–240'),
+            h('span', { className: 'sa-desc' }, '% · 范围 120–240'),
           ),
         }),
         h(Row, {

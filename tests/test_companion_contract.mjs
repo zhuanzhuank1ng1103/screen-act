@@ -142,20 +142,54 @@ test('V4 玩偶系列 · 垂耳兔: three dolls, 27 delivered frames each, six s
   assert.ok(cl.includes('玩偶系列') && cl.includes('垂耳兔') && cl.includes('doll_red'))
 })
 
-test('companion size cap raised to 240% in settings, host clamp and overlay csize', () => {
+test('companion size range is 120–240% in settings, host clamp and overlay csize', () => {
   const settings = read('client.src/40-settings.js')
-  assert.ok(settings.includes("范围 70–240（默认 100）"))
-  assert.ok(settings.includes('min: 70, max: 240'))
-  assert.ok(settings.includes('伙伴大小（70 到 240 百分比）'))
-  assert.ok(settings.includes('n >= 70 && n <= 240'))
-  assert.ok(settings.includes('Math.min(240, Math.max(70, Math.round(n)))'))
-  assert.ok(settings.includes('% · 范围 70–240'))
+  assert.ok(settings.includes("范围 120–240（默认 120）"))
+  assert.ok(settings.includes('min: 120, max: 240'))
+  assert.ok(settings.includes('伙伴大小（120 到 240 百分比）'))
+  assert.ok(settings.includes('n >= 120 && n <= 240'))
+  assert.ok(settings.includes('Math.min(240, Math.max(120, Math.round(n)))'))
+  assert.ok(settings.includes('% · 范围 120–240'))
   const idx = read('index.js')
-  assert.ok(idx.includes('Math.max(0.7, Math.min(2.4, Math.round(v * 100) / 100))'))
+  assert.ok(idx.includes('Math.max(1.2, Math.min(2.4, Math.round(v * 100) / 100))'))
   const cs = read('lib/overlay/Overlay.cs')
-  assert.ok(cs.includes('cfgCompanionScale = Math.Max(0.7f, Math.Min(2.4f, cs));'))
+  assert.ok(cs.includes('cfgCompanionScale = Math.Max(1.2f, Math.Min(2.4f, cs));'))
   const cl = read('client.js')
-  assert.ok(cl.includes('范围 70–240（默认 100）'))
+  assert.ok(cl.includes('范围 120–240（默认 120）'))
+})
+
+test('thinking emotion symbol: all modern shapes share one persistent rule and are not overwritten by curious TTL', () => {
+  const cs = read('lib/overlay/Overlay.cs')
+  assert.ok(cs.includes('if (k == "thinking") { emotionKey = k; emotionStart = DateTime.Now; emotionUntil = DateTime.MaxValue; return; }'))
+  assert.ok(cs.includes('if (!IsModernShapeKey(cfgCompanionShape)) { emotionKey = ""; return; }'))
+  const idx = read('index.js')
+  assert.ok(idx.includes("let lastCompanionMoodSent = 'neutral'"))
+  assert.ok(idx.includes('if (ok) lastCompanionMoodSent = mood'))
+  assert.ok(idx.includes("lastCompanionMoodSent !== 'thinking') setCompanionMood('curious', 1200)"))
+})
+
+test('new-install baseline is the V4 red-sweater 垂耳兔 at 120%', () => {
+  const idx = read('index.js')
+  assert.ok(idx.includes(".default('doll_red').volatile()"))
+  assert.ok(idx.includes('companionScale: z.number().default(1.2).volatile()'))
+  const head = read('client.src/00-head.js')
+  assert.ok(head.includes("companionShape: 'doll_red',"))
+  assert.ok(head.includes('companionScale: 1.2,'))
+  const cs = read('lib/overlay/Overlay.cs')
+  assert.ok(cs.includes('string cfgCompanionShape = "doll_red";'))
+  assert.ok(cs.includes('float cfgCompanionScale = 1.2f;'))
+})
+
+test('plugin introduction avoids a fixed companion count and mentions the newest features', () => {
+  const pkg = JSON.parse(read('package.json'))
+  const zh = JSON.parse(read('locale/zh.json'))
+  const en = JSON.parse(read('locale/en.json'))
+  for (const text of [pkg.description, zh.meta.description, en.meta.description]) {
+    assert.equal(/九位|十二位|\bnine\b/i.test(text), false, 'intro must not hard-code a companion count')
+  }
+  assert.ok(zh.meta.description.includes('来了许多会表达情绪的小伙伴'))
+  assert.ok(zh.meta.description.includes('玩偶系列'))
+  assert.ok(/many expressive companions/i.test(en.meta.description))
 })
 
 test('cat settings previews are regenerated from the new v9 neutral (not the stale old-cat thumbnail)', async () => {

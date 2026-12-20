@@ -11,9 +11,10 @@ test('Config: 每个字段都有定义且都有默认值', () => {
   assert.deepEqual(bad, [], '这些字段缺定义或默认值: ' + bad.join(', '))
 })
 
-test('Config: 关键字段仍在（voiceEnabled 默认 false / companionScale 默认 1）', () => {
+test('Config: 关键字段仍在（voiceEnabled 默认 false / companionScale 默认 1.2 / companionShape 默认 doll_red）', () => {
   assert.equal(Config.dict.voiceEnabled.meta.default, false)
-  assert.equal(Config.dict.companionScale.meta.default, 1)
+  assert.equal(Config.dict.companionScale.meta.default, 1.2)
+  assert.equal(Config.dict.companionShape.meta.default, 'doll_red')
   assert.equal(Config.dict.trayStatus.meta.default, false, '托盘通知新用户默认关闭')
   assert.ok(Config.dict.pawStyle && Config.dict.lookGlow && Config.dict.lookGlowTheme)
 })

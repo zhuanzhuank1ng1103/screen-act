@@ -1,8 +1,8 @@
 {
   "name": "dsh-screen-act",
-  "version": "0.66.0",
+  "version": "0.67.0",
   "type": "module",
-  "description": "screen-act gives DeepSeek Harness desktop perception: zero-token local OCR reads on-screen text into precise coordinates (find buttons, read dialogs, confirm whether a click worked), while DSH official CUA does the clicking and typing. Together you can just ask: “Open Calculator and work out 123 × 456” or “Type this into the search box on this page, hit Search, and read me the first result.” Also includes a colour-coded status glow, non-clicking paw hints, nine expressive companions, and a floating conversation panel with synced questions and approvals, collapsible queued messages, and dismissible review cards.",
+  "description": "screen-act gives DeepSeek Harness desktop perception: zero-token local OCR reads on-screen text into precise coordinates (find buttons, read dialogs, confirm whether a click worked), while DSH official CUA does the clicking and typing. Together you can ask: “Open Calculator and work out 123 × 456” or “Type this into the search box on this page, hit Search, and read me the first result.” Many expressive companions have joined — from the original little blob to the new doll series — with adjustable style, size and glow. Also includes colour-coded status glow, non-clicking paw hints, and a floating conversation panel with synced questions and approvals, collapsible queued messages, and dismissible review cards.",
   "engines": {
     "dsh": "^0.3.0-rc.2"
   },

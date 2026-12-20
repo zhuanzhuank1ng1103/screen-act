@@ -2,24 +2,15 @@
 
 > **对账提醒（2026-12-19）**：本文件是追加式开发记录，不是现状验收单。早期条目之间、早期条目与当前源码之间可能有冲突——例如 T01 任务数、T02 阈值、B4/B6 的“未做/已做”、B3 的颜色文案、复用的 B 编号、旧的大小上限和旧光效说法，都只能当历史线索。现状只以前源码、`npm test` 当前输出和实机证据为准；未在最新条目里写清“怎么验的”，就不能按已验收引用。
 
-## 未发布（2026-12-20，本地）
+## 0.67.0 — 2026-12-20
 
-- **V4「玩偶系列 · 垂耳兔」光效颜色板**：V4 选中后，原来配色主题消失的位置现在是「光效颜色 · 主打色」板——六个主打色光效（初代色 / 雾紫 / 樱花粉 / 云朵白 / 薄荷绿 / 可可棕）。点选只改 `companionColor` 背后的 halo/shadow 光效颜色，`GetCompanionBitmap` 对 V4 仍直接返回原画，不 tint；没有自选色 Q 版调色板。若从 V3 的自选色切来会回到 original；从其他主打色切来则沿用为光效色。原来的“玩偶系列保留原画配色，不支持调色”提示换成“光效板只调整身后的光晕颜色；三只垂耳兔的原画配色不变。” 环境光晕下拉文案在 V4 也跟光效板走。
-- **小伙伴大小上限 180% → 240%**：设置页数字输入允许 70–240（文案/aria-label/失焦钳制同步），host `readUiConfig` 与 overlay `csize` 的钳制一起放到 2.4。仍是最小 70%。
-- **V4「玩偶系列 · 垂耳兔」接入三只新伙伴**：
-  - 形象：`doll_red`（红毛衣 / 黑袜）、`doll_gray`（金发灰黑毛衣 / 白袜）、`doll_plum`（芋泥紫发白毛衣 / 暗红袜），UI 显示名 `垂耳兔`，tag 为「玩偶系列 · 红毛衣 / 灰黑毛衣 / 白毛衣」；描述统一为「三只戴着垂耳兔帽兜的小布偶，一只眼睛藏在刘海后面，抱着膝盖坐成一小团，安静地待在那里...」。
-  - 素材：交图 A–F 全量缩到 256px，每只 27 帧 = 8 表情 + 5 眨眼 + `idle1..6` + `long1..6` + `dragL/dragR`；三只共 81 张。6 枚共用符号收为 `emotion-v4-{thinking,happy,surprised,grateful,sleepy,curious}.png`。生成器 `scripts/build-doll-v4-assets.mjs`，预览写 `client.src/11-v4-previews.js`（V4 只有 original 预览）。
-  - V4 走现代代际同一套互动：待机招牌（`DOLL_IDLE_MS` 6 帧约 1.1s）、长按特动（`DOLL_LONG_MS` 6 帧铺满 2.2s）、拖动 `dragL/R`、8 表情、5 眨眼、专属水彩情绪符号；host / Overlay / client 名单都加了三只。
-  - **V4 本体不调色**：Overlay 的 `GetCompanionBitmap` 对 V4 直接返回原画，不做 tint；预览只用 original。配色主题的位置后续换成 V4 专属光效板（见顶部最新条目），其它 V2/V3 换色行为不变。
-  - 设置页 v4 页标题「v4 形象 · 玩偶系列」；小伙伴总数文案改十二位；README / README.dev / DETAIL 同步。测试：`test_companion_contract.mjs` 增加 V4 合同；`npm test` 97 pass、`npm run check` 81 files 0 failed。
-  - 修复（实机发现）：最初把“V4 不调色”的条件写早了一段，选中 V4 后连「形象款式」一起被藏掉（换不了小伙伴，也回不到有调色板的旧形象）。现在条件只包住配色主题，形象款式 pager / 卡片始终显示；测试加了位置断言防止再写早。实机验证：V4 选中时三张垂耳兔卡片和前后翻页都在、配色区只剩“不支持调色”提示；选回 V3 小羊团后配色控件恢复，再选回 V4 红毛衣正常。
-- **V2「奶白软团三只」补齐 V3 同款互动招牌**：
-  - 待机招牌（空闲 8–14s 随机一次，和 V3 同一触发槽）：猫团 12 帧卷尾巴轻摆（1120ms）；小幽灵 12 帧风里轻荡（1185ms）；猪团 12 帧小翅膀轻扇 + 轻点（1125ms）。
-  - 长按特动：V2 也改 22 帧 ×100ms = 2.2s（`long1…long22`），不再走旧的 900ms 通用开心起伏。猫团「卷尾巴慢慢抬起来扫个大弧、伸懒腰后困困地眯眼」；小幽灵「向左飘起→横着荡到右边→慢慢落回、感激地闭眼」；猪团「扑扇小翅膀把自己托起来一点点，再稳稳落地」。
-  - 拖动方向：`dragL`/`dragR` 两只静态惯性帧（curious 脸）——猫团卷尾滞后、小幽灵整体滞后、猪团小翅膀滞后；慢拖仍 `curious`，起拖 140ms `surprised` 不变。
-  - `Overlay.cs`：`CAT_IDLE_MS`/`GHOST_IDLE_MS`/`PIG_IDLE_MS`、`IdleTotalMs` 与待机帧选择加 V2；`idleEligible` 去掉 V3 限定；long 触发统一 2200ms、`ReactionPose` 用 `long1…22`；drag 方向判定从 V3-only 扩到 `IsV2Companion()`。
-  - 新生成器 `scripts/build-v2-signature.mjs`（V2 三只 12+22+2 帧各 36 张 PNG/SVG，新文件 216 个）+ `scripts/v2-idle-durations.json`；V2 原 8 表情/5 眨眼/猪团 20 张翅膀帧未变。
-  - 测试：`test_companion_contract.mjs` 新增 V2 signature 合同（帧存在性、常量/接线、时长 JSON）；更新 V3 旧 long 断言。`npm test` **96 pass**，`npm run check` 80 files 0 failed。README.dev / DETAIL 同步。**本地，未 push 未发布。**
+- **新增 V4「玩偶系列 · 垂耳兔」**：三只戴垂耳兔帽兜的小布偶——红毛衣（`doll_red`）、灰黑毛衣（`doll_gray`）、白毛衣（`doll_plum`）。每只 27 帧：8 表情 + 5 眨眼 + `idle1..6` + `long1..6` + `dragL/dragR`，三只共 81 张 + 6 枚共用 `emotion-v4-*` 水彩情绪符号。描述统一为「三只戴着垂耳兔帽兜的小布偶，一只眼睛藏在刘海后面，抱着膝盖坐成一小团，安静地待在那里...」。设置页新增 v4 页「v4 形象 · 玩偶系列」；**新的下载默认就是红毛衣垂耳兔（`doll_red`）、大小 120%**，之前保存过形象/大小的老用户仍按自己的配置。生成器 `scripts/build-doll-v4-assets.mjs`。
+- **V4 不调本体，只调光效**：原「配色主题」位置改为「光效颜色 · 主打色」光效板——初代色 / 雾紫 / 樱花粉 / 云朵白 / 薄荷绿 / 可可棕；点选只改 `companionColor` 驱动的 halo / shadow 光效颜色，`GetCompanionBitmap` 对 V4 始终返回原画、不 tint；不提供自选色。切到 V4 时若原来是自选色会回 original，其它主打色沿用为光效色。V2 / V3 的调色板不受影响。
+- **小伙伴大小范围改为 120–240%**：默认 120%；设置页数字输入、文案、aria-label、失焦钳制、host `readUiConfig`、overlay `csize` 全部同步（之前 70–180 → 180–240 → 本轮定稿 120–240）。
+- **思考时的情绪符号统一成一套逻辑**：`turn/start` 发 `thinking` 后，同一轮紧跟的 `user/message` 之前还会发 `curious`（1200ms TTL），把刚亮起的 thinking 情绪符号覆盖掉，所以看起来只闪一下。现在 host 记 `lastCompanionMoodSent`，thinking 期间新消息不再用 curious 顶掉它；V2 / V3 / V4 都走同一条 `TriggerEmotionSymbol('thinking')` → 常驻至思考结束（下一次 MOOD 换掉/清掉）的规则。V1 不变。
+- **V2「奶白软团三只」补齐 V3 同款招牌**：猫团 12 帧卷尾轻摆 / 小幽灵 12 帧风里轻荡 / 猪团 12 帧小翅膀轻扇（约 1.1s）；长按 22 帧 ×100ms = 2.2s（卷尾伸懒腰 / 风里飘一小圈 / 扑扇翅膀托起自己）；`dragL/dragR` 拖动滞后帧。`CAT_IDLE_MS` / `GHOST_IDLE_MS` / `PIG_IDLE_MS`、`IdleTotalMs`、long / drag 条件都扩到 V2；原 8 表情 / 5 眨眼 / 猪团翅膀帧未动。生成器 `scripts/build-v2-signature.mjs`。
+- **插件介绍不再写死人数**：DSH 插件介绍（`locale/zh.json`、`locale/en.json`）、`package.json` description、README、README.dev、DETAIL 和设置页开头改成「来了许多会表达情绪的小伙伴」；说明 V4 光效板、120–240% 大小和默认基线的文案同步。避免每次加小伙伴都要改介绍。
+- **验证**：`npm test` 101 pass、`npm run check` 81 files 0 failed；C# `ensureBuilt()` 编译通过；设置页实机确认 V4 卡片 / 翻页 / 光效板与大小 120–240% 正常。
 
 ## 0.66.0 — 2026-12-20
 
