@@ -2998,7 +2998,7 @@ async function startVoiceListen(dryRun = false, interrupt = false, forceProvider
   if (voiceWakeAt) { timing.wakeToStartMs = tStart - voiceWakeAt; voiceWakeAt = 0 }
   try {
     if (!dryRun) { try { sendOverlay('DRAWER 1') } catch { } }
-    try { await ensureVoiceKws() } catch (error) { throw new Error('语音组件下载失败（首次需要联网约 20MB）：' + String(error?.message || error).slice(0, 160)) }
+    if (!voiceKwsLocalDir()) throw new Error('语音组件未找到（组件随安装包附带）：请重新安装或更新 screen-act')
     sendVoiceUi('listening')
     sendOverlay('VOICELEVEL 0')
     const tRecStart = Date.now()
@@ -3108,7 +3108,6 @@ function stopVoiceWake() {
 
 function syncVoiceWake() {
   const cfg = readUiConfig()
-  if (cfg.voiceEnabled && !voiceKwsLocalDir()) { void ensureVoiceKws().catch((error) => { noteError('voiceKwsDownload', error) }) }
   const want = cfg.voiceMode === 'realtime' && cfg.voiceEnabled && !voiceCaptureBusy && !voiceWakeProcessing
   if (!want) {
     if (voiceKws || voiceWakeLoopActive) stopVoiceWake()
@@ -3130,7 +3129,7 @@ async function startRealtimeKws(cfg) {
   const keyword = String(cfg.voiceInterruptKeyword || '小伙伴').trim() || '小伙伴'
   let engine = null
   try {
-    await ensureVoiceKws()
+    if (!voiceKwsLocalDir()) throw new Error('语音组件未找到（组件随安装包附带）：请重新安装或更新 screen-act')
     const { startKeywordEngine } = await loadVoiceKwsModules()
     engine = startKeywordEngine({
       keyword,
@@ -4348,15 +4347,7 @@ export function apply(ctx, config) {
     } catch (error) { noteError('exportDiagnostics', error); sendJson(res, 500, { ok: false, error: String(error?.message || error) }) }
   })
   mountScreenActRoute(ctx, '/screen-act/voice-kws', async (req, res) => {
-    let u
-    try { u = new URL(req.url || '', 'http://local') } catch { u = null }
-    const sp = u ? u.searchParams : null
-    if (sp && (sp.get('redownload') === '1' || sp.get('download') === '1')) {
-      const force = sp.get('redownload') === '1'
-      void ensureVoiceKws({ force }).catch(() => { })
-      sendJson(res, 200, { ok: true, started: true, ...voiceKwsState() })
-      return
-    }
+    // 语音组件已随安装包附带；这里只读状态，不再有任何下载入口。
     sendJson(res, 200, voiceKwsState())
   })
   mountScreenActRoute(ctx, '/screen-act/hotkeys', async (req, res) => {

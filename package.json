@@ -1,6 +1,6 @@
 {
   "name": "dsh-screen-act",
-  "version": "0.69.2",
+  "version": "0.69.3",
   "type": "module",
   "description": "screen-act is a gentle desktop helper for DeepSeek Harness. With its own screen_action layer, it reads the window (using UIA when controls can be read directly, or a look at the screen when they can't) and lends a hand — clicking, typing, scrolling — so you can just say what you'd like done. A soft halo and little bubbles tell you what it's up to, while a companion and a floating chat window keep you company. A 3-minute first hello: 1. After installing and enabling, go to Settings → Companion Settings → Environment Deployment and click One-click deploy. Wait until the check is green. 2. Start a new chat, open the mode dropdown above the input box (it may say Standard or Creator), and pick screen-act unified. 3. Just say what you'd like, for example: “Open Calculator and help me work out 123 × 456.” 4. Curious what it did this turn? Click the companion — This turn's footprint sits at the top of the floating chat. If something feels off, don't worry: Settings → Companion Settings → Environment Deployment → Preview diagnostics → Confirm package, and send the zip to the author (451499867@qq.com).",
   "engines": {

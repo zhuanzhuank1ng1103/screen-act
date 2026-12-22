@@ -28,5 +28,12 @@ test('voiceKwsStatusText: 已安装（内置 / 目录）+ 上次下载失败', (
 
 test('voiceKwsStatusText: 未安装（上次失败 / 默认）', () => {
   assert.equal(voiceKwsStatusText({ installed: false, lastError: 'HTTP 404' }, ''), '语音组件：未安装 · 上次失败：HTTP 404')
-  assert.equal(voiceKwsStatusText({ installed: false }, ''), '语音组件：未安装（开启语音时自动下载，约 21.6MB）')
+  assert.equal(voiceKwsStatusText({ installed: false }, ''), '语音组件：未找到（组件随安装包附带，请重新安装或更新 screen-act）')
+})
+
+test('设置页不再有语音组件下载按钮', () => {
+  const settings = readFileSync(join(root, 'client.src', '40-settings.js'), 'utf8')
+  assert.ok(!settings.includes('redownloadVoiceKws'), 'no download callback')
+  assert.ok(!settings.includes('下载语音组件'), 'no download button')
+  assert.ok(!settings.includes('重新下载语音组件'), 'no redownload button')
 })

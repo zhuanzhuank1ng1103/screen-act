@@ -8,5 +8,5 @@
       if (vk.downloading) return '语音组件：正在下载…' + pct
       if (vk.installed) return '语音组件：已安装' + (vk.version ? '（v' + vk.version + '）' : '') + (vk.bundled ? ' · 内置' : ' · ' + vk.dir) + (vk.lastError ? ' · 上次下载失败：' + vk.lastError : '')
       if (vk.lastError) return '语音组件：未安装 · 上次失败：' + vk.lastError
-      return '语音组件：未安装（开启语音时自动下载，约 21.6MB）'
+      return '语音组件：未找到（组件随安装包附带，请重新安装或更新 screen-act）'
     }

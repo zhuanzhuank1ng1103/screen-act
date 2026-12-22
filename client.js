@@ -5,7 +5,7 @@ window.__ModuleLoader__.load({
     const h = React.createElement
     const PACKAGE = 'dsh-screen-act'
     const NS = 'screen-act'
-    const SCREEN_ACT_VERSION = '0.69.2'
+    const SCREEN_ACT_VERSION = '0.69.3'
 
     const DEFAULTS = {
       autoStart: true,
@@ -95,7 +95,7 @@ Object.assign(COMPANION_PREVIEWS, COMPANION_PREVIEWS_V4)
       if (vk.downloading) return '语音组件：正在下载…' + pct
       if (vk.installed) return '语音组件：已安装' + (vk.version ? '（v' + vk.version + '）' : '') + (vk.bundled ? ' · 内置' : ' · ' + vk.dir) + (vk.lastError ? ' · 上次下载失败：' + vk.lastError : '')
       if (vk.lastError) return '语音组件：未安装 · 上次失败：' + vk.lastError
-      return '语音组件：未安装（开启语音时自动下载，约 21.6MB）'
+      return '语音组件：未找到（组件随安装包附带，请重新安装或更新 screen-act）'
     }
 
     const CSS = `
@@ -613,15 +613,6 @@ const avg = (r + g + b) / 3, warm = r - b, w = Math.max(0, Math.min(1, (avg - 12
         return () => clearInterval(timer)
       }, [voiceKws.status && voiceKws.status.downloading, loadVoiceKws])
 
-      const redownloadVoiceKws = React.useCallback(async () => {
-        try {
-          await fetchJson('/screen-act/voice-kws?redownload=1')
-          await loadVoiceKws()
-        } catch (err) {
-          setVoiceKws((prev) => ({ ...prev, error: String((err && err.message) || err) }))
-        }
-      }, [loadVoiceKws])
-
       const runSetupUi = React.useCallback(async () => {
         setSetupUi({ loading: true, text: '', error: '' })
         try {
@@ -729,10 +720,6 @@ const avg = (r + g + b) / 3, warm = r - b, w = Math.max(0, Math.min(1, (avg - 12
         sectionHead('05', '语音', '语音还在打磨，默认关闭；要用再到下面打开。语音组件（约 22MB）已随安装包附带，不用下载；识别用 DSH 自带的语音服务，不用时不占麦。'),
         h('div', { className: 'sa-inline', 'aria-live': 'polite' },
           h('span', { className: 'sa-desc', role: 'status' }, vkText),
-          // 语音组件已随包附带：装好且没出错时不摆下载按钮，免得让人以为还要联网下载。
-          // 只有真的没装（下载失败 / 旧版本缺组件）或上次重下失败时才给下载/重试入口。
-          vk && vk.installed && !vk.lastError ? null : h('button', { type: 'button', className: 'sa-btn', disabled: !vk || vk.downloading, onClick: redownloadVoiceKws, title: '重新下载语音组件（会校验 SHA-256，失败自动重试一次）' },
-            vk && vk.installed ? '重新下载' : '下载语音组件'),
         ),
         h(Row, {
           label: '启用语音输入（实验功能）',
