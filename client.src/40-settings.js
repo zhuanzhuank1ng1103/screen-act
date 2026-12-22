@@ -305,7 +305,7 @@ const avg = (r + g + b) / 3, warm = r - b, w = Math.max(0, Math.min(1, (avg - 12
       const vkText = voiceKwsStatusText(vk, voiceKws.error)
 
       const voiceCard = h('section', { className: 'sa-card', id: 'sa-voice' },
-        sectionHead('05', '语音', '语音还在打磨，默认关闭；要用再到下面打开。打开后首次会下载约 20MB 的语音组件（有进度）；识别用 DSH 自带的语音服务，不用时不占麦。'),
+        sectionHead('05', '语音', '语音还在打磨，默认关闭；要用再到下面打开。语音组件（约 22MB）已随安装包附带，不用下载；识别用 DSH 自带的语音服务，不用时不占麦。'),
         h('div', { className: 'sa-inline', 'aria-live': 'polite' },
           h('span', { className: 'sa-desc', role: 'status' }, vkText),
           h('button', { type: 'button', className: 'sa-btn', disabled: !vk || vk.downloading, onClick: redownloadVoiceKws, title: '重新下载语音组件（会校验 SHA-256，失败自动重试一次）' },
@@ -313,7 +313,7 @@ const avg = (r + g + b) / 3, warm = r - b, w = Math.max(0, Math.min(1, (avg - 12
         ),
         h(Row, {
           label: '启用语音输入（实验功能）',
-          desc: '打开后可以用语音说话：点悬浮会话框里的话筒，或按语音热键开始听；说完会自动停下并发送给当前会话。首次打开会下载语音组件（约 20MB）。',
+          desc: '打开后可以用语音说话：点悬浮会话框里的话筒，或按语音热键开始听；说完会自动停下并发送给当前会话。语音组件已随安装包附带。',
           disabled,
           control: h('input', { type: 'checkbox', className: 'sa-check', 'aria-label': '启用语音输入', checked: value.voiceEnabled !== false, disabled, onChange: e => setField('voiceEnabled', e.target.checked) }),
         }),
