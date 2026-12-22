@@ -3,6 +3,32 @@
 > **对账提醒（2026-12-19）**：本文件是追加式开发记录，不是现状验收单。早期条目之间、早期条目与当前源码之间可能有冲突——例如 T01 任务数、T02 阈值、B4/B6 的“未做/已做”、B3 的颜色文案、复用的 B 编号、旧的大小上限和旧光效说法，都只能当历史线索。现状只以前源码、`npm test` 当前输出和实机证据为准；未在最新条目里写清“怎么验的”，就不能按已验收引用。
 
 
+## 0.70.0 — 2026-12-22 — 语音优化基线
+
+**语音优化 A–F 验收通过；0.70.0 定为当前最新基线。**（原「未发布」语音改动全部汇入此版本）
+- **发布前最后调整（用户指示）**：语音成为默认开启功能（`voiceEnabled` 默认 true：Config schema / readUiConfig fallback / client DEFAULTS 三处同步；旧用户显式关闭仍有效）；设置页去掉「语音还在打磨」「实验功能」「默认关闭」等措辞，标题改为「语音组件（约 22MB）已随安装包附带。识别用 DSH 自带的语音服务，不用时不占麦。」；勾选项改「启用语音输入」；README / DETAIL / README.dev 同步「语音默认开启」。
+
+
+- **「停止听写」改为正常结束录音并进入识别**：以前录音中点停止会 `voiceCancelRequested=true` + kill 子进程，直接取消；现在给 `recordWithSilero` 加 `stopSignal`，把已收到的音频样本保留下来，停止时返回 `{ ok:true, stoppedByUser:true }`，继续走 WAV → ASR → 发送；只有在「正在识别」时点才取消。新增静态测试覆盖。
+- **听写时不被朗读打断**：`speakVoiceNow` 在 `voiceCaptureBusy` 时直接跳过；`turn/end` 的自动朗读也加 `!voiceCaptureBusy`（用户在录下一句时，上一轮回答不再自动朗读）。开始新录音本来就会 `stopVoiceSpeech()`，语义现在一致：朗读和听写互不争麦。设置页「语音回复自动朗读」说明同步。
+- **语音状态机（`lib/voice-state.mjs`）**：`voiceToggleIntent`（listening / confirming → finish；thinking → cancel；否则 start）、`canStartCapture`、`canSpeakNow`、`canAutoSpeakAfterTurn`；index.js 的 `VOICE_TOGGLE`、`speakVoiceNow`、`turn/end` 自动朗读都改走同一套规则。新增 `tests/test_voice_state.mjs`。
+- **说完后等多久自动停**：Config `voiceEndSilenceMs` ∈ {1000, 1500, 2500}，默认 **1500** 不变；设置 → 语音新增三档 select。`recordWithSilero` 的 `getVad(minSilenceMs)` 按档位缓存实例（不再固定 1.5 秒）；新增 800ms **确认窗**（`confirmMs`）：VAD 觉得说完了先不 finish，显示「快好了… 继续说就还在听」，确认窗里又有声音就继续听同一句；静音到点才送 ASR；「停止听写」在确认窗里仍立刻提交。`open` 状态新增 `confirming`（drawer 文案/`voiceStop` 仍可点）。
+- **连续对话**：Config `voiceContinuous` 默认 false；开着时，语音发起的一轮在回答朗读自然结束后自动进入 20 秒「下一句」听写窗口（不朗读则 turn/end 直接进），无语音 20 秒安静回 idle；实时唤醒模式不叠加。命令词仅在整句精确匹配（去空白/标点）时生效：「退下吧 / 先别听 / 别听了 / 退出连续对话」→ 停止听写不发消息；「停 / 停下 / 停止 / 停一下 / 别弄了」→ 走停止契约。
+- **唤醒词可改校验**：新增 host route `/screen-act/voice-wake-check`：空/太短(<2字)/太长(>12)/常见口头禅/分词失败都返回错误与原因；设置页 onBlur 先检查、通过才保存并立即重启 KWS，显示「在听：xxx / 上次唤醒失败：…」。`/screen-act/voice-kws` 返回 `wake{keyword,ready,error,aec}`；**实时唤醒**下才生效。`voiceKwsErrorAt` 在配置更新时清零（不会因 4 秒冷却不立即重试），改词时清 `voiceWakeLastError`。
+- **AEC 唤醒词打断朗读**：`onWakeRecognized` 在 `voiceSpeakChild || voiceSpeakAbort` 时不再一律 return——只有 `voiceKwsAec === true`（本地抓音报告 AEC 就绪）才允许在朗读中喊唤醒词，命中后先 `stopVoiceSpeech()` 再开始听；无 AEC 仍保持 echo guard（只能点话筒/热键打断）。
+- **语音回答提问 / 审批**（`lib/voice-answers.mjs`）：语音转写先过 `tryVoiceGateAnswer`，命中时**不当作普通消息发给模型**，而是走现有的 `question-answer` / `approval-answer` 提交路径。选项支持标签精确匹配（忽略标点、口语前缀）与「第一个 / 第二个 / 第2个」；无选项的问题才把原话当自定义回答；多选、多问题、CUA 授权卡不接语音（提示在悬浮窗回答）。**所有工具审批卡二次确认**（先说「允许/拒绝」→ 再说「确认允许 / 确认拒绝」或重复同一选项）；普通问题若题干/选项含删除、覆盖、付款、授权、卸载等风险词也要二次确认；确认有歧义/相反就重听不提交；确认期间自动重新开麦 300ms。
+- **朗读口语化**：`lib/voice-speak-text.mjs` 的 `voiceSpeakableText` 在 TTS 前去掉 Markdown 标记/链接 URL/表格竖线/行首符号，代码块换成「有一段代码，打开悬浮窗可以看」；超 1200 字在句号处截断并补「后面还有内容，完整版在悬浮窗里」；`speakVoiceNow` 的 `tts.resolve` 改用这份口播稿（全文仍留在悬浮窗）。
+- **设置页试说 / 试听**：语音卡新增「试说一句」→ `GET /screen-act/voice-test-listen`（`startVoiceListen(true)`，**不发送到会话**）→ 轮询 `/screen-act/voice-kws` 的 `voice.state / lastTiming / lastText`，显示转写、识别 ms、总 ms；「试听朗读」→ `GET /screen-act/voice-test-speak` 读固定试听句。`voiceKwsState()` 增加 `voice{state,lastTiming,lastText}`。dryRun 成功也写 `voiceLastTiming`。
+- **识别器按 DSH 的选择走（修复真机 HTTP 402）**：`transcribeWavBuffer` 原来无条件优先 `deepseek-asr`，忽略了 DSH 语音输入的 `selection.providerId`；结果用户即使选了本地 SenseVoice，也会偷偷走云端 DeepSeek ASR → 余额不足时 `Cloud recognition failed: HTTP 402: Insufficient Balance`。现在：没有显式 `providerId` 时读 `snapshot.selection.providerId`；选中的识别器未就绪就报「你选择的语音识别器未就绪：…」，**不再自选/偷换到云端**；强制指定（listen-test-local / selftest）仍保留。README 语音说明同步提醒在 DSH 语音输入里选本地 SenseVoice 或充值云端。
+- **设置页说明云端 / 本地二选一**：`voiceKwsState().voice.selection` 带出 DSH 语音输入的当前识别器；设置 → 语音显示「当前 DSH 语音识别器：本地 SenseVoice / DeepSeek 云端识别」并说明两者都可以选、screen-act 跟随它。试说失败若含 `HTTP 402 / Insufficient Balance`，直接提示「云端语音识别余额不足——换本地 SenseVoice 或充值」；`voiceNoticeText` 也归为「云端识别余额不足」而不是笼统「语音失败」。README / DETAIL 同步。
+- **蓝色话筒 / 红色方块分工**（按用户提议）：蓝色话筒=点击开始录音，再点=停止并识别（`VOICE_TOGGLE`）。识别中点蓝色不再取消，只提示「正在识别… 要取消请点红色按钮」。红色方块=明确取消这次语音（`VOICE_CANCEL`：drawer 发 `voicecancel` → Overlay.cs 转发 → host 置 `voiceCancelRequested`、abort 识别/杀录音子进程、不发送）；在 listening / confirming / thinking 都显示，文案改为「取消这次语音（不发送）」。`lib/voice-state.mjs` 的 `voiceToggleIntent('thinking')` 改为 `'busy'`。Overlay.cs 需重新编译，`client.js`/drawer 重建。
+- **修“本地 OCR 不可用：The operating system cannot run %1”**：实测同一进程里先加载 voice-kws 的 `sherpa-onnx-node`（自带 `onnxruntime.dll`），再加载 RapidOCR 的 `onnxruntime-node` 会报这个错；反过来先 OCR 再 sherpa 就正常。修法：`lib/ocr.mjs` 新增 `preloadOcrEngine()`；`loadVoiceKwsModules()` 在 import voice-kws 之前先 `await preloadOcrEngine()`（globalThis 缓存，热身过后零成本）；voiceEnabled 时 apply 后 1.2s 后台预热门、设置改动开启语音时也可预热。语音首次加载/OCR 之前不会再出现加载顺序冲突。回归：模拟先 loadVoiceKwsModules 再 require sherpa-onnx-node 后 `look()` 正常返回 5 行；相反顺序可复现原错误。
+- **修连续对话在朗读服务未启用/朗读失败时悄悄失效**：`turn/end` 现在等 `speakVoiceNow()` 的 Promise；若返回 `ok:false`（没有 textToSpeech、朗读器未就绪、`playWav` 失败等）或 reject，只要 `canAutoSpeakAfterTurn` 仍成立就照样 `scheduleVoiceFollowup()`。也就是：**听不到朗读时，回答完也会直接进入下一句 20 秒窗口**；朗读成功则等自然播完再进入。真麦失败（勾了连续对话、回答后没自动进入听）即由此路径覆盖。
+
+
+- **唤醒灵敏度**：Config `voiceWakeSensitivity`（`strict` 0.35 / `standard` 0.25 / **`high` 0.15 默认** / `max` 0.08），阈值越低越容易唤醒；`startKeywordEngine()` 接收 `keywordsThreshold` 并传给 sherpa KWS；`startRealtimeKws` 用 `wakeThresholdOf(cfg.voiceWakeSensitivity)`。设置 → 语音 新增「唤醒灵敏度」四档 select（默认更灵敏 0.15；说明误唤醒取舍）。默认值因用户反馈调低（原固定 0.25）。测试 update。
+- **按用户决定删掉语音命令与语音作答（22:42）**：删除 `voiceCommandOf`（「退下吧 / 停」等命令不再生效）、删除 `lib/voice-answers.mjs` + `tryVoiceGateAnswer`（不做语音回答提问 / 审批）；`tests/test_voice_answers.mjs`、`tests/test_voice_gate_answer.mjs` 移除，保留 `tests/test_voice_speak_text.mjs`。提问 / 审批卡只保留圆团气泡提醒：`要你选一下，在悬浮窗里点吧～` / `要你同意一下，在悬浮窗里点吧～`；有 gate 时 `startVoiceListen` 直接提示「先在悬浮窗里选好再继续语音吧」并返回。连续对话停止统一用红色取消按钮。docs/DETAIL 同步。
+
 ## 0.69.3 — 2026-12-22
 
 **设置页彻底取消语音组件下载按钮，并去掉自动/手动下载触发。**

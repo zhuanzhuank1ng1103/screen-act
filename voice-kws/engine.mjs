@@ -17,7 +17,7 @@ const CAPTURE_EXE = join(CAPTURE_DIR, 'dsh-orb-voice-capture.exe')
 const require = createRequire(import.meta.url)
 const RATE = 16000
 
-export function startKeywordEngine({ keyword = '小伙伴', onHit, onStatus } = {}) {
+export function startKeywordEngine({ keyword = '小伙伴', onHit, onStatus, keywordsThreshold = 0.25 } = {}) {
   const status = (x) => { try { onStatus?.(x) } catch { } }
   let stopped = false
   let child = null
@@ -61,7 +61,7 @@ export function startKeywordEngine({ keyword = '小伙伴', onHit, onStatus } = 
       },
       keywordsFile: keywordFile,
       keywordsScore: 1.0,
-      keywordsThreshold: 0.25,
+      keywordsThreshold: Number.isFinite(Number(keywordsThreshold)) ? Math.max(0.01, Math.min(0.9, Number(keywordsThreshold))) : 0.25,
     })
     stream = spotter.createStream()
     child = spawn(CAPTURE_EXE, [], { cwd: CAPTURE_DIR, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })

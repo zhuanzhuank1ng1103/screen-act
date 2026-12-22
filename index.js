@@ -6,7 +6,7 @@
  * 返回每行文字和它中心点的截图像素坐标。点击/输入仍由官方 CUA 的
  * cua_run_code 完成，本插件不截屏、不发送任何输入、不联网。
  */
-import { look, lookDelta, lookTargets, lookMarks, cropImage, gridImage, elementsInShot, close, warmOcrModels, ocrModelBytes } from './lib/ocr.mjs'
+import { look, lookDelta, lookTargets, lookMarks, cropImage, gridImage, elementsInShot, close, warmOcrModels, ocrModelBytes, preloadOcrEngine } from './lib/ocr.mjs'
 import { readElements } from './lib/uia.mjs'
 import { analyzeShotForBlank, captureGdiFallback, captureGdiWindow } from './lib/gdi-capture.mjs'
 import { createProgressGuard } from './lib/progress-guard.mjs'
@@ -19,6 +19,8 @@ import { createCuriousLead } from './lib/curious-lead.mjs'
 import * as takeoverTrace from './lib/takeover-trace.mjs'
 import { classifyError } from './lib/error-classify.mjs'
 import { PHASE, PHASE_TO_LOOK, PHASE_TTL, phaseForAct, screenActionOutcome, phaseBubbleText, safeTaskLabel, lookShouldCoexist, createPhaseController } from './lib/task-phase.mjs'
+import { voiceToggleIntent, canSpeakNow, canAutoSpeakAfterTurn, canStartCapture, wakeThresholdOf, VOICE_WAKE_THRESHOLDS } from './lib/voice-state.mjs'
+import { voiceSpeakableText } from './lib/voice-speak-text.mjs'
 import { readFile, writeFile, unlink } from 'node:fs/promises'
 import { existsSync, readdirSync, readFileSync, statSync, mkdirSync, writeFileSync, rmSync, renameSync, appendFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
@@ -72,6 +74,36 @@ function voiceKwsState() {
     lastError: voiceKwsLastError,
     asset: { version: VOICE_KWS_ASSET.version, bytes: VOICE_KWS_ASSET.bytes, sha256: VOICE_KWS_ASSET.sha256 },
     url: voiceKwsAssetUrl(),
+    wake: { keyword: voiceKwsKeyword || '', ready: voiceKwsReady, error: voiceWakeLastError || '', aec: voiceKwsAec },
+    voice: {
+      state: lastVoiceUiState, lastTiming: voiceLastTiming || null, lastText: voiceLastText || '',
+      selection: (() => {
+        try {
+          const s = screenHostCtx?.get?.('speechToText')?.snapshot?.()?.selection
+          return s ? { mode: String(s.mode || ''), providerId: String(s.providerId || ''), language: String(s.language || '') } : null
+        } catch { return null }
+      })(),
+    },
+  }
+}
+
+async function checkVoiceKeyword(text) {
+  const k = String(text ?? '').trim()
+  if (!k) return { ok: false, error: '唤醒词不能为空' }
+  const compact = k.replace(/\s+/g, '')
+  if (Array.from(compact).length < 2) return { ok: false, error: '太短了，至少 2 个字（建议 3–4 个）' }
+  if (Array.from(compact).length > 12) return { ok: false, error: '太长了，建议 2–6 个音节' }
+  const common = new Set(['你好', '好的', '嗯', '喂', '嗨', 'hello', 'hi', 'ok', 'okay', '停下', '退出'])
+  if (common.has(compact.toLowerCase())) return { ok: false, error: '这个词平时太常说了，容易误唤醒；换一个 3 个字以上的吧' }
+  const dir = voiceKwsLocalDir()
+  if (!dir) return { ok: false, error: '语音组件未找到，请重新安装或更新 screen-act' }
+  try {
+    const mod = await import(pathToFileURL(join(dir, 'keywords.mjs')).href)
+    const ctx = mod.contextFromFiles(join(dir, 'model'))
+    mod.tokenizeKeyword(k, ctx, 'wake')
+    return { ok: true, keyword: k }
+  } catch (error) {
+    return { ok: false, error: '这个唤醒词读不出来：' + String(error?.message || error).slice(0, 100) }
   }
 }
 
@@ -86,6 +118,10 @@ async function loadVoiceKwsModules() {
   const dir = voiceKwsLocalDir()
   if (!dir) throw new Error('voice-kws 未安装：启用语音会自动下载，或设 SCREEN_ACT_VOICE_KWS_DIR')
   if (voiceKwsModulesCache && voiceKwsModulesCache.dir === dir) return voiceKwsModulesCache
+  // Windows：voice-kws 的 sherpa-onnx 自带 onnxruntime.dll，若先于 RapidOCR 的 onnxruntime-node 加载，
+  // 后者会报 “The operating system cannot run %1.”（已实测）。所以在导入语音组件前先确保 OCR 引擎初始化。
+  // globalThis 缓存：OCR 已热身时这里只是 await 一个已完成的 Promise。
+  try { await preloadOcrEngine() } catch { }
   const [eng, vad] = await Promise.all([
     import(pathToFileURL(join(dir, 'engine.mjs')).href),
     import(pathToFileURL(join(dir, 'vad-record.mjs')).href),
@@ -245,12 +281,18 @@ export const Config = z.object({
   // 设置页的「接入的会话」下拉通过 DSH 原生 configForms 写这个字段。
   ownerSessionId: z.string().default('').volatile(),
   // 语音：默认不占麦克风；按 Ctrl+Alt+V 才开录。语音发起的这一轮回复会朗读（可关）。
-  voiceEnabled: z.boolean().default(false).volatile(),
+  voiceEnabled: z.boolean().default(true).volatile(),
   voiceAutoSpeak: z.boolean().default(true).volatile(),
+  // 说完后静音多久自动结束这句（慢的人可选 2.5 秒；绝不缩短默认 1.5 秒）
+  voiceEndSilenceMs: z.union([1000, 1500, 2500]).default(1500).volatile(),
+  // 回答结束后自动进入「下一句」窗口（20 秒）；默认关，用户自己开
+  voiceContinuous: z.boolean().default(false).volatile(),
   // button = 点悬浮会话框里的语音键；realtime = 本地流式 KWS 等唤醒词（默认“小伙伴”）
   voiceMode: z.union(['button', 'realtime']).default('button').volatile(),
   voiceWake: z.boolean().default(false).volatile(),
   voiceInterruptKeyword: z.string().default('小伙伴').volatile(),
+  // 唤醒词 KWS 阈值：strict 0.35 / standard 0.25 / high 0.15（默认，更灵敏） / max 0.08
+  voiceWakeSensitivity: z.union(['strict', 'standard', 'high', 'max']).default('high').volatile(),
 })
 
 // apply() 时保存 host ctx：只有极少数「OCR 不可靠」的调用才会用它把截图作为图像块交给模型（DSH 原生识图）。
@@ -1428,7 +1470,7 @@ function scheduleDrawerPush(delay = 80) {
     if (wait !== waitingGlowShown) {
       waitingGlowShown = wait
       try { sendLookCommand('WAITING', wait ? 300000 : 0) } catch { }
-      if (wait) { try { sendOverlay('SAY -|think|' + (questionGate ? '要你选一下' : '要你同意一下')) } catch { } }
+      if (wait) { try { sendOverlay('SAY -|think|' + (questionGate ? '要你选一下，在悬浮窗里点吧～' : '要你同意一下，在悬浮窗里点吧～')) } catch { } }
     }
     pushDrawerState()
   }, delay)
@@ -2260,7 +2302,7 @@ async function runSelfCheck(exec) {
   const checks = []
   const add = (id, title, status, detail) => { checks.push({ id, title, status, detail }) }
 
-  add('plugin', 'screen-act 版本', 'ok', 'v' + PLUGIN_VERSION + ' · ' + (readUiConfig().voiceEnabled ? '语音已开启' : '语音默认关闭'))
+  add('plugin', 'screen-act 版本', 'ok', 'v' + PLUGIN_VERSION + ' · ' + (readUiConfig().voiceEnabled ? '语音已开启' : '语音已关闭'))
   add('platform', '运行平台', process.platform === 'win32' ? 'ok' : 'fail',
     `${process.platform} ${process.arch} · Node ${process.versions.node}`
     + (process.platform === 'win32' ? '' : ' · screen-act 的 overlay 只支持 Windows'))
@@ -2788,6 +2830,7 @@ async function submitOverlayText(text, exec) {
 // ---------------------------------------------------------------------------
 let voiceCaptureBusy = false
 let voiceListenAbort = null
+let voiceCaptureStopCtl = null
 let voiceListenGen = 0
 let voiceCancelRequested = false
 let voiceUiNoticeToken = 0
@@ -2850,6 +2893,7 @@ function voiceNoticeText(message) {
   if (/没听到|no-speech/i.test(m)) return '没听到说话'
   if (/说话时间太长|speech too long/i.test(m)) return '说话太长'
   if (/没有听清/.test(m)) return '没听清'
+  if (/Insufficient Balance|HTTP 402/i.test(m)) return '云端识别余额不足'
   if (/capture exited|麦克风|device/i.test(m)) return '麦克风断开'
   if (/语音识别服务|识别器|transcrib/i.test(m)) return '识别不可用'
   if (/没有接入会话/.test(m)) return '未接入会话'
@@ -2893,18 +2937,22 @@ function resamplePcm16(pcm, fromRate, toRate = 16000) {
   return out
 }
 
-async function speakVoiceNow(text) {
+async function speakVoiceNow(text, opts = {}) {
   const raw = String(text ?? '').trim()
   if (!raw) return { ok: false, error: '没有可朗读的正文' }
+  const wantFollowup = opts && opts.followup === true
+  // 用户正在说话（按键听写）时，绝不能让上一轮的自动朗读盖住麦克风。
+  if (!canSpeakNow(lastVoiceUiState, voiceCaptureBusy)) return { ok: false, error: '正在听写，先不朗读' }
   const tts = screenHostCtx?.get?.('textToSpeech')
   if (!tts) return { ok: false, error: '语音朗读服务未启用（请在 DSH 插件里启用「语音朗读」）' }
+  const spoken = voiceSpeakableText(raw)
   stopVoiceSpeech()
   // 不再 stopVoiceWake()：没戴耳机外放时，念完就重建 KWS 要花约 1s（模型加载 + capture ready）。
   // 朗读期间 KWS 一直开着；命中的 onWakeRecognized 会因 voiceSpeakChild 直接忽略（echo guard）。
   const ac = new AbortController()
   voiceSpeakAbort = ac
   try {
-    const spec = tts.resolve({ text: raw.slice(0, 4000) })
+    const spec = tts.resolve({ text: spoken.slice(0, 4000) })
     const chunks = []
     for await (const chunk of tts.synthesize(spec, ac.signal)) chunks.push(Buffer.from(chunk))
     if (ac.signal.aborted) return { ok: false, error: '已取消' }
@@ -2924,13 +2972,34 @@ async function speakVoiceNow(text) {
       unlink(path).catch(() => { })
       if (current) sendVoiceUi('idle')
       syncVoiceWake()
+      if (current && wantFollowup) scheduleVoiceFollowup()
     })
-    return { ok: true, chars: raw.length }
+    return { ok: true, chars: spoken.length }
   } catch (error) {
     if (voiceSpeakAbort === ac) voiceSpeakAbort = null
     syncVoiceWake()
     return { ok: false, error: String(error?.message ?? error).slice(0, 160) }
   }
+}
+
+let voiceFollowupTimer = null
+function clearVoiceFollowup() {
+  if (voiceFollowupTimer) { clearTimeout(voiceFollowupTimer); voiceFollowupTimer = null }
+}
+function scheduleVoiceFollowup() {
+  const cfg = readUiConfig()
+  if (!cfg.voiceEnabled || !cfg.voiceContinuous || cfg.voiceMode === 'realtime') return
+  if (voiceCaptureBusy || !canStartCapture(lastVoiceUiState)) return
+  clearVoiceFollowup()
+  voiceFollowupTimer = setTimeout(() => {
+    voiceFollowupTimer = null
+    const c = readUiConfig()
+    if (!c.voiceEnabled || !c.voiceContinuous || c.voiceMode === 'realtime') return
+    if (voiceCaptureBusy || !canStartCapture(lastVoiceUiState)) return
+    if (voiceSpeakChild || voiceSpeakAbort) return
+    void startVoiceListen(false, false, '', { followup: true })
+  }, 300)
+  try { voiceFollowupTimer.unref?.() } catch { }
 }
 
 async function transcribeWavBuffer(wav, providerId = '', language = '', signal = null) {
@@ -2941,7 +3010,18 @@ async function transcribeWavBuffer(wav, providerId = '', language = '', signal =
   if (!ready.length) throw new Error('没有就绪的语音识别器：请到 设置 → 插件 → 语音输入 准备模型')
   const forced = providerId ? ready.find((p) => p.id === providerId) : null
   if (providerId && !forced) throw new Error('语音识别器未就绪：' + providerId)
-  const pick = forced || ready.find((p) => p.id === 'deepseek-asr') || ready[0]
+  // 必须跟随 DSH 语音输入里用户选的识别器（selection.providerId）；不能自己优先走云端。
+  // 用户选了本地 SenseVoice 时，不能因为 deepseek-asr 也在 ready 列表里就偷偷换成云端（会花额度/402）。
+  let pick = forced
+  if (!pick) {
+    const selectedId = String(snap.selection?.providerId || '')
+    if (selectedId) {
+      pick = ready.find((p) => p.id === selectedId)
+      if (!pick) throw new Error('你选择的语音识别器未就绪：' + selectedId + '（请到 设置 → 插件 → 语音输入 准备模型）')
+    } else {
+      pick = ready[0]
+    }
+  }
   lastAsrProvider = pick.id
   const request = { audio: new Uint8Array(wav), providerId: pick.id }
   if (language) request.language = language
@@ -2979,15 +3059,22 @@ async function sendVoiceTranscript(text, interrupt = false) {
   scheduleChatPush(30)
 }
 
-async function startVoiceListen(dryRun = false, interrupt = false, forceProvider = '') {
-  if (voiceCaptureBusy) return { ok: false, text: '正在听，说完会自动停' }
+async function startVoiceListen(dryRun = false, interrupt = false, forceProvider = '', options = {}) {
+  if (voiceCaptureBusy || !canStartCapture(lastVoiceUiState)) return { ok: false, text: '正在听，说完会自动停' }
   if (!readUiConfig().voiceEnabled) return { ok: false, text: '语音已关闭，可在 设置 → 小伙伴设置 打开' }
   if (!ownerSession) return { ok: false, text: '还没有接入会话：先调用一次 screen_look 或 screen_hud' }
   if (!overlayStatus().running) return { ok: false, text: '桌面圆团没有运行' }
+  const voiceFollowup = options && options.followup === true
+  if (!dryRun && (questionGate || approvalGate)) {
+    try { sendOverlay('SAY -|think|' + (questionGate ? '要你选一下，在悬浮窗里点吧～' : '要你同意一下，在悬浮窗里点吧～')) } catch { }
+    return { ok: false, text: '现在有提问/审批等你点，先在悬浮窗里选好再继续语音吧' }
+  }
   voiceCaptureBusy = true
   const voiceGen = ++voiceListenGen
   const voiceAbort = new AbortController()
   voiceListenAbort = voiceAbort
+  const captureStopCtl = new AbortController()
+  voiceCaptureStopCtl = captureStopCtl
   voiceCancelRequested = false
   stopVoiceSpeech() // 按 Ctrl+Alt+V 打断正在朗读的回复，马上让麦克风听你
   stopVoiceWake()
@@ -3004,9 +3091,16 @@ async function startVoiceListen(dryRun = false, interrupt = false, forceProvider
     const tRecStart = Date.now()
     const { recordWithSilero } = await loadVoiceKwsModules()
     const rec = await recordWithSilero({
-      maxSeconds: 30, noSpeechMs: 5000,
+      maxSeconds: 30, noSpeechMs: voiceFollowup ? 20000 : 5000,
+      minSilenceMs: readUiConfig().voiceEndSilenceMs, confirmMs: 800,
       onChild: (c) => { voiceListenChild = c },
       onLevel: (v) => { voiceLevel = v; sendOverlay('VOICELEVEL ' + Math.round(v * 100)) },
+      onStatus: (st) => {
+        if (!st) return
+        if (st.confirming === true) sendVoiceUi('confirming')
+        else if (st.confirming === false) sendVoiceUi('listening')
+      },
+      stopSignal: captureStopCtl.signal,
     })
     timing.recordMs = Date.now() - tStart
     timing.recordWallMs = Date.now() - tRecStart
@@ -3036,7 +3130,12 @@ async function startVoiceListen(dryRun = false, interrupt = false, forceProvider
     if (voiceCancelRequested) throw new Error('已停止听写')
     if (!text) throw new Error('没有听清，再说一次？')
     voiceLastText = text
-    if (dryRun) return { ok: true, text: '听写自检：' + text }
+    if (dryRun) {
+      timing.totalMs = Date.now() - tStart
+      timing.ok = true
+      voiceLastTiming = timing
+      return { ok: true, text: '听写自检：' + text }
+    }
     const tSend = Date.now()
     await sendVoiceTranscript(text, interrupt)
     timing.sendMs = Date.now() - tSend
@@ -3056,12 +3155,17 @@ async function startVoiceListen(dryRun = false, interrupt = false, forceProvider
       sendVoiceUi('idle')
       return { ok: false, text: '已停止听写' }
     }
+    if (voiceFollowup && /没听到说话/.test(msg)) {
+      // 连续对话的 20 秒窗口没人说话：安静回 idle，不弹「没听到说话」。
+      return { ok: false, text: '连续对话窗口结束' }
+    }
     voiceNotice = msg
     sendVoiceUi(voiceNoticeText(msg), 2400)
     return { ok: false, text: '语音失败：' + msg }
   } finally {
     if (voiceGen === voiceListenGen) {
       voiceListenChild = null
+      voiceCaptureStopCtl = null
       voiceCancelRequested = false
       voiceListenAbort = null
       if (wavPath) unlink(wavPath).catch(() => { })
@@ -3118,6 +3222,7 @@ function syncVoiceWake() {
     const kw = String(cfg.voiceInterruptKeyword || '小伙伴').trim() || '小伙伴'
     if (voiceKwsKeyword === kw) return
     stopVoiceWake()
+    voiceWakeLastError = ''
   }
   if (Date.now() - voiceKwsErrorAt < 4000) return
   if (voiceKwsStarting) return
@@ -3133,6 +3238,7 @@ async function startRealtimeKws(cfg) {
     const { startKeywordEngine } = await loadVoiceKwsModules()
     engine = startKeywordEngine({
       keyword,
+      keywordsThreshold: wakeThresholdOf(cfg.voiceWakeSensitivity),
       onHit: () => {
         const now = Date.now()
         if (now - voiceWakeLastHit < 1200) return
@@ -3244,8 +3350,10 @@ async function startVoiceWakeLoop() {
 async function onWakeRecognized(text) {
   const cfg = readUiConfig()
   if (cfg.voiceMode !== 'realtime' || !cfg.voiceEnabled || voiceWakeProcessing || voiceCaptureBusy) return
-  if (voiceSpeakChild || voiceSpeakAbort) return // 播报期间不唤醒，防自听（echo guard）
-  if (Date.now() - voiceSpeakEndedAt < 450) return // 外放尾音保护（KWS 朗读期间不再重启，尾音可能残留）
+  const speakingNow = Boolean(voiceSpeakChild || voiceSpeakAbort)
+  // 播报期间默认不唤醒（防自听）；只有本地抓音报告 AEC 就绪时才允许「喊唤醒词打断朗读」。
+  if (speakingNow && !voiceKwsAec) return
+  if (!speakingNow && Date.now() - voiceSpeakEndedAt < 450) return // 外放尾音保护
   const kw = cfg.voiceInterruptKeyword || '小伙伴'
   const heard = String(text || '')
   if (!heard) return
@@ -3258,6 +3366,7 @@ async function onWakeRecognized(text) {
     return
   }
   if (!heard.includes(kw)) return
+  if (speakingNow) stopVoiceSpeech()
   voiceWakeProcessing = true
   try {
     const sc = screenHostCtx?.get?.('sessionController')
@@ -3342,8 +3451,26 @@ function handleOverlayEvent(line, exec) {
     } else if (line === 'VC_TOGGLE') {
       void startVoiceListen()
     } else if (line === 'VOICE_TOGGLE') {
-      if (voiceCaptureBusy) { voiceCancelRequested = true; try { voiceListenAbort?.abort?.() } catch { } try { voiceListenChild?.kill?.() } catch { } try { sendVoiceUi('idle') } catch { } }
+      // 蓝色话筒：开始录音；再点一下 = 结束收音 → 识别并发送（不取消）。
+      if (voiceCaptureBusy) {
+        const intent = voiceToggleIntent(lastVoiceUiState)
+        if (intent === 'finish' && voiceCaptureStopCtl && !voiceCaptureStopCtl.signal.aborted) {
+          try { voiceCaptureStopCtl.abort() } catch { }
+        } else if (intent === 'busy') {
+          try { sendOverlay('TOAST 正在识别… 要取消请点红色按钮') } catch { }
+        }
+      }
       else { if (voiceSpeakChild || voiceSpeakAbort) stopVoiceSpeech(); void startVoiceListen() }
+    } else if (line === 'VOICE_CANCEL') {
+      // 红色按钮：取消这次语音，不发送。听写中或识别中都可用。
+      if (voiceCaptureBusy) {
+        voiceCancelRequested = true
+        try { voiceListenAbort?.abort?.() } catch { }
+        try { voiceListenChild?.kill?.() } catch { }
+        try { sendVoiceUi('idle') } catch { }
+      } else {
+        try { sendOverlay('TOAST 现在没有正在听的语音') } catch { }
+      }
     } else if (line === 'STOP_SPEECH') {
       stopVoiceSpeech()
       syncVoiceWake()
@@ -3673,11 +3800,14 @@ function readUiConfig() {
     moodRichness: cfgValue(c?.moodRichness, 'standard') === 'quiet' ? 'quiet' : 'standard',
     fontSize: fontSize === 'large' ? 'large' : 'standard',
     resetPositionToken: String(cfgValue(c?.resetPositionToken, '') || ''),
-    voiceEnabled: cfgValue(c?.voiceEnabled, false) === true,
+    voiceEnabled: cfgValue(c?.voiceEnabled, true) === true,
     voiceAutoSpeak: cfgValue(c?.voiceAutoSpeak, true) === true,
+    voiceEndSilenceMs: [1000, 1500, 2500].includes(Number(cfgValue(c?.voiceEndSilenceMs, 1500))) ? Number(cfgValue(c?.voiceEndSilenceMs, 1500)) : 1500,
+    voiceContinuous: cfgValue(c?.voiceContinuous, false) === true,
     voiceMode: cfgValue(c?.voiceMode, 'button') === 'realtime' ? 'realtime' : 'button',
     voiceWake: cfgValue(c?.voiceWake, false) === true,
     voiceInterruptKeyword: String(cfgValue(c?.voiceInterruptKeyword, '小伙伴') ?? '小伙伴').trim(),
+    voiceWakeSensitivity: ['strict', 'standard', 'high', 'max'].includes(cfgValue(c?.voiceWakeSensitivity, 'high')) ? cfgValue(c?.voiceWakeSensitivity, 'high') : 'high',
   }
 }
 
@@ -3958,14 +4088,30 @@ export function apply(ctx, config) {
         voiceInitiatedTurn = false
         const reply = voiceReplyText
         voiceReplyText = ''
-        if (readUiConfig().voiceAutoSpeak && reply) void speakVoiceNow(reply)
+        // 用户已经开始录下一句时，上一轮的回答就不再朗读（否则会被麦克风录进去）。
+        const canFollow = canAutoSpeakAfterTurn(lastVoiceUiState, voiceCaptureBusy)
+        if (readUiConfig().voiceAutoSpeak && reply && canFollow) {
+          const speakPromise = Promise.resolve(speakVoiceNow(reply, { followup: true }))
+          void speakPromise.then((r) => {
+            // 朗读服务未启用 / 朗读失败时也得进入下一句；不然「连续对话」会悄悄失效。
+            if (!r?.ok && canAutoSpeakAfterTurn(lastVoiceUiState, voiceCaptureBusy)) scheduleVoiceFollowup()
+          }).catch(() => {
+            if (canAutoSpeakAfterTurn(lastVoiceUiState, voiceCaptureBusy)) scheduleVoiceFollowup()
+          })
+        } else if (canFollow) {
+          scheduleVoiceFollowup()
+        }
       }
     })
     const disposeSettings = ctx.on('settings/document-updated', (ns) => {
       if (ns !== 'screen-act' && ns !== '@local/screen-act') return
-      syncOwnerFromConfig()
-      applyOverlayConfig()
-      syncVoiceWake()
+  syncOwnerFromConfig()
+  applyOverlayConfig()
+  // 用户刚改唤醒词 / 语音方式：允许立即重试，不被上一次失败的 4 秒冷却挡住。
+  voiceKwsErrorAt = 0
+  voiceWakeLastError = ''
+  try { if (readUiConfig().voiceEnabled) void preloadOcrEngine().catch(() => { }) } catch { }
+  syncVoiceWake()
       if (overlayStatus().running) void pollAutoStatus()
       scheduleDrawerPush(0)
     })
@@ -4350,14 +4496,38 @@ export function apply(ctx, config) {
     // 语音组件已随安装包附带；这里只读状态，不再有任何下载入口。
     sendJson(res, 200, voiceKwsState())
   })
+  mountScreenActRoute(ctx, '/screen-act/voice-wake-check', async (req, res) => {
+    try {
+      const u = new URL(req.url || '', 'http://local')
+      sendJson(res, 200, await checkVoiceKeyword(u.searchParams.get('text') || ''))
+    } catch (error) {
+      sendJson(res, 200, { ok: false, error: String(error?.message || error).slice(0, 120) })
+    }
+  })
+  mountScreenActRoute(ctx, '/screen-act/voice-test-listen', async (req, res) => {
+    if (!readUiConfig().voiceEnabled) { sendJson(res, 200, { ok: false, error: '先打开「启用语音输入」再试说' }); return }
+    if (voiceCaptureBusy) { sendJson(res, 200, { ok: false, error: '正在听写或识别中，稍后再试' }); return }
+    void startVoiceListen(true)
+    sendJson(res, 200, { ok: true, started: true, state: lastVoiceUiState })
+  })
+  mountScreenActRoute(ctx, '/screen-act/voice-test-speak', async (req, res) => {
+    const r = await speakVoiceNow('这是 screen-act 的语音试听，听到就说明朗读正常。')
+    sendJson(res, 200, { ok: r.ok === true, error: r.error || '', chars: r.chars || 0 })
+  })
   mountScreenActRoute(ctx, '/screen-act/hotkeys', async (req, res) => {
     sendJson(res, 200, { ok: true, reports: hotkeyReports })
   })
+  try {
+    if (readUiConfig().voiceEnabled) {
+      const prewarmOcr = setTimeout(() => { void preloadOcrEngine().catch(() => { }) }, 1200)
+      try { prewarmOcr.unref?.() } catch { }
+    }
+  } catch { }
   try { scheduleAutoSelfCheck() } catch { }
 }
 
 // 只给测试用：直接驱动 overlay 事件处理（真机由 Ctrl+Alt+Space 输入条发 SUBMIT）。
-export const __overlayTest = { handleOverlayEvent, handleChatAction, resetUserTakeoverNotice: () => { lastUserTakeoverNoticeAt = 0 }, submitOverlayText, stopFromOverlay, pollAutoStatus, onQuestionRequest, cuaAuthNotices, queueView: _queueView, zipStore, exportDiagnostics, ensureVoiceKws, voiceKwsLocalDir, loadVoiceKwsModules, voiceKwsState, voiceKwsArchiveProblem, VOICE_KWS_ASSET, interruptGate, takeoverTrace,
+export const __overlayTest = { handleOverlayEvent, handleChatAction, resetUserTakeoverNotice: () => { lastUserTakeoverNoticeAt = 0 }, submitOverlayText, stopFromOverlay, pollAutoStatus, onQuestionRequest, cuaAuthNotices, queueView: _queueView, zipStore, exportDiagnostics, ensureVoiceKws, voiceKwsLocalDir, loadVoiceKwsModules, voiceKwsState, voiceKwsArchiveProblem, checkVoiceKeyword, VOICE_KWS_ASSET, interruptGate, takeoverTrace,
   traceSnapshot: (sessionId) => (turnTraces.get(String(sessionId || ownerSession || '')) || []).map((x) => ({ ...x })),
   traceReset: (sessionId) => resetTurnTrace(sessionId),
   traceAddForTest: (sessionId, phase, args, outcome) => recordTurnTrace(phase, args, outcome, sessionId),

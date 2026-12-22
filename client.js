@@ -5,7 +5,7 @@ window.__ModuleLoader__.load({
     const h = React.createElement
     const PACKAGE = 'dsh-screen-act'
     const NS = 'screen-act'
-    const SCREEN_ACT_VERSION = '0.69.3'
+    const SCREEN_ACT_VERSION = '0.70.0'
 
     const DEFAULTS = {
       autoStart: true,
@@ -28,11 +28,14 @@ window.__ModuleLoader__.load({
       fontSize: 'standard',
       resetPositionToken: '',
       ownerSessionId: '',
-      voiceEnabled: false,
+      voiceEnabled: true,
       voiceAutoSpeak: true,
+      voiceEndSilenceMs: 1500,
+      voiceContinuous: false,
       voiceMode: 'button',
       voiceWake: false,
       voiceInterruptKeyword: '小伙伴',
+      voiceWakeSensitivity: 'high',
           bubbleMaterial: 'cloud',
       bubbleOpacity: 100,
       lookGlowTheme: 'classic',
@@ -505,6 +508,9 @@ const avg = (r + g + b) / 3, warm = r - b, w = Math.max(0, Math.min(1, (avg - 12
       const [setupProgress, setSetupProgress] = React.useState('')
       const [hotkeyInfo, setHotkeyInfo] = React.useState({ reports: {} })
       const [voiceKws, setVoiceKws] = React.useState({ status: null, error: '' })
+      const [wakeMsg, setWakeMsg] = React.useState('')
+      const [voiceTestMsg, setVoiceTestMsg] = React.useState('')
+      const [voiceTestBusy, setVoiceTestBusy] = React.useState(false)
       const value = { ...DEFAULTS, ...(snap.value || {}) }
       const writable = snap.status === 'ready' && snap.writable !== false
       const disabled = !writable
@@ -715,14 +721,63 @@ const avg = (r + g + b) / 3, warm = r - b, w = Math.max(0, Math.min(1, (avg - 12
 
       const vk = voiceKws.status
       const vkText = voiceKwsStatusText(vk, voiceKws.error)
+      const wake = vk && vk.wake
+      const wakeLive = !wake ? '' : wake.error ? '上次唤醒失败：' + wake.error
+        : wake.ready ? '在听：' + (wake.keyword || value.voiceInterruptKeyword || '小伙伴')
+          : (value.voiceEnabled && value.voiceMode === 'realtime' ? '唤醒词正在准备…' : '唤醒词只在「实时唤醒」方式下生效')
+      const selectedProvider = vk && vk.voice && vk.voice.selection ? String(vk.voice.selection.providerId || '') : ''
+      const selectedProviderLabel = selectedProvider === 'sensevoice-local' ? '本地 SenseVoice'
+        : selectedProvider === 'deepseek-asr' ? 'DeepSeek 云端识别'
+          : selectedProvider
+      const friendlyVoiceError = (text) => {
+        const e = String(text || '')
+        if (/Insufficient Balance|HTTP 402/i.test(e)) return '云端语音识别余额不足（HTTP 402）——到 设置 → 插件 → 语音输入 换成本地 SenseVoice，或给当前账号充值'
+        return e || '没听到'
+      }
+
+      const voiceTestListen = async () => {
+        if (voiceTestBusy) return
+        setVoiceTestBusy(true)
+        setVoiceTestMsg('正在听你说（这句不会发送到会话）…')
+        try {
+          const r = await fetchJson('/screen-act/voice-test-listen')
+          if (!r || r.ok !== true) { setVoiceTestMsg(String((r && r.error) || '试说启动失败')); setVoiceTestBusy(false); return }
+          for (let i = 0; i < 32; i++) {
+            await new Promise((resolve) => setTimeout(resolve, 600))
+            let st = null
+            try { st = await fetchJson('/screen-act/voice-kws') } catch { continue }
+            const v = st && st.voice
+            if (v && v.state === 'idle' && v.lastTiming) {
+              const t = v.lastTiming
+              if (t.ok) setVoiceTestMsg('听写结果：' + (v.lastText || '（空）') + ' · 识别 ' + (t.asrMs || 0) + ' ms · 总计 ' + (t.totalMs || 0) + ' ms')
+              else setVoiceTestMsg('试说没成功：' + friendlyVoiceError(t.error))
+              setVoiceTestBusy(false)
+              return
+            }
+          }
+          setVoiceTestMsg('还没等到结果，请再试一次（也可以看 环境部署 → 一键检查）')
+        } catch (err) {
+          setVoiceTestMsg('试说失败：' + String((err && err.message) || err))
+        }
+        setVoiceTestBusy(false)
+      }
+      const voiceTestSpeak = async () => {
+        setVoiceTestMsg('正在试听…')
+        try {
+          const r = await fetchJson('/screen-act/voice-test-speak')
+          setVoiceTestMsg(r && r.ok ? '正在朗读试听句…' : '试听失败：' + String((r && r.error) || '请检查 设置 → 插件 → 语音朗读'))
+        } catch (err) {
+          setVoiceTestMsg('试听失败：' + String((err && err.message) || err))
+        }
+      }
 
       const voiceCard = h('section', { className: 'sa-card', id: 'sa-voice' },
-        sectionHead('05', '语音', '语音还在打磨，默认关闭；要用再到下面打开。语音组件（约 22MB）已随安装包附带，不用下载；识别用 DSH 自带的语音服务，不用时不占麦。'),
+        sectionHead('05', '语音', '语音组件（约 22MB）已随安装包附带。识别用 DSH 自带的语音服务，不用时不占麦。'),
         h('div', { className: 'sa-inline', 'aria-live': 'polite' },
           h('span', { className: 'sa-desc', role: 'status' }, vkText),
         ),
         h(Row, {
-          label: '启用语音输入（实验功能）',
+          label: '启用语音输入',
           desc: '打开后可以用语音说话：点悬浮会话框里的话筒，或按语音热键开始听；说完会自动停下并发送给当前会话。语音组件已随安装包附带。',
           disabled,
           control: h('input', { type: 'checkbox', className: 'sa-check', 'aria-label': '启用语音输入', checked: value.voiceEnabled !== false, disabled, onChange: e => setField('voiceEnabled', e.target.checked) }),
@@ -741,24 +796,83 @@ const avg = (r + g + b) / 3, warm = r - b, w = Math.max(0, Math.min(1, (avg - 12
           ),
         }),
         h(Row, {
+          label: '说完后等多久自动停',
+          desc: '说完后多久没有声音就当作这一句说完了。默认 1.5 秒；想词慢可以选 2.5 秒。任何时候点「停止听写」都会立刻结束录音去识别。',
+          disabled,
+          control: h('select', {
+            className: 'sa-select', 'aria-label': '说完后等多久自动停', disabled,
+            value: [1000, 1500, 2500].includes(Number(value.voiceEndSilenceMs)) ? String(value.voiceEndSilenceMs) : '1500',
+            onChange: e => setField('voiceEndSilenceMs', Number(e.target.value)),
+          },
+            h('option', { value: '1000', key: '1000' }, '快一点 · 1 秒'),
+            h('option', { value: '1500', key: '1500' }, '标准 · 1.5 秒（默认）'),
+            h('option', { value: '2500', key: '2500' }, '慢一点 · 2.5 秒'),
+          ),
+        }),
+        h(Row, {
+          label: '连续对话',
+          desc: '回答结束后，自动再等你 20 秒接着说下一句，不用再点话筒；说「退下吧」会停止等待。实时唤醒模式已经有唤醒词，不叠加这个窗口。',
+          disabled,
+          control: h('input', { type: 'checkbox', className: 'sa-check', 'aria-label': '连续对话', checked: value.voiceContinuous === true, disabled, onChange: e => setField('voiceContinuous', e.target.checked) }),
+        }),
+        h(Row, {
           label: '唤醒词',
-          desc: '默认「小伙伴」。实时唤醒时，喊它开始说话；执行任务时，喊它也可以打断旧任务。',
+          desc: '默认「小伙伴」。实时唤醒时，喊它开始说话；执行任务时，喊它也可以打断旧任务。建议 3–4 个字，避开日常口头禅；保存前会检查能不能读出来。',
           disabled,
           control: h('input', {
             type: 'text', className: 'sa-select', style: { minWidth: 120, width: 140 },
             'aria-label': '唤醒词', disabled, spellCheck: false, autoComplete: 'off',
             defaultValue: String(value.voiceInterruptKeyword ?? '小伙伴'),
             key: String(value.voiceInterruptKeyword ?? '小伙伴'),
-            onBlur: e => { const t = String(e.target.value || '').trim(); if (t) setField('voiceInterruptKeyword', t) },
+            onKeyDown: e => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur() } },
+            onBlur: async e => {
+              const t = String(e.target.value || '').trim()
+              if (!t || t === String(value.voiceInterruptKeyword ?? '小伙伴')) { setWakeMsg(''); return }
+              setWakeMsg('正在检查这个唤醒词…')
+              try {
+                const r = await fetchJson('/screen-act/voice-wake-check?text=' + encodeURIComponent(t))
+                if (!r || r.ok !== true) { setWakeMsg(String(r?.error || '这个唤醒词读不出来，换一个')); return }
+                await setField('voiceInterruptKeyword', t)
+                setWakeMsg('已换成「' + t + '」；正在用新唤醒词重启…')
+                setTimeout(() => { loadVoiceKws(); setWakeMsg('') }, 900)
+              } catch (err) {
+                setWakeMsg('唤醒词检查失败：' + String((err && err.message) || err))
+              }
+            },
           }),
         }),
         h(Row, {
+          label: '唤醒灵敏度',
+          desc: '阈值越低越容易唤醒，也更容易被旁人提到同一个词时叫醒。默认「更灵敏」（0.15）；自己设的冷门唤醒词可以试「最灵敏」（0.08）；误唤醒多就调回标准/更稳。',
+          disabled,
+          control: h('select', {
+            className: 'sa-select', 'aria-label': '唤醒灵敏度', disabled,
+            value: ['strict', 'standard', 'high', 'max'].includes(value.voiceWakeSensitivity) ? value.voiceWakeSensitivity : 'high',
+            onChange: e => setField('voiceWakeSensitivity', e.target.value),
+          },
+            h('option', { value: 'strict', key: 'strict' }, '更稳 · 0.35'),
+            h('option', { value: 'standard', key: 'standard' }, '标准 · 0.25'),
+            h('option', { value: 'high', key: 'high' }, '更灵敏 · 0.15（默认）'),
+            h('option', { value: 'max', key: 'max' }, '最灵敏 · 0.08'),
+          ),
+        }),
+        (wakeMsg || wakeLive) ? h('p', { className: 'sa-desc sa-hint', role: 'status' }, wakeMsg || wakeLive) : null,
+        h(Row, {
           label: '语音回复自动朗读',
-          desc: '你用语音提问时，它会把最后的文字回答读给你听；打字提问不自动读。朗读时可以随时点红色「停止朗读」。',
+          desc: '你用语音提问时，它会把最后的文字回答读给你听；打字提问不自动读。开始新的语音输入时，朗读会立刻停下；说话过程中上一轮的回答也不会抢着朗读。朗读时可以随时点红色「停止朗读」。',
           disabled,
           control: h('input', { type: 'checkbox', className: 'sa-check', 'aria-label': '语音回复自动朗读', checked: value.voiceAutoSpeak !== false, disabled, onChange: e => setField('voiceAutoSpeak', e.target.checked) }),
         }),
-        h('p', { className: 'sa-desc sa-hint' }, '语音模型准备：设置 → 插件 → 语音输入。登录账号可直接用 DeepSeek 语音识别，也可以下载本地 SenseVoice（约 240 MB）。语音识别失败时，先到「环境部署」看是哪一环。'),
+        h('p', { className: 'sa-desc sa-hint' }, '识别器在 DSH 的 设置 → 插件 → 语音输入 里选，云端和本地都可以，screen-act 跟随你选的那个：DeepSeek 云端识别（登录账号；余额/额度由账号决定）或 本地 SenseVoice（下载约 240 MB，本地识别、不花云端额度）。'),
+        h('p', { className: 'sa-desc sa-hint' },
+          (selectedProviderLabel ? '当前 DSH 语音识别器：' + selectedProviderLabel + '。' : '')
+          + '如果试说提示「HTTP 402: Insufficient Balance」，就是云端账号余额不足——换成本地 SenseVoice，或充值后再试。语音识别失败时，也可以到「环境部署」看是哪一环。'),
+        h('div', { className: 'sa-inline' },
+          h('button', { type: 'button', className: 'sa-btn', disabled: disabled || voiceTestBusy || value.voiceEnabled === false, onClick: voiceTestListen },
+            voiceTestBusy ? '听取中…' : '试说一句'),
+          h('button', { type: 'button', className: 'sa-btn', disabled, onClick: voiceTestSpeak }, '试听朗读'),
+        ),
+        voiceTestMsg ? h('p', { className: 'sa-desc sa-hint', role: 'status' }, voiceTestMsg) : null,
       )
 
       const sessionCard = h('section', { className: 'sa-card', id: 'sa-session' },

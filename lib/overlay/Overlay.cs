@@ -1221,6 +1221,7 @@ class Overlay : Form
                             else if (msg == "new") stdout.WriteLine("NEW_CONVERSATION");
                             else if (msg.StartsWith("switch|", StringComparison.Ordinal)) stdout.WriteLine("SWITCH " + msg.Substring(7));
                             else if (msg == "voice") stdout.WriteLine("VOICE_TOGGLE");
+                            else if (msg == "voicecancel") stdout.WriteLine("VOICE_CANCEL");
                             else if (msg == "speechstop") stdout.WriteLine("STOP_SPEECH");
                             else if (msg == "focus") FocusDrawerForInput();
                             else if (msg.StartsWith("perm|", StringComparison.Ordinal)) stdout.WriteLine("PERMISSION " + msg.Substring(5));
