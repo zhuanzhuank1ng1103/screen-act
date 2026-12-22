@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 
 const root = new URL('../', import.meta.url)
@@ -144,6 +144,15 @@ test('V4 玩偶系列 · 垂耳兔: three dolls, 27 delivered frames each, six s
   assert.ok(cl.includes('玩偶系列') && cl.includes('垂耳兔') && cl.includes('doll_red'))
 })
 
+test('pig companion: every expression/blink/idle/long/drag/wing frame keeps a mouth', () => {
+  const dir = new URL('../lib/overlay/assets/', import.meta.url)
+  const svgs = readdirSync(dir).filter((name) => name.startsWith('companion-pig-') && name.endsWith('.svg')).sort()
+  assert.equal(svgs.length, 69, 'expected full pig frame set')
+  const mouth = /M43 69\.5Q50 76 57 69\.5|M44\.5 69Q50 73\.5 55\.5 69|M44\.5 70Q50 67\.5 55\.5 70|M46\.5 68Q48\.2 70 50 68Q51\.8 70 53\.5 68|<ellipse cx="50" cy="71\.5" rx="2\.7" ry="3\.8"/
+  const missing = svgs.filter((name) => !mouth.test(readFileSync(new URL(name, dir), 'utf8')))
+  assert.deepEqual(missing, [], 'every pig frame must have a mouth (including neutral/idle/blink/drag/curious/sleepy/shy)')
+})
+
 test('companion size range is 120–240% in settings, host clamp and overlay csize', () => {
   const settings = read('client.src/40-settings.js')
   assert.ok(settings.includes("范围 120–240（默认 120）"))
@@ -188,16 +197,20 @@ test('new-install baseline is the V4 red-sweater 垂耳兔 at 120%', () => {
   assert.ok(cs.includes('float cfgCompanionScale = 1.2f;'))
 })
 
-test('plugin introduction avoids a fixed companion count and mentions the newest features', () => {
+test('plugin introduction avoids a fixed companion count and describes the own-loop positioning', () => {
   const pkg = JSON.parse(read('package.json'))
   const zh = JSON.parse(read('locale/zh.json'))
   const en = JSON.parse(read('locale/en.json'))
   for (const text of [pkg.description, zh.meta.description, en.meta.description]) {
     assert.equal(/九位|十二位|\bnine\b/i.test(text), false, 'intro must not hard-code a companion count')
   }
-  assert.ok(zh.meta.description.includes('来了许多会表达情绪的小伙伴'))
-  assert.ok(zh.meta.description.includes('玩偶系列'))
-  assert.ok(/many expressive companions/i.test(en.meta.description))
+  // 2026-12-22 own-loop positioning: the intro now leads with screen_action / screen-act unified.
+  assert.ok(zh.meta.description.includes('screen_action'))
+  assert.ok(zh.meta.description.includes('screen-act unified'))
+  assert.ok(zh.meta.description.includes('UIA'))
+  assert.ok(zh.meta.description.includes('小伙伴'))
+  assert.ok(/screen_action/.test(en.meta.description))
+  assert.ok(/screen-act unified/.test(en.meta.description))
 })
 
 test('cat settings previews are regenerated from the new v9 neutral (not the stale old-cat thumbnail)', async () => {

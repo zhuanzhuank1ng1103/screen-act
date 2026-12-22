@@ -17,6 +17,7 @@ window.__ModuleLoader__.load({
       hotkeyVoice: 'Ctrl+Alt+V',
       hotkeyStop: 'Ctrl+Alt+S',
       autoStatus: true,
+      yieldWaitMs: 5000,
       trayStatus: false,
       glow: 'soft',
       companionColor: 'original',
@@ -32,13 +33,13 @@ window.__ModuleLoader__.load({
       voiceMode: 'button',
       voiceWake: false,
       voiceInterruptKeyword: '小伙伴',
-      pawStyle: 'sakura',
-      bubbleMaterial: 'cloud',
+          bubbleMaterial: 'cloud',
       bubbleOpacity: 100,
       lookGlowTheme: 'classic',
       lookGlowWidth: 'thick',
       lookGlowSpeed: 'calm',
       lookGlowStrength: 'standard',
+      feedbackDensity: 'normal',
     }
 
     const COMPANION_PALETTES = [

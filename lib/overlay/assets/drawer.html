@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <link rel="stylesheet" href="katex/katex.min.css?v=0.29.8">
-<link rel="stylesheet" href="drawer.css?v=0.63.5-a1">
+<link rel="stylesheet" href="drawer.css?v=0.70.0-p5">
 </head>
 <body>
   <main id="panel" aria-label="悬浮会话窗">
@@ -28,6 +28,15 @@
       </div>
     </header>
     <div id="permissionmenu" hidden></div>
+    <details id="turnTrace" class="turn-trace" hidden>
+      <summary>本轮足迹</summary>
+      <ol id="turnTraceList"></ol>
+      <div id="turnTraceActions" class="turn-trace-actions" hidden>
+        <button type="button" id="traceRetry" hidden>重试当前步</button>
+        <button type="button" id="traceStop">停手</button>
+        <button type="button" id="traceHandover">交给我</button>
+      </div>
+    </details>
     <div id="transcriptWrap">
       <section id="transcript" role="log" aria-live="polite"></section>
       <button id="jumpBottom" type="button" hidden aria-label="回到底部" data-tip="回到底部"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M5 9l7 7 7-7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
@@ -55,6 +64,6 @@
   </main>
   <script src="katex/katex.min.js?v=0.29.8"></script>
   <script src="highlight.min.js?v=0.32.0"></script>
-<script src="drawer.js?v=0.63.5-a1"></script>
+        <script src="drawer.js?v=0.70.0-p5"></script>
 </body>
 </html>

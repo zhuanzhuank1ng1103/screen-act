@@ -37,25 +37,19 @@ function makeCtx() {
   return { ctx, handlers, cleanups, tools }
 }
 
-test('cua 证据：screen_act_check 确认 CUA 后，设置页自检（exec=null）也显示 ok', async (t) => {
+test('新体系自检：screen_act_check 检查 screen-act unified 模式与动作层', async (t) => {
   if (await ocrModelBytes() < 30000000) { t.skip('OCR 模型未下载（先一键部署）'); return }
   const h = makeCtx()
   apply(h.ctx, { ownerSessionId: 's-test', autoStart: false, voiceEnabled: false, takeoverGuard: true })
   try {
     const check = h.tools.get('screen_act_check')
     const r = await check.execute({}, { agent: { id: 's-test' } })
-    assert.match(r.text, /官方电脑操控 \(CUA\)：cua_run_code 工具可用/)
-    // 设置页 HTTP 自检 = exec 为 null；没有 ownerAgent 的第一次确认时应靠刚写下的证据。
+    assert.match(r.text, /screen-act unified 模式：screen-act unified preset \+ screen_action 动作层随包提供/)
     const report = await __overlayTest.runSelfCheck(null)
-    const cua = (report.checks || []).find((c) => c.id === 'cua')
-    assert.ok(cua, '应有 cua 检查项')
-    assert.equal(cua.status, 'ok', '同会话内已确认 CUA 可用时，设置页自检不应再黄：' + cua.detail)
-    // 模拟重载：ownerAgent/lastCuaCheck 清空后，应读落盘证据（仍 ok）。
-    __overlayTest.forgetCuaCheckState()
-    const report2 = await __overlayTest.runSelfCheck(null)
-    const cua2 = (report2.checks || []).find((c) => c.id === 'cua')
-    assert.equal(cua2.status, 'ok')
-    assert.match(cua2.detail, /最近一次会话内自检确认/)
+    const u = (report.checks || []).find((c) => c.id === 'unified')
+    assert.ok(u, '应有 unified 检查项')
+    assert.equal(u.status, 'ok', 'unified 检查应通过：' + u.detail)
+    assert.match(u.detail, /screen-act unified preset \+ screen_action 动作层随包提供/)
   } finally {
     for (const c of h.cleanups) { try { c() } catch { } }
   }

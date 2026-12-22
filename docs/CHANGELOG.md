@@ -2,6 +2,31 @@
 
 > **对账提醒（2026-12-19）**：本文件是追加式开发记录，不是现状验收单。早期条目之间、早期条目与当前源码之间可能有冲突——例如 T01 任务数、T02 阈值、B4/B6 的“未做/已做”、B3 的颜色文案、复用的 B 编号、旧的大小上限和旧光效说法，都只能当历史线索。现状只以前源码、`npm test` 当前输出和实机证据为准；未在最新条目里写清“怎么验的”，就不能按已验收引用。
 
+
+## 0.69.0 — 2026-12-22
+
+**screen-act 新体系：自己的 screen_action 动作层 + screen-act unified 模式。**
+
+- **让路、打断与提示（专为 screen_action）**：用户在动鼠标/键盘时，`screen_action` 在动作前先等，**默认最多 5 秒**（设置里可选 1 / 3 / 5 秒；输入空闲 ≥650ms 才继续）；还在动就拒绝这一次并让圆团说「你动鼠标啦，我先停这一步～」、接管色光环；执行中途检测到新输入（`INPUT_IDLE < 600ms`）会中止当次 UIA / orb 视觉调用并同样提示；本轮会闩锁到用户发新消息后再继续。**用户随时可以发来新指示打断**：正在等待（动作前）或执行中的旧 `screen_action` 会被立刻取消，不会闩锁挡住新指示，圆团会说「收到新指示啦，先听你的～」，工具结果会告诉模型先看用户的新消息、不要重复刚才的动作。完全走新体系的 `screen_action` 路径，不依赖旧的 cua_run_code 接管判断；旧官方 CUA 的提示气泡文案被复用。
+- **手动接管 & 悬浮窗旁的气泡**：关掉「抢输入保护」自动让步后，仍可在现有悬浮窗的「本轮足迹」里点「停手 / 交给我」立刻停止；「交给我」发「好呀，接下来交给你啦～」并写入接管闩锁，模型后续的 `screen_action` 会提示已接手直到用户发新消息。悬浮窗打开时，手动状态 / TOAST / SAY 的提示气泡仍显示在圆团旁并自动避开抽屉窗口；只有 busy / hover 等安静气泡在抽屉打开时收起。
+- **合包**：`unified/` 动作层、`screen-action-core` / `facade` / `policy` / UIA 适配 / vendor 的 orb 视觉后端随 `screen-act` 一个包交付；bundle 里有 `preset-screen-act-unified`，desktop profile 不再需要单独的 `@local/screen-act-actions`。
+- **任务阶段光环**：`screen_action` 的 act 映射成 看 / 动 / 等 / 成 / 错，复用现有边光配色、厚度、速度与强度设置；设置页改为「任务阶段光环」及新的语义色。
+- **阶段气泡**：本地短句随阶段变化（不显示输入值、不额外调模型）；有新的话密度（安静 / 标准 / 详细）、气泡让位与可选语音朗读。
+- **本轮足迹**：现有悬浮窗顶部可折叠区；按会话保存，`turn/start` 只清自己会话；足迹含看/动/成/错与窗口、控件名安全截短、ok、错误类型、uiChanged 等字段；用户点击后可重试当前步 / 停手 / 交给我。
+- **歧义提醒**：UIA invoke/setvalue 重名且没给 index 时返回 `ambiguous` + 候选列表和 index 提示，不执行任何动作；候选会短暂描边，气泡进入等待；成功目标也可短暂描边；最近用过的控件在候选中标「← 上次用过」（仅内存，不自动代点）。
+- **状态差分 / settle**：UIA 成功结果带只列变化字段的摘要（密码/验证码/token 等值只显示「已填写」）；可选 `settle:true` 等连续 2 次 UIA 稳定，最多 1.5 秒。
+- **清退**：删除猫爪的 `hint/point/ripple` 工具动作、`pawStyle` 配置与默认值、Overlay 猫爪绘制/光标/涟漪代码与资源、hint 边光模式、旧预览内嵌图与相关许可条目；旧 `read_image` 光效触发移除，unified 主路径只有一个阶段写者。
+- **环境部署**：一键部署 / 自检按新体系检查 screen-act unified preset 与动作层；新会话第一次 `screen_action` 自动接入；文档、README、DETAIL、插件介绍重写为温柔的新手教程（含三步入门、模式下拉选 screen-act unified、光环/气泡/足迹与出问题时的诊断包步骤）。
+- **诊断包 v3**：`diagnostics.json` 新增 unified preset/动作层检查、最近 30 条 `screen_action` 元数据、最近阶段历史、按会话足迹条数；不含截图、OCR 文字、输入框写入的值或密钥样式串。作者邮箱：451499867@qq.com。
+- **验证（本地）**：声明测试 127 pass / 0 fail；check-syntax 104 files / 0 failed；清理后的 overlay C# 重新编译成功、重启后新 overlay 进程在运行；合并包 WPF‑84 live 5440ms（3 次 screen_action，结果 clicked）；per-session 足迹修复后 WPF 4 秒复跑成功。尚未 push GitHub / 未 npm publish。
+- **V1 经典三只升级（2026-12-22 实装）**：初代圆团 `blob`、星宝 `star`、云朵 `cloud` 接入 `MODERN_COMPANION_SHAPES` 与现代情绪管线。保留 neutral / happy / joyful / surprised / grateful 原稿；新增 sleepy / curious / shy；**三只 thinking 重画，去掉原来画死在图里的白色三点气泡**，符号全部由独立情绪符号层承担。补 5 张眨眼、12 帧待机轻动作（1.13s，果冻轻弹 / 星星轻摇 / 云朵轻飘）、22 帧长按轻动作（2.2s，果冻抖一抖 / 星星慢慢转一圈 / 云朵飘一下）、dragL/dragR；`joyful` 在待机/长按中段出场。新增 V1 专属 7 枚「经典贴纸」情绪符号 `emotion-v1-*`（粗墨绿描边平涂）。素材统一成 `companion-blob-*`，移除旧 `blob-*` 与 `BlobMoods/LoadBlob`；V1 换色仍走原绿色 HSV 路径，不套 V2 的 softTint。Host 自动情绪、摸头、长按、眨眼、拖动、drop 全部共用现有逻辑，无新触发器/时限。**验证：本地 npm test 142 pass / 0 fail；check-syntax 108 files / 0 failed；C# 编译 overlay-173da3ebeb9a.exe；实装后仅一个 overlay 进程。** 只更新了本地插件，未 push / 未 npm publish。
+## 0.68.0 — 2026-12-21
+
+- **overlay 性能优化 · 单一帧时钟 + 拖动锁 + 标准模式与 V1 同款待机浮动**：旧版不管有没有动作，都每 16ms 清空整张虚拟屏、重画并 `UpdateLayeredWindow` 提交整屏位图。现在所有帧只由定时器驱动：鼠标移动/全局钩子/命令只更新状态和唤醒定时器，不再直接 `RenderFrame()` 或在 `BeginInvoke` 里排队重绘。鼠标在小人上按下时进入 `gestureActive` 锁，一路保持 16ms（60fps）到松手后的惯性、落定、drop/long 反应全部结束，不会在手势中途降档。**标准模式的待机浮动改回 V1 同款**：3 秒一个周期、只上下 ±2px 的纯纵向正弦，保持 16ms（目标 60fps）；V2/V3/V4 原来多叠了一层 1.2% 的缩放“呼吸”，会让轮廓每帧做双三次重采样，慢速时反而看着像抖，这次把这层缩放去掉，V2+ 与 V1 用同一条浮动公式。思考鲸尾、`status spin`、开心/感激/惊讶微动、猪团翅膀等非交互小循环用 33ms（约 30fps）。只有用户主动开「安静一点（减少动效）」或选「表情丰富度：安静」时才进入 `idleWatchMode`：定时器只做 200ms 一次的轻量心跳（让路检测 + 输入空闲上报），不整屏重画；眨眼、待机招牌、气泡到期等真实截止时间再唤醒完整帧。鼠标钩子只在光标接近小人/气泡/抽屉、按住或滚轮时唤醒；在桌面别处移动不会拉高帧率。
+- **overlay 性能优化 · 图片按当前形象懒加载**：启动时不再把 9 个形象 400+ 张 PNG 一次解码（约 100MB）。`EnsureCompanionFamily(shape)` 只加载当前形象的一套帧；切换形象、配色或光晕时释放旧的派生素材缓存（原图/着色图/阴影）。同一 benchmark：空闲常驻内存约 `206MB → 106MB`，思考时约 `208MB → 108MB`。V1/V2/V3/V4 帧数、表情、动作和资产文件本身都没删。
+- **猪团补嘴**：猪团重画后只有 happy / grateful / thinking / surprised 有嘴，neutral / sleepy / curious / shy 以及由 neutral、curious 派生的全部 blink、idle、long、drag、neutralwing 都缺嘴（共 33 帧：neutral 一系 23、curious 一系 3、sleepy、shy、blink 5）。新增 `scripts/build-pig-mouths.mjs` 统一补上当初 V1→V2 过渡时那枚「ω」小嘴并重渲染 PNG；`build-v2-special.mjs` 的 sleepy/curious/shy 模板也补上嘴，避免以后重生成又丢。猪团 69 帧现在逐帧都有嘴；设置页猪团 6 套预览也从新 neutral 重生成（`scripts/build-pig-previews.mjs`）。
+- **验证**：`npm test` 116 pass、`npm run check` 通过；C# `ensureBuilt()` 编译通过。同一独立 overlay benchmark（doll_red）：标准模式 V1 同款浮动 + 16ms 驱动下空闲约 **33%** 单核（旧版约 22%～24%，标准模式待机不是这轮的省电来源，不再把它说成省电）；打开「安静一点」后约 **1.8%**；思考小动画约 `31.8% → 15.1%`；常驻内存 `206MB → 106MB`。新增 `tests/test_overlay_performance.mjs` 5 条防回退（单一时钟、拖动锁、无重入排队、V1 同款纯纵向浮动与安静模式停画、懒加载/缓存释放），以及猪团全 69 帧逐帧有嘴的合同测试。**实际拖拽和浮动观感以用户验收为准**；发布需另行点头，这一版先更新本地与仓库，未推 npm/GitHub。
+
 ## 0.67.2 — 2026-12-20
 
 - **CI 稳定性补丁（只改测试）**：`test_companion_contract` 里的 V4 预览行正则 `/(.*)\n/` 在 GitHub Actions 的 Windows checkout（LF 被转成 CRLF）下，`.*` 不匹配 `\r`，导致 `match` 返回 `null`、CI 的 `Test` 工作流失败；本地 LF 工作区一直通过所以没暴露。测试读取 `client.src/11-v4-previews.js` 后先统一成 LF 再匹配。**不改任何运行时代码和用户数据**；0.67.1 已经发布的 2 秒好奇与测试防重复 overlay 修复原样保留。

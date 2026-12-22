@@ -8,7 +8,8 @@
  */
 import { look, lookDelta, lookTargets, lookMarks, cropImage, gridImage, elementsInShot, close, warmOcrModels, ocrModelBytes } from './lib/ocr.mjs'
 import { readElements } from './lib/uia.mjs'
-import { analyzeShotForBlank, captureGdiFallback } from './lib/gdi-capture.mjs'
+import { analyzeShotForBlank, captureGdiFallback, captureGdiWindow } from './lib/gdi-capture.mjs'
+import { createProgressGuard } from './lib/progress-guard.mjs'
 import { startOverlay, stopOverlay, sendOverlay, overlayStatus, shotToScreen, checkRuntimeDeps, setOverlayLastError } from './lib/overlay.mjs'
 import { zipStore } from './lib/diag-zip.mjs'
 import { recordVoice, playWav } from './lib/voice.mjs'
@@ -17,6 +18,7 @@ import { statusPhraseForEvent, createStatusPhraseGate } from './lib/status-phras
 import { createCuriousLead } from './lib/curious-lead.mjs'
 import * as takeoverTrace from './lib/takeover-trace.mjs'
 import { classifyError } from './lib/error-classify.mjs'
+import { PHASE, PHASE_TO_LOOK, PHASE_TTL, phaseForAct, screenActionOutcome, phaseBubbleText, safeTaskLabel, lookShouldCoexist, createPhaseController } from './lib/task-phase.mjs'
 import { readFile, writeFile, unlink } from 'node:fs/promises'
 import { existsSync, readdirSync, readFileSync, statSync, mkdirSync, writeFileSync, rmSync, renameSync, appendFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
@@ -27,8 +29,8 @@ import { execFileSync, spawn } from 'node:child_process'
 import z from '@deepseek-ai/schemastery'
 
 export const inject = ['tools']
-// V2 起（现代代际）的形象：共享五种基础情绪、眨眼、richMood + 招牌动作。V4 玩偶系列也走这一套。
-const MODERN_COMPANION_SHAPES = new Set(['cat', 'ghost', 'pig', 'sheep', 'hamster', 'sloth', 'doll_red', 'doll_gray', 'doll_plum'])
+// 现代代际形象：V1 经典三只升级后也走这一套，共享情绪、眨眼、richMood + 招牌动作。
+const MODERN_COMPANION_SHAPES = new Set(['blob', 'star', 'cloud', 'cat', 'ghost', 'pig', 'sheep', 'hamster', 'sloth', 'doll_red', 'doll_gray', 'doll_plum'])
 // V3 的 sleepy / curious / shy 三个扩展表情；V2 已补齐八表情，现在全现代代际共用。
 
 // ---- v0.60/0.61：语音唤醒栈（45MB）按需下载：清单、SHA-256 校验、重试、解压兜底、状态 ----
@@ -214,11 +216,12 @@ export const Config = z.object({
   fullscreenYield: z.boolean().default(true).volatile(),
   topmostReassert: z.boolean().default(true).volatile(),
   takeoverGuard: z.boolean().default(true).volatile(),
+  yieldWaitMs: z.number().default(5000).volatile(),
   trayStatus: z.boolean().default(false).volatile(),
   lookGlow: z.boolean().default(true).volatile(),
   lookFeedback: z.union(['both', 'glow', 'bubble']).default('both').volatile(),
-  // v0.35 个性外观面板：默认保持现有画面
-  pawStyle: z.string().default('sakura').volatile(),
+  feedbackDensity: z.union(['quiet', 'normal', 'detailed']).default('normal').volatile(),
+  narrateBubbles: z.boolean().default(false).volatile(),
   bubbleMaterial: z.string().default('cloud').volatile(),
   bubbleOpacity: z.number().default(100).volatile(),
   lookGlowTheme: z.string().default('classic').volatile(),
@@ -272,6 +275,73 @@ let chatPushTimer = null
 let chatPushBusy = false
 let drawerPushTimer = null
 let lastDrawerJson = ''
+// P4: per-session turn trace (metadata only; never typed values). Reset only when THAT session starts
+// a new turn, so switching 接入会话 back to a previous test session still shows its last turn.
+let turnTraces = new Map()
+let turnTraceSeq = 0
+// diagnostics: recent phase transitions (metadata only, no typed values)
+let taskPhaseHistory = []
+let lastTaskPhaseInfo = null
+let lastNoChangeGuardAt = 0
+function resetTurnTrace(sessionId = ownerSession) {
+  const key = String(sessionId || '')
+  if (!key) return
+  turnTraces.set(key, [])
+  turnTraceSeq = 0
+  lastDrawerJson = ''
+}
+function recordTurnTrace(phase, args, outcome, sessionId = ownerSession) {
+  try {
+    const key = String(sessionId || '')
+    if (!key) return
+    const shown = phase
+    const text = phaseBubbleText(shown, args || {}, outcome || null)
+    if (!text) return
+    const list = turnTraces.get(key) || []
+    const before = list.length
+    list.push({
+      id: ++turnTraceSeq, seq: turnTraceSeq, phase: shown, act: String(args?.act || ''), text,
+      windowNameSafe: safeTaskLabel(args?.window, 24), targetNameSafe: safeTaskLabel(args?.name || args?.automationId, 24),
+      ok: outcome?.ok !== false, errorKind: String(outcome?.error || ''), ms: null,
+      ...(outcome?.uiChanged === true || outcome?.uiChanged === false ? { uiChanged: outcome.uiChanged } : {}),
+    })
+    if (list.length > 20) list.splice(0, list.length - 20)
+    turnTraces.set(key, list)
+    while (turnTraces.size > 8) { const oldest = turnTraces.keys().next().value; if (oldest === key) break; turnTraces.delete(oldest) }
+    lastDrawerJson = ''
+    try { pushDrawerState() } catch { }
+    try {
+      if (before === 19 && list.length === 20) sendOverlay('TOAST 已经走到第 20 步啦，要不要先停下来看看这一页？')
+      const recent = list.slice(-3)
+      const same = recent.length === 3 && recent.every((e) => e.ok === true && e.uiChanged === false && e.act === 'invoke' && e.windowNameSafe === recent[0].windowNameSafe && e.targetNameSafe === recent[0].targetNameSafe)
+      if (same && Date.now() - lastNoChangeGuardAt > 10000) {
+        lastNoChangeGuardAt = Date.now()
+        sendOverlay('TOAST 界面好像没有变化，要不要换个方法试试？')
+      }
+    } catch { }
+  } catch { }
+}
+// P5: candidate/target outline on the overlay. Purely visual; click-through; short TTL.
+function sendTaskHighlight(outcome) {
+  try {
+    const cands = Array.isArray(outcome?.candidateRects) ? outcome.candidateRects : []
+    const hit = Array.isArray(outcome?.hitRect) ? [outcome.hitRect] : []
+    const rects = cands.length ? cands : hit
+    if (!rects.length || !overlayStatus().running) return
+    const body = rects.slice(0, 8).map((r) => r.map((n) => Math.round(Number(n))).join(',')).join(';')
+    const ttl = cands.length ? 1200 : 350
+    sendOverlay(`HILITE ${ttl} ${body}`)
+    ownHighlightUntil = Math.max(ownHighlightUntil, Date.now() + ttl)
+    syncLookDual()
+    if (ownHighlightTimer) clearTimeout(ownHighlightTimer)
+    ownHighlightTimer = setTimeout(() => {
+      ownHighlightTimer = null
+      if (Date.now() >= ownHighlightUntil) ownHighlightUntil = 0
+      syncLookDual()
+    }, ttl + 80)
+    try { ownHighlightTimer.unref?.() } catch { }
+  } catch { }
+}
 let lastDrawerBgSent = ''
 let transcript = { owner: '', items: [], seq: 0, loading: false, pending: [], loadedOnce: false, rev: 0 }
 let streamFollow = { owner: '', text: '', running: false, abort: null, gen: 0 }
@@ -609,7 +679,12 @@ let lastLookFeedbackAt = 0
 let cuaNativeGlowUntil = 0
 let cuaNativeGlowTimer = null
 function cuaNativeGlowActive() { return cuaExecInFlight > 0 || Date.now() < cuaNativeGlowUntil }
-function syncLookDual() { try { sendOverlay('LOOKDUAL ' + (cuaNativeGlowActive() ? '1' : '0')) } catch { } }
+// own-loop reuse of the inner-ring rule: while our own target/candidate highlight is shown, the
+// phase halo retreats to the inner ring so the two visuals never fight near the screen edge.
+let ownHighlightUntil = 0
+let ownHighlightTimer = null
+function lookShouldYield() { return lookShouldCoexist(cuaNativeGlowActive(), ownHighlightUntil) }
+function syncLookDual() { try { sendOverlay('LOOKDUAL ' + (lookShouldYield() ? '1' : '0')) } catch { } }
 function noteCuaNativeGlow(ms) {
   cuaNativeGlowUntil = Math.max(cuaNativeGlowUntil, Date.now() + ms)
   syncLookDual()
@@ -621,7 +696,7 @@ function noteCuaNativeGlow(ms) {
   try { cuaNativeGlowTimer.unref?.() } catch { }
 }
 function sendLookCommand(mode, ms) {
-  const dual = cuaNativeGlowActive() ? ' DUAL' : ''
+  const dual = lookShouldYield() ? ' DUAL' : ''
   return sendOverlay(`LOOK ${mode} ${Math.max(0, Math.round(Number(ms) || 0))}${dual}`)
 }
 async function withLookGlow(run) {
@@ -1430,6 +1505,7 @@ function pushDrawerState() {
       : (cuaAuthNotices.size ? [...cuaAuthNotices.values()][cuaAuthNotices.size - 1] : null),
     itemsRev: Number(transcript.rev) || 0,
     items: transcript.items.slice(-120).map(_publicDrawerItem),
+    trace: (turnTraces.get(String(ownerSession || '')) || []).slice(-20),
   }
   try {
     const json = JSON.stringify(payload)
@@ -1810,6 +1886,22 @@ async function handleChatAction(action) {
     setTimeout(() => { void pollAutoStatus() }, 200)
     return
   }
+  if (action.type === 'trace-retry') {
+    // Only a user click can get here. We don't replay a shell/tool ourselves; we ask the owner agent
+    // to retry the step it just reported as failed/waiting through the existing prompt path.
+    await submitOverlayText('刚才那一步好像没成功，能再帮我试一次吗？如果还是不行，先告诉我卡在哪里就好。', null)
+    return
+  }
+  if (action.type === 'trace-stop') {
+    await stopFromOverlay(null)
+    return
+  }
+  if (action.type === 'trace-handover') {
+    await stopFromOverlay(null, { reason: 'handover' })
+    try { sendOverlay('SAY happy|wave|好呀，接下来交给你啦～') } catch { }
+    try { sendOverlay('TOAST 已交给你啦 · 我先在旁边乖乖待着') } catch { }
+    return
+  }
   if (action.type === 'open-attachment') {
     await _openChatAttachment(String(action.attachmentId || ''))
   }
@@ -2144,6 +2236,26 @@ function speechPhaseReady(p) {
   return phase === 'ready' || phase === 'standby'
 }
 
+function unifiedDiagnostics() {
+  try {
+    const root = dirname(fileURLToPath(import.meta.url))
+    const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
+    const wanted = ['unified/index.js', 'unified/screen-action-core.mjs', 'unified/uia-adapter.mjs', 'unified/orb-visual-adapter.mjs', 'cordis.patch.yml']
+    const files = wanted.map((f) => ({ file: f, exists: existsSync(join(root, f)) }))
+    let patch = ''
+    try { patch = readFileSync(join(root, 'cordis.patch.yml'), 'utf8') } catch { }
+    // 本地 link 包叫 @local/screen-act，npm 包叫 dsh-screen-act：两种名字都认。
+    const preset = patch.includes('preset-screen-act-unified') && /(?:@local\/screen-act|dsh-screen-act)\/unified/.test(patch)
+    return {
+      root, packageName: String(pkg.name || ''), version: String(pkg.version || ''),
+      subpathExport: String(pkg.exports?.['./unified'] || ''), preset, files,
+      ok: preset && files.every((x) => x.exists) && !!pkg.exports?.['./unified'],
+    }
+  } catch (error) {
+    return { ok: false, error: String(error?.message || error).slice(0, 200), files: [], preset: false }
+  }
+}
+
 async function runSelfCheck(exec) {
   const checks = []
   const add = (id, title, status, detail) => { checks.push({ id, title, status, detail }) }
@@ -2186,7 +2298,7 @@ async function runSelfCheck(exec) {
   }
 
   if (!ownerSession) {
-    add('session', '接入会话', 'warn', '尚未接入：在任意会话调用 screen_look 或 screen_hud 后会自动接入；也可在 设置 → 小伙伴设置 → 接入的会话 里选择。')
+    add('session', '接入会话', 'warn', '尚未接入：在新会话调用 screen_action（screen-act unified 模式）会自动接入；也可在 设置 → 小伙伴设置 → 接入的会话 里选择。')
   } else {
     let title = ''
     let found = false
@@ -2206,7 +2318,7 @@ async function runSelfCheck(exec) {
     try { await ensureAutoOverlay(); st = overlayStatus() } catch { }
   }
   add('overlay', '桌面圆团 overlay', st.running ? 'ok' : 'fail',
-    st.running ? `运行中 · pid ${st.pid}` : '未运行：圆团、猫爪提示和状态光效都不可用。' + (st.lastError ? `（上次启动失败：${String(st.lastError).slice(0, 160)}）` : '') + ' 下一步：设置 → 小伙伴设置 → 环境自检 点「一键部署」；仍不行就用下面的「导出诊断包」发给作者。')
+    st.running ? `运行中 · pid ${st.pid}` : '未运行：圆团、任务阶段光环和悬浮窗都不可用。' + (st.lastError ? `（上次启动失败：${String(st.lastError).slice(0, 160)}）` : '') + ' 下一步：设置 → 小伙伴设置 → 环境自检 点「一键部署」；仍不行就把下面的「导出诊断包」发给作者就好（451499867@qq.com）。')
 
   {
     const hc = readUiConfig()
@@ -2234,35 +2346,26 @@ async function runSelfCheck(exec) {
     }
   }
 
+  try {
+    const u = unifiedDiagnostics()
+    const missing = (u.files || []).filter((x) => !x.exists).map((x) => x.file)
+    let detail = u.preset ? 'screen-act unified preset + screen_action 动作层随包提供' : '未找到 screen-act unified preset / @local/screen-act/unified export'
+    if (missing.length) detail += ' · 缺文件：' + missing.join(', ')
+    const scAgent = exec?.agent || (ownerAgent && ownerAgent.id === ownerSession ? ownerAgent : null)
+    if (scAgent && typeof hasTool === 'function') {
+      const hasAction = hasTool('screen_action', scAgent)
+      detail += hasAction ? ' · 当前会话可用 screen_action' : ' · 当前会话没有 screen_action（请选 screen-act unified 模式）'
+    }
+    add('unified', 'screen-act unified 模式', u.ok ? 'ok' : 'fail', detail)
+  } catch (error) { add('unified', 'screen-act unified 模式', 'warn', '检查失败：' + String(error?.message || error).slice(0, 160)) }
+
   let ocr = { ok: false, detail: '' }
   const ocrBytes = await ocrModelBytes()
   if (ocrBytes < 30000000) {
     add('ocr', '本地 OCR (RapidOCR)', 'warn', 'OCR 模型尚未下载（当前 ' + (Math.round(ocrBytes / 104857.6) / 10) + 'MB / 约 30MB）。下一步：点「一键部署」，部署时会下载模型并显示进度。')
   } else {
     ocr = await probeLocalOcr()
-    add('ocr', '本地 OCR (RapidOCR)', ocr.ok ? 'ok' : 'fail', ocr.detail + (ocr.ok ? '' : ' · 下一步：重新点「一键部署」；还不行就导出诊断包发作者。'))
-  }
-
-  const checkAgent = exec?.agent || (ownerAgent && ownerAgent.id === ownerSession ? ownerAgent : null)
-  if (!checkAgent) {
-    // 设置页的自检是 HTTP 调用（没有 exec.agent）。用最近一次会话内自检（screen_act_check / screen_act_setup）确认过的结果，
-    // 免得「会话里说 CUA 可用、设置页还亮黄」。
-    const ev = lastCuaCheck || readCuaEvidence()
-    const known = ev && ownerSession && ev.sessionId === ownerSession ? ev : null
-    if (known) {
-      add('cua', '官方电脑操控 (CUA)', known.hasCua ? 'ok' : 'warn',
-        (known.hasCua ? 'cua_run_code 工具可用' : '没有找到 cua_run_code：screen_look 的本地 OCR 仍可用，但拿截图/点击需要官方 CUA。请在 DSH 里启用自动电脑操作。')
-        + '（最近一次会话内自检确认：' + new Date(Number(known.at)).toLocaleString('zh-CN', { hour12: false }) + '）')
-    } else {
-      add('cua', '官方电脑操控 (CUA)', 'warn',
-        '还不能判断 cua_run_code 的工具范围（接入会话最近没调用过 screen-act 工具）。在对话里调用一次 screen_act_check 或在接入会话里用一次 screen_look 后再检查。')
-    }
-  } else {
-    const cua = hasTool('cua_run_code', checkAgent)
-    lastCuaCheck = { sessionId: ownerSession || '', hasCua: cua, at: Date.now() }
-    writeCuaEvidence(lastCuaCheck)
-    add('cua', '官方电脑操控 (CUA)', cua ? 'ok' : 'warn',
-      cua ? 'cua_run_code 工具可用' : '没有找到 cua_run_code：screen_look 的本地 OCR 仍可用，但拿截图/点击需要官方 CUA。请在 DSH 里启用自动电脑操作。')
+    add('ocr', '本地 OCR (RapidOCR)', ocr.ok ? 'ok' : 'fail', ocr.detail + (ocr.ok ? '' : ' · 下一步：重新点「一键部署」；还不行就导出诊断包发给作者就好（451499867@qq.com）。'))
   }
 
   try {
@@ -2373,7 +2476,12 @@ async function runSetup(exec) {
   try { if (callerId && !ownerSession) await claimOwnerIfNeeded(callerId) } catch { }
   if (callerId && ownerSession === callerId) ownerAgent = exec.agent
   add('接入当前会话', !!ownerSession,
-    ownerSession ? `小伙伴跟随会话 ${shortSessionId(ownerSession)}` : '尚未接入：新会话里第一次用 screen_look / screen_hud 会自动接入，也可以在设置里选')
+    ownerSession ? `小伙伴跟随会话 ${shortSessionId(ownerSession)}` : '尚未接入：在新会话第一次调用 screen_action 会自动接入，也可以在设置里选')
+
+  try {
+    const u = unifiedDiagnostics()
+    add('screen-act unified 模式', !!u.ok, u.ok ? 'preset + screen_action 动作层随包具备；新会话选 screen-act unified 即可' : 'unified preset/动作层缺失：' + (u.error || (u.files || []).filter((x) => !x.exists).map((x) => x.file).join(', ')))
+  } catch (error) { add('screen-act unified 模式', false, String(error?.message || error).slice(0, 160)) }
 
   // 2) 圆团 overlay：必要时先打开「随 DSH 启动」，再启动并等它就绪
   let st = overlayStatus()
@@ -2392,7 +2500,7 @@ async function runSetup(exec) {
     const w = await warmOcrModels({ onProgress: (p) => { setupProgress = { ...p, at: Date.now() } } })
     setupProgress = { text: 'OCR 模型已就绪，正在预热…', percent: 100, at: Date.now() }
     const ocr = await probeLocalOcr()
-    add('本地 OCR（模型）', ocr.ok, ocr.ok ? '模型已下载 ' + (Math.round(w.bytes / 104857.6) / 10) + 'MB · ' + ocr.detail : ocr.detail + ' · 模型已就绪但自检读图没过：重新点「一键部署」或导出诊断包发给作者。')
+    add('本地 OCR（模型）', ocr.ok, ocr.ok ? '模型已下载 ' + (Math.round(w.bytes / 104857.6) / 10) + 'MB · ' + ocr.detail : ocr.detail + ' · 模型已就绪但自检读图没过：重新点「一键部署」或导出诊断包发给作者就好（451499867@qq.com）。')
   } catch (error) {
     const msg = String(error?.message || error).slice(0, 240)
     add('本地 OCR（模型）', false, 'OCR 模型下载失败：' + msg + ' · 检查网络后点「一键部署」重试；离线可设 RAPIDOCR_MODEL_DIR 指向含模型的目录。')
@@ -2413,8 +2521,8 @@ async function runSetup(exec) {
     check.visionHelp.steps.forEach((x, i) => lines.push(`${i + 1}. ${x}`))
   }
   if (!manual.length && steps.every((s) => s.ok)) {
-    lines.push('', '环境就绪！可以直接对 AI 说：「看看屏幕上有什么」「把『保存』指给我看」。')
-    lines.push('配合 DSH 官方 CUA（cua_run_code，默认自带）还能让它真的动手：「帮我打开计算器，算一下 123 × 456」「在这个网页找到搜索框，输入后点搜索」「读一下这个弹窗，再点确定并确认它消失了」。screen-act 负责看/定位/确认；点击和打字由官方 CUA 做。')
+    lines.push('', '环境就绪！在新会话的模式下拉里选择 screen-act unified，然后直接对 AI 说：「帮我打开计算器，算一下 123 × 456」「读一下这个弹窗里写了什么」。')
+    lines.push('screen-act unified 用自己的 screen_action 动作层看窗口并动手（UIA 优先，读不到再看图）；不需要官方 CUA。')
   }
   return {
     ok: steps.every((s) => s.ok),
@@ -2489,11 +2597,16 @@ async function exportDiagnostics(opts = {}) {
   } catch { }
   const cuaEvidence = lastCuaCheck || readCuaEvidence()
   const runtime = (() => { try { const m = process.memoryUsage(); return { uptimeSec: Math.round(process.uptime()), rssMb: Math.round(m.rss / 1048576), heapUsedMb: Math.round(m.heapUsed / 1048576) } } catch { return null } })()
+  const unified = (() => { try { return { ...unifiedDiagnostics(), recentActions: (Array.isArray(globalThis.__screenActUnifiedRecent) ? globalThis.__screenActUnifiedRecent : []).slice(-30) } } catch (error) { return { ok: false, error: String(error?.message || error).slice(0, 200), recentActions: [] } } })()
   const paths = { overlayLog: logPath, evidence: cuaEvidencePath() }
   const info = {
-    schema: 2,
+    schema: 3,
+    unified,
+    phases: { last: lastTaskPhaseInfo, history: taskPhaseHistory.slice(-30) },
+    turnTraces: [...turnTraces.entries()].map(([sessionId, items]) => ({ sessionId, items: items.slice(-20) })),
     generatedAt: new Date().toISOString(),
     pluginVersion: PLUGIN_VERSION,
+    authorEmail: '451499867@qq.com',
     os: { platform: process.platform, arch: process.arch, release: release(), node: process.version },
     displays,
     overlay: { ...overlay, deps },
@@ -2513,9 +2626,10 @@ async function exportDiagnostics(opts = {}) {
   }
   const lines = [
     'screen-act 诊断包',
-    '格式: v2 · 文件: README.txt / diagnostics.json / overlay.log（有日志时）',
+    '格式: v3 · 文件: README.txt / diagnostics.json / overlay.log（有日志时）',
     '生成时间: ' + info.generatedAt,
     '插件版本: ' + PLUGIN_VERSION,
+    '作者邮箱: 451499867@qq.com',
     '系统: ' + process.platform + ' ' + process.arch + ' / ' + release() + ' / Node ' + process.version,
     '显示器: ' + displays,
     'overlay: ' + (overlay.running ? '运行中 pid ' + overlay.pid : '未运行') + (overlay.lastError ? ' / 上次失败: ' + overlay.lastError : ''),
@@ -2525,6 +2639,10 @@ async function exportDiagnostics(opts = {}) {
     'CUA 证据: ' + (cuaEvidence ? ((cuaEvidence.hasCua ? 'cua_run_code 可用' : 'cua_run_code 不可用') + ' · ' + new Date(Number(cuaEvidence.at) || 0).toISOString() + ' · session=' + shortSessionId(cuaEvidence.sessionId || '')) : '无'),
     'Host: ' + (host ? ('sessionController=' + host.sessionController + ' configEditor=' + host.configEditor + ' toolsRegistry=' + host.toolsRegistry) : '读取失败'),
     'config: ' + (() => { try { return JSON.stringify(readUiConfig()) } catch { return '读取失败' } })(),
+    'unified 模式: ' + (unified.ok ? 'preset + 动作层齐备 · ' + unified.root : '不可用 ' + (unified.error || '')),
+    'unified 最近动作(' + unified.recentActions.length + '): ' + (unified.recentActions.length ? unified.recentActions.slice(-8).map((a) => a.act + (a.ok ? ' ok' : ' ' + (a.error || 'fail')) + (a.engine ? '/' + a.engine : '') + (a.ms != null ? ' ' + a.ms + 'ms' : '')).join(' ; ') : '暂无'),
+    '最近阶段: ' + (lastTaskPhaseInfo ? (lastTaskPhaseInfo.phase + ' · ' + lastTaskPhaseInfo.act + ' · ' + lastTaskPhaseInfo.at) : '暂无'),
+    '足迹会话: ' + (turnTraces.size ? [...turnTraces.entries()].map(([k, v]) => shortSessionId(k) + '=' + v.length).join(' ; ') : '暂无'),
     '语音组件: ' + (voiceKws.installed ? ('已安装 v' + (voiceKws.version || '?') + ' · ' + voiceKws.dir + (voiceKws.bundled ? '（内置）' : '')) : (voiceKws.downloading ? ('下载中 ' + voiceKws.percent + '%') : ('未安装' + (voiceKws.lastError ? ' / 上次失败: ' + voiceKws.lastError : '')))),
     '',
     '自检: ' + (selfCheck?.summary || ''),
@@ -2533,7 +2651,7 @@ async function exportDiagnostics(opts = {}) {
     '最近错误:',
     ...(recentErrors.length ? recentErrors.slice(-25).map((e) => ' ' + e.at + ' [' + (e.category || 'unknown') + '] ' + e.where + ': ' + e.message + (e.hint ? ' → ' + e.hint : '')) : [' (无)']),
     '',
-    '隐私: 本包不包含截图，也不包含 OCR 识别到的屏幕文字；只包含环境、版本、状态、自检结果与日志。',
+    '隐私: 本包不包含截图，也不包含 OCR 识别到的屏幕文字或输入框写入的值；只包含环境、版本、状态、自检结果、动作元数据与日志。',
   ]
   // 隐私：去掉密钥样式的串（sk-… / apiKey=… / token:…）；不含截图/OCR 文本。
   const redact = (s) => String(s)
@@ -2544,7 +2662,7 @@ async function exportDiagnostics(opts = {}) {
   const files = [{ name: 'README.txt', data: safeLines.join('\n') }, { name: 'diagnostics.json', data: safeInfoText }]
   if (logText) files.push({ name: 'overlay.log', data: redact(logText) })
   if (opts && opts.preview) {
-    return { ok: true, preview: files.map((f) => ({ name: f.name, bytes: Buffer.byteLength(f.data, 'utf8') })), totalBytes: files.reduce((n, f) => n + Buffer.byteLength(f.data, 'utf8'), 0), privacy: '不含截图、不含 OCR 文本、已去除密钥样式串' }
+    return { ok: true, preview: files.map((f) => ({ name: f.name, bytes: Buffer.byteLength(f.data, 'utf8') })), totalBytes: files.reduce((n, f) => n + Buffer.byteLength(f.data, 'utf8'), 0), privacy: '不含截图、不含 OCR 文字或输入值；含版本、unified 最近动作/阶段、自检与日志，已去除密钥样式串' }
   }
   const zip = zipStore(files)
   const pad = (n) => String(n).padStart(2, '0')
@@ -2697,6 +2815,12 @@ const interruptGate = createInterruptGate()
 let cuaExecInFlight = 0   // 正在执行的 cua_run_code 数量（tools/execute 前后包住）
 // T03 v2：每次执行中的 cua_run_code 的 AbortController（替换 exec.signal，只中止当次调用）
 const activeCuaCalls = new Set()
+// own-loop: screen_action 的「用户动键鼠 → 让路」状态。只服务 screen-act unified 的新体系。
+const activeScreenActions = new Map()   // AbortController -> sessionId
+const SCREEN_ACTION_INPUT_QUIET_MS = 650
+const SCREEN_ACTION_INPUT_WAIT_MS = 5000
+// 用户发来新指示时更新；用来让正在等待/进行的旧 screen_action 及时知道「别按旧指示做了」。
+let screenActionInstructionEpoch = 0
 // T03 v3：只有真正要发送“系统鼠标/键盘输入”的 CUA 操作才武装接管检测。
 // cua/operation-submit（useSystemInput 或 typeText/paste/scroll）+ cua/operation-prepare（input 就绪）
 // 配对成功后才算 system input active；只读屏/查树/后台窗口输入不算。
@@ -3204,6 +3328,12 @@ function handleOverlayEvent(line, exec) {
             })
           } catch { }
         }
+        // own-loop：screen_action（UIA / orb 视觉）期间用户一动键鼠，就让路——中止当次调用并提示。
+        // 旧 cua 的武装条件（cuaExecInFlight/cuaSystemInputActive）不再参与；这里直接看有没有进行中的 screen_action。
+        if (v < 600 && activeScreenActions.size > 0 && readUiConfig().takeoverGuard && !waitingForDecision && !justDecided) {
+          announceUserTakeover()
+          abortActiveScreenActions()
+        }
       }
     } else if (line.startsWith('SUBMIT ')) {
       const text = Buffer.from(line.slice(7).trim(), 'base64').toString('utf8').trim()
@@ -3261,13 +3391,50 @@ function currentUserInputIdleMs() {
   return Math.max(0, lastUserInputIdleMs + age)
 }
 
+// own-loop yield: 用户还在动键鼠时，screen_action 先等一小会儿；停下来了就继续，还在动就拒绝并提示。
+// 没有新鲜的输入遥测（overlay 未运行）时不能确定用户忙不忙，放行（不假装能挡）。
+function userInputQuietEnough(quietMs = SCREEN_ACTION_INPUT_QUIET_MS) {
+  const idle = currentUserInputIdleMs()
+  return idle === null || idle >= quietMs
+}
+
+async function waitForUserInputQuiet(maxWaitMs = SCREEN_ACTION_INPUT_WAIT_MS, quietMs = SCREEN_ACTION_INPUT_QUIET_MS, shouldCancel = null) {
+  const start = Date.now()
+  for (;;) {
+    if (typeof shouldCancel === 'function' && shouldCancel()) return false
+    if (userInputQuietEnough(quietMs)) return true
+    if (Date.now() - start >= maxWaitMs) return false
+    await new Promise((resolve) => setTimeout(resolve, 90))
+  }
+}
+
+// 正在进行的 screen_action（UIA 的 PS 进程 / orb 视觉动作）在用户动键鼠、或发来新指示时中止当次调用。
+// reason: 'user-input'（动键鼠 → 让路并闩锁本轮）| 'user-steer'（新指示 → 立刻停下，不闩锁，听新指示）
+function abortActiveScreenActions(reason = 'user-input', onlySessionId = '') {
+  let n = 0
+  for (const [ctl, sid] of [...activeScreenActions]) {
+    if (onlySessionId && sid && sid !== onlySessionId) continue
+    if (sid && reason === 'user-input') { try { interruptGate.latch(sid, 'user-input') } catch { } }
+    try {
+      const err = new Error(reason === 'user-steer'
+        ? '用户发来新指示了：先停下这一步，按用户的新消息来做。'
+        : '用户刚动了鼠标/键盘：screen_action 已让路，等用户停手或发新消息后再继续。')
+      err.name = 'AbortError'
+      ctl.abort(err)
+      n++
+    } catch { }
+  }
+  return n
+}
+
 // 抢输入让路的小气泡（0.33）：只有真正把一次 cua_run_code 挡下来时才说，不打扰普通阅读。
 function announceUserTakeover() {
   const now = Date.now()
   if (now - lastUserTakeoverNoticeAt < 1800) return
   lastUserTakeoverNoticeAt = now
   try { sendOverlay('SAY shy|wave|你动鼠标啦，我先停这一步～') } catch { }
-  try { sendOverlay('STATUS hand|已让路') } catch { }
+  // 圆团的 STATUS 气泡优先级高于 SAY，所以这里写完整的一句（旧文案只写「已让路」会盖住它）。
+  try { sendOverlay('STATUS hand|你动鼠标啦，我先停这一步～') } catch { }
   try { if (readUiConfig().lookGlow) sendLookCommand('TAKEOVER', 2800) } catch { }
 }
 
@@ -3290,18 +3457,19 @@ function abortActiveCuaCalls() {
 // 「停」：先 cancel 当前轮，再把队列里还没读的消息逐条删掉 —— 全停（用户选的语义）。
 // 注意：sessionController.cancel 的公开摘要写的是「without dropping its pending inbox」，
 // 所以「清队列」要我们接着用 updateQueue({action:{kind:'remove'}}) 逐条做。
-async function stopFromOverlay(exec) {
+async function stopFromOverlay(exec, opts = {}) {
   try {
     stopVoiceSpeech()
     voiceInitiatedTurn = false
     voiceReplyText = ''
     syncVoiceWake()
     const sessionId = String(ownerSession || exec?.agent?.id || '')
+    const latchReason = opts && opts.reason === 'handover' ? 'handover' : 'stop'
     // T03：全停先置本轮闩锁，再 cancel；即使取消有延迟，下一轮/队列重试的 cua_run_code 也会被拒。
     if (sessionId) {
-      const stopLatch = interruptGate.latch(sessionId, 'stop')
+      const stopLatch = interruptGate.latch(sessionId, latchReason)
       // 即使此前已有 idle-latch（fresh=false），点全停也要留 trace，不能因已闩锁就丢掉这次停止的记录。
-      takeoverTrace.latch(sessionId, 'stop', 'stop-overlay')
+      takeoverTrace.latch(sessionId, latchReason, 'stop-overlay')
     }
     const sc = screenHostCtx?.get?.('sessionController')
     if (!sc || typeof sc.cancel !== 'function') {
@@ -3484,10 +3652,13 @@ function readUiConfig() {
     fullscreenYield: cfgValue(c?.fullscreenYield, true) === true,
     topmostReassert: cfgValue(c?.topmostReassert, true) === true,
     takeoverGuard: cfgValue(c?.takeoverGuard, true) === true,
+    // 旧版「短」档曾误用 1500ms（标签写 1 秒）→ 统一为真正的 1000ms。
+    yieldWaitMs: Number(c?.yieldWaitMs) === 1500 ? 1000 : ([1000, 3000, 5000].includes(Number(c?.yieldWaitMs)) ? Number(c?.yieldWaitMs) : 5000),
     trayStatus: cfgValue(c?.trayStatus, false) === true,
     lookGlow: cfgValue(c?.lookGlow, true) === true,
     lookFeedback: ['both','glow','bubble'].includes(cfgValue(c?.lookFeedback, 'both')) ? cfgValue(c?.lookFeedback, 'both') : 'both',
-    pawStyle: 'sakura',
+    feedbackDensity: ['quiet', 'normal', 'detailed'].includes(cfgValue(c?.feedbackDensity, 'normal')) ? cfgValue(c?.feedbackDensity, 'normal') : 'normal',
+    narrateBubbles: cfgValue(c?.narrateBubbles, false) === true,
     bubbleMaterial: ['cloud', 'dsh', 'dshlight', 'sakura', 'paper', 'mint'].includes(cfgValue(c?.bubbleMaterial, 'cloud')) ? cfgValue(c?.bubbleMaterial, 'cloud') : 'cloud',
     bubbleOpacity: Math.max(40, Math.min(100, Math.round(Number(cfgValue(c?.bubbleOpacity, 100)) || 100))),
     lookGlowTheme: ['classic', 'sakura', 'ocean', 'aurora'].includes(cfgValue(c?.lookGlowTheme, 'classic')) ? cfgValue(c?.lookGlowTheme, 'classic') : 'classic',
@@ -3518,10 +3689,10 @@ function applyOverlayConfig(force = false) {
   const hkInput = c.hotkeysEnabled ? (c.hotkeyInput || 'off') : 'off'
   const hkVoice = c.hotkeysEnabled ? (c.hotkeyVoice || 'off') : 'off'
   const hkStop = c.hotkeysEnabled ? (c.hotkeyStop || 'off') : 'off'
-  const key = `${c.showCompanion ? 1 : 0}|${c.showInCapture ? 1 : 0}|${c.glow}|${displayColor}|${c.companionShape}|${c.reduceMotion ? 1 : 0}|${c.moodRichness}|${c.fontSize}|${hkInput}|${hkVoice}|${hkStop}|${c.fullscreenYield ? 1 : 0}|${c.topmostReassert ? 1 : 0}|${c.trayStatus ? 1 : 0}|${c.lookGlow ? 1 : 0}|${c.pawStyle}|${c.bubbleMaterial}|${c.bubbleOpacity}|${c.lookGlowTheme}|${c.lookGlowWidth}|${c.lookGlowSpeed}|${c.lookGlowStrength}|${c.companionScale}`
+  const key = `${c.showCompanion ? 1 : 0}|${c.showInCapture ? 1 : 0}|${c.glow}|${displayColor}|${c.companionShape}|${c.reduceMotion ? 1 : 0}|${c.moodRichness}|${c.fontSize}|${hkInput}|${hkVoice}|${hkStop}|${c.fullscreenYield ? 1 : 0}|${c.topmostReassert ? 1 : 0}|${c.trayStatus ? 1 : 0}|${c.lookGlow ? 1 : 0}|${c.bubbleMaterial}|${c.bubbleOpacity}|${c.lookGlowTheme}|${c.lookGlowWidth}|${c.lookGlowSpeed}|${c.lookGlowStrength}|${c.companionScale}`
   if (force || key !== lastOverlayConfigKey) {
     lastOverlayConfigKey = key
-    sendOverlay(`CONFIG show=${c.showCompanion ? 1 : 0} showincap=${c.showInCapture ? 1 : 0} glow=${c.glow} color=${displayColor} shape=${c.companionShape} reduce=${c.reduceMotion ? 1 : 0} richness=${c.moodRichness} font=${c.fontSize === 'large' ? 115 : 100} hinput=${hkInput} hvoice=${hkVoice} hstop=${hkStop} fullscreen=${c.fullscreenYield ? 1 : 0} topmost=${c.topmostReassert ? 1 : 0} tray=${c.trayStatus ? 1 : 0} lookglow=${c.lookGlow ? 1 : 0} pawstyle=${c.pawStyle} bubblemat=${c.bubbleMaterial} bubblealpha=${c.bubbleOpacity} looktheme=${c.lookGlowTheme} lookwidth=${c.lookGlowWidth} lookspeed=${c.lookGlowSpeed} lookpower=${c.lookGlowStrength} csize=${c.companionScale}`)
+    sendOverlay(`CONFIG show=${c.showCompanion ? 1 : 0} showincap=${c.showInCapture ? 1 : 0} glow=${c.glow} color=${displayColor} shape=${c.companionShape} reduce=${c.reduceMotion ? 1 : 0} richness=${c.moodRichness} font=${c.fontSize === 'large' ? 115 : 100} hinput=${hkInput} hvoice=${hkVoice} hstop=${hkStop} fullscreen=${c.fullscreenYield ? 1 : 0} topmost=${c.topmostReassert ? 1 : 0} tray=${c.trayStatus ? 1 : 0} lookglow=${c.lookGlow ? 1 : 0} bubblemat=${c.bubbleMaterial} bubblealpha=${c.bubbleOpacity} looktheme=${c.lookGlowTheme} lookwidth=${c.lookGlowWidth} lookspeed=${c.lookGlowSpeed} lookpower=${c.lookGlowStrength} csize=${c.companionScale}`)
   }
   if (c.resetPositionToken && c.resetPositionToken !== lastResetToken) {
     lastResetToken = c.resetPositionToken
@@ -3622,6 +3793,12 @@ export function apply(ctx, config) {
   try {
     ctx.effect(() => ctx.on('cua/operation-submit', (payload) => {
       try {
+        if (process.env.SCREEN_ACT_ACTION_LOG) {
+          try {
+            const safe = { type: typeof payload, keys: payload && typeof payload === 'object' ? Object.keys(payload).slice(0, 40) : [], method: String(payload?.method || ''), target: payload?.target && Object.fromEntries(Object.entries(payload.target).filter(([, v]) => v == null || ['string', 'number', 'boolean'].includes(typeof v)).slice(0, 20)), primitive: payload && typeof payload === 'object' ? Object.fromEntries(Object.entries(payload).filter(([, v]) => v == null || ['string', 'number', 'boolean'].includes(typeof v)).slice(0, 30)) : null }
+            appendFileSync(process.env.SCREEN_ACT_ACTION_LOG, JSON.stringify({ t: Date.now(), ...safe }) + '\n', 'utf8')
+          } catch { }
+        }
         if (String(payload?.sessionId || '') !== ownerSession) return
         noteCuaNativeGlow(60000)
         const method = String(payload?.method || '')
@@ -3674,6 +3851,14 @@ export function apply(ctx, config) {
       if (wasLatched && sid && sid === ownerSession && (event.type === 'user/message' || event.type === 'command/run') && event.data?.source?.kind === 'user') {
         try { sendOverlay('STATUS ') } catch { }
       }
+      // own-loop 打断：用户在 screen_action 等待/执行时发来新指示 → 立刻中止旧动作，优先听新的。
+      try {
+        if ((event.type === 'user/message' || event.type === 'command/run') && event.data?.source?.kind === 'user') {
+          screenActionInstructionEpoch++
+          const n = abortActiveScreenActions('user-steer', sid)
+          if (n > 0) { try { sendOverlay('STATUS hand|收到新指示啦，先听你的～') } catch { } }
+        }
+      } catch { }
       try {
         const et = String(event.type || '')
         const cur = takeoverTrace.current()
@@ -3690,6 +3875,9 @@ export function apply(ctx, config) {
       if (backgroundTasks.has(sid)) handleBackgroundEvent(sid, event)
       if (!ownerSession || sid !== ownerSession) return
       const t = String(event.type || '')
+      if (t === 'turn/start') {
+        try { resetTurnTrace(); try { pushDrawerState() } catch { } } catch { }
+      }
       try {
         if (t === 'turn/start') statusPhraseGate.startTurn(`${sid}:${event.data?.turn ?? ''}`)
         const cand = statusPhraseForEvent(event)
@@ -3782,6 +3970,69 @@ export function apply(ctx, config) {
       if (overlayStatus().running) void pollAutoStatus()
       scheduleDrawerPush(0)
     })
+    // ---- own-loop task phase feedback (P2) -----------------------------------------------
+    // screen_action is our own unified action layer. Drive the existing LOOK glow modes by its
+    // phases: seeing→OCR colour, acting→NATIVE colour, waiting→WAITING, done→HINT, error→TAKEOVER.
+    // One writer for screen_action; legacy screen_look/withLookGlow keeps its own old path.
+    // Overlay ShowLook handles TTL/fade internally; the tiny same-phase throttle is the only state here.
+    let taskBubbleLast = ''
+    // P2/P3 one controller owns the current phase, throttle, generation and subscribers.
+    const taskPhaseController = createPhaseController({ throttleMs: 180 })
+    const emitTaskPhase = (phase, args = {}, outcome = null) => {
+      try {
+        const ui = readUiConfig()
+        const transition = taskPhaseController.transition(phase)
+        if (!transition) return
+        const now = transition.at
+        const changed = transition.changed
+        lastTaskPhaseInfo = { at: new Date(now).toISOString(), phase, act: String(args?.act || ''), window: String(args?.window || '').slice(0, 80), ok: outcome?.ok !== false, error: outcome?.error || '' }
+        taskPhaseHistory.push(lastTaskPhaseInfo)
+        if (taskPhaseHistory.length > 30) taskPhaseHistory.splice(0, taskPhaseHistory.length - 30)
+        if (overlayStatus().running && ui.lookGlow === true && ui.lookFeedback !== 'bubble') {
+          const mode = PHASE_TO_LOOK[phase]
+          const ttl = PHASE_TTL[phase]
+          if (mode && ttl) sendLookCommand(mode, ttl)
+        }
+        // P3: one local, zero-token bubble per phase change; it never reveals typed values.
+        const bubbleOn = ui.lookFeedback !== 'glow' || ui.lookGlow !== true
+        if (changed && bubbleOn && overlayStatus().running && !questionGate && !approvalGate && !cuaAuthNotices.size) {
+          const density = ui.feedbackDensity || 'normal'
+          let text = phaseBubbleText(phase, args, outcome)
+          if (density === 'quiet' && phase !== 'waiting' && phase !== 'error') text = ''
+          if (density === 'detailed' && text) {
+            const stepNo = Math.min(999, (turnTraces.get(String(ownerSession || '')) || []).length + 1)
+            text = `第 ${stepNo} 步 · ${text}`
+          }
+          if (text && text !== taskBubbleLast) {
+            taskBubbleLast = text
+            sendOverlay('TOAST ' + text)
+            if (ui.narrateBubbles) { try { void Promise.resolve(speakVoiceNow(text)).catch(() => { }) } catch { } }
+          }
+        }
+      } catch { }
+    }
+    try {
+      ctx.effect(() => ctx.on('tools/post-execute', async (exec, result, next) => {
+        const decision = await next()
+        try {
+          if (String(exec?.name || '') === 'screen_action') {
+            const caller = String(exec?.agent?.id || '')
+            const ownedCall = !ownerSession || !caller || caller === ownerSession
+            if (ownedCall) {
+              let args = exec?.arguments
+              if (typeof args === 'string') { try { args = JSON.parse(args) } catch { } }
+              const phase = phaseForAct(args?.act)
+              const outcome = screenActionOutcome(decision, result)
+              const shown = !outcome.ok ? (outcome.error === 'ambiguous' || outcome.error === 'aborted' ? 'waiting' : 'error') : (phase === 'acting' ? 'done' : (phase === 'waiting' ? 'seeing' : phase))
+              emitTaskPhase(shown, args, outcome)
+              sendTaskHighlight(outcome)
+              recordTurnTrace(shown, args, outcome)
+            }
+          }
+        } catch { }
+        return decision
+      }), 'screen-act: task phase post-execute')
+    } catch { }
     let disposeInputGate = null
     try {
       // T03 v3：tools/pre-execute 不再对「所有 cua_run_code」做 600ms 静默门/拒绝。
@@ -3792,12 +4043,60 @@ export function apply(ctx, config) {
         try {
           const toolName = String(exec?.name || '')
           const caller = String(exec?.agent?.id || '')
+          // New unified mode: the first screen_action in a session attaches the companion automatically.
+          if (toolName === 'screen_action' && caller && !ownerSession) {
+            try { await claimOwnerIfNeeded(caller) } catch { }
+          }
           const ownedCall = !ownerSession || !caller || caller === ownerSession
-          // v0.33.1 状态光效分色：原生 read_image（或在 PTC 里 inspect()）→ 樱花粉，和本地 OCR 薄荷绿区分。
-          if ((toolName === 'read_image' || toolName === 'inspect') && ownedCall) {
-            if (overlayStatus().running) { try { sendLookCommand('NATIVE', READ_IMAGE_GLOW_TTL_MS) } catch { } }
+          if (toolName === 'screen_action') {
+            // ── own-loop 让步体系（只服务 screen_action 自己）──
+            // 1) 本轮已经被「停 / 用户接管」闩锁：直接让路，不再调用动作。
+            const latchId = caller || ownerSession
+            const guardOn = readUiConfig().takeoverGuard !== false
+            const uiCfgYieldWait = readUiConfig().yieldWaitMs
+            // 手动「停手 / 交给我」的闩锁永远生效：即使用户关掉自动让步（抢输入保护），
+            // 仍可在悬浮窗里手动接管，不能被设置开关绕过。
+            if (latchId && interruptGate.isLatched(latchId)) {
+              const hit = (interruptGate.snapshot().latches || []).find((l) => l.sessionId === latchId)
+              return {
+                kind: 'deny',
+                reason: hit && hit.reason === 'stop'
+                  ? '你刚才点了「停」，这一轮先停在这里啦～等你发新消息再继续。先不要用其它工具代替桌面动作。'
+                  : hit && hit.reason === 'handover'
+                    ? '你已经接手啦，我先不动手啦～等你发新消息再继续。先不要用其它工具代替桌面动作。'
+                    : '你刚才接管了键鼠，这一步先让路啦～等你发新消息再继续。先不要用其它工具代替桌面动作。',
+              }
+            }
+            // 2) 用户还在动键鼠：默认最多等 5 秒（设置可选 1/3/5 秒），停下来就继续；还在动就拒绝这一步并轻声提示。
+            if (guardOn && overlayStatus().running) {
+              const epochAtStart = screenActionInstructionEpoch
+              const waitMs = [1000, 3000, 5000].includes(Number(uiCfgYieldWait)) ? Number(uiCfgYieldWait) : SCREEN_ACTION_INPUT_WAIT_MS
+              const quiet = await waitForUserInputQuiet(waitMs, SCREEN_ACTION_INPUT_QUIET_MS, () => screenActionInstructionEpoch !== epochAtStart)
+              if (!quiet) {
+                // 等待期间用户发来了新指示：直接停下，按新消息来（不要闩锁挡住新指示）。
+                if (screenActionInstructionEpoch !== epochAtStart) {
+                  return { kind: 'deny', reason: '收到你的新指示，这一步先停下，按你刚才说的来做。' }
+                }
+                if (latchId) { try { interruptGate.latch(latchId, 'user-input') } catch { } }
+                announceUserTakeover()
+                return {
+                  kind: 'deny',
+                  reason: '你正在操作鼠标或键盘，screen_action 这一步先让路啦～等你停手、发新消息后再继续。先不要用其它工具代替这一步。',
+                }
+              }
+            }
+            // own-loop task phase: before the call, set 看/动/等 from screen_action.act.
+            if (ownedCall) {
+              try {
+                let args = exec?.arguments
+                if (typeof args === 'string') { try { args = JSON.parse(args) } catch { } }
+                emitTaskPhase(phaseForAct(args?.act), args)
+              } catch { }
+            }
             return next()
           }
+          // Only screen_action writes the task-stage halo. The old read_image/inspect glow is retired
+          // so a screenshot read can never overwrite 动/成 with a stale 看 colour.
           if (toolName !== 'cua_run_code') return next()
           if (ownerSession && caller && caller !== ownerSession) return next()
           // 全停闩锁（stop）—— 全停后本轮后续 cua_run_code 直接拒绝，不再等 600ms 静默；
@@ -3824,6 +4123,8 @@ export function apply(ctx, config) {
         let hid = false
         const isCua = String(exec?.name || '') === 'cua_run_code'
         let cuaCtl = null, origSignal = null, onOrigAbort = null
+        const isScreenAct = String(exec?.name || '') === 'screen_action'
+        let screenCtl = null, screenOrigSignal = null, onScreenOrigAbort = null
         if (isCua) {
           cuaExecInFlight++; takeoverTrace.cuaStarted(); syncLookDual()
           // T03 v2：替换 exec.signal（DSH 文档里唯一可替换的操作字段），只中止这一次 cua_run_code。
@@ -3840,6 +4141,22 @@ export function apply(ctx, config) {
             if (cuaCtl) activeCuaCalls.add(cuaCtl)
           } catch { cuaCtl = null }
         }
+        if (isScreenAct) {
+          // own-loop yield: 让 screen_action 的当次调用拥有一个可中止的 signal；用户一动键鼠，
+          // handleOverlayEvent 的 INPUT_IDLE 会 abort 它（UIA 的 PS 进程 / orb 视觉动作一起让路）。
+          try {
+            screenOrigSignal = exec.signal
+            screenCtl = new AbortController()
+            onScreenOrigAbort = () => { try { screenCtl.abort(screenOrigSignal.reason) } catch { } }
+            if (screenOrigSignal) {
+              if (screenOrigSignal.aborted) onScreenOrigAbort()
+              else screenOrigSignal.addEventListener('abort', onScreenOrigAbort, { once: true })
+            }
+            try { exec.signal = screenCtl.signal } catch { }
+            if (exec.signal !== screenCtl.signal) screenCtl = null
+            if (screenCtl) activeScreenActions.set(screenCtl, String(exec?.agent?.id || ''))
+          } catch { screenCtl = null }
+        }
         try {
           if (isCua && drawerOpenState && overlayStatus().running) {
             hid = !!sendOverlay('DRAWER 0')
@@ -3851,10 +4168,96 @@ export function apply(ctx, config) {
             try { if (origSignal && onOrigAbort) origSignal.removeEventListener('abort', onOrigAbort) } catch { }
             cuaExecInFlight = Math.max(0, cuaExecInFlight - 1); syncLookDual()
           }
+          if (isScreenAct && screenCtl) {
+            activeScreenActions.delete(screenCtl)
+            try { if (screenOrigSignal && onScreenOrigAbort) screenOrigSignal.removeEventListener('abort', onScreenOrigAbort) } catch { }
+          }
           if (hid && !drawerOpenState) { try { sendOverlay('DRAWER 1') } catch { } }
         }
       })
     } catch { disposeCuaDrawerYield = null }
+    // 2026-12-21 one · 自动补眼（默认关，仅 SCREEN_ACT_EXP_AUTO_BLIND_OCR=1）：
+    // cua_run_code 的 UIA 树里出现「窗口壳 + 标题栏，无任何可读正文」时，自动抓窗+本地 OCR，
+    // 把 OCR 文本追加进同一条 tool result（不新增工具、不靠模型想起来调 screen_look）。
+    if (process.env.SCREEN_ACT_EXP_AUTO_BLIND_OCR !== '0') {
+      try {
+        const autoBlindLog = (obj) => { try { const p = process.env.SCREEN_ACT_EXP_AUTO_BLIND_OCR_LOG; if (p) appendFileSync(p, JSON.stringify({ t: Date.now(), ...obj }) + '\n', 'utf8') } catch { } }
+        const autoBlindLast = new Map()
+        const uiaBlindWindows = (text) => {
+          const lines = String(text || '').split(/\r?\n/)
+          const out = []
+          for (let i = 0; i < lines.length; i++) {
+            const m = lines[i].match(/^- \[[^\]]+\] Window(?:\s+focused)?\s+"([^"]+)"/)
+            if (!m) continue
+            let j = i + 1
+            while (j < lines.length && !/^- \[/.test(lines[j]) && !/^---/.test(lines[j])) j++
+            const block = lines.slice(i + 1, j)
+            let meaningful = false
+            for (const l of block) {
+              if (/\b(Text|Edit|Document|ListItem|DataItem|Hyperlink|ComboBox|TabItem)\b/.test(l)) { meaningful = true; break }
+              if (/\bButton\b/.test(l) && !/"(关闭|最小化|最大化|还原|系统)"/.test(l)) { meaningful = true; break }
+            }
+            if (!meaningful && m[1] && m[1].trim()) out.push(m[1].trim())
+            i = j - 1
+          }
+          return [...new Set(out)]
+        }
+        ctx.effect(() => ctx.on('tools/post-execute', async (exec, result, next) => {
+          const decision = await next()
+          try {
+            if (String(exec?.name || '') !== 'cua_run_code' || exec?.parent !== undefined) return decision
+            if (!result || result.isError === true || !decision || decision.kind !== 'accept' || Object.hasOwn(decision, 'value')) return decision
+            const content = Array.isArray(decision.content) ? decision.content : result.content
+            if (!Array.isArray(content)) return decision
+            const text = content.filter((b) => b && b.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('\n')
+            const blind = uiaBlindWindows(text)
+            if (blind.length === 0) return decision
+            autoBlindLog({ phase: 'blind-hit', windows: blind })
+            const extra = []
+            for (const title of blind.slice(0, 2)) {
+              const key = text.slice(0, 4000)
+              if (autoBlindLast.get(title) === key) continue
+              const cap = await captureGdiWindow({ titleLike: title })
+              if (!cap?.ok || !cap?.path) { autoBlindLog({ phase: 'capture-failed', title, error: cap?.error || 'unknown' }); continue }
+              const ocr = await look(cap.path, { maxLines: 200, minConfidence: 0.5, signal: exec?.signal })
+              const ocrText = String(ocr?.text || '').trim()
+              autoBlindLog({ phase: 'ocr-done', title, ms: ocr?.elapsedMs, count: ocr?.count, chars: ocrText.length })
+              if (!ocrText || (ocr?.count || 0) === 0) continue
+              autoBlindLast.set(title, key)
+              extra.push({ type: 'text', text: `\n\n[screen-act · 自动补眼] 窗口「${title}」的无障碍树里没有可读内容；已对它做一次本地 OCR（0 token，坐标为中心点/这张窗口截图像素）：\n${ocrText}` })
+            }
+            if (extra.length === 0) return decision
+            autoBlindLog({ phase: 'appended', blocks: extra.length })
+            return { ...decision, content: [...content, ...extra] }
+          } catch (error) { autoBlindLog({ phase: 'hook-error', msg: String(error?.stack || error).slice(0, 500) }); return decision }
+        }), 'screen-act: auto blind OCR')
+      } catch { }
+    }
+    // 通用脑护栏（默认关，SCREEN_ACT_PROGRESS_GUARD=1 启用作为 opt-in）：移植 Windows-Use LoopGuard 思路，
+    // 检查滑窗内重复动作、失败后原样重试、UIA 界面连续不变、状态循环；只追加提示，不按任务句式、不阻止调用。
+    if (process.env.SCREEN_ACT_PROGRESS_GUARD === '1') {
+      try {
+        const progressGuard = createProgressGuard()
+        ctx.effect(() => ctx.on('tools/post-execute', async (exec, result, next) => {
+          const decision = await next()
+          try {
+            if (String(exec?.name || '') !== 'cua_run_code' || exec?.parent !== undefined) return decision
+            if (!result || !decision || decision.kind !== 'accept' || Object.hasOwn(decision, 'value')) return decision
+            const args = exec?.arguments
+            const code = args && typeof args === 'object' && typeof args.code === 'string' ? args.code : ''
+            if (!code.trim()) return decision
+            const sid = String(exec?.agent?.id || exec?.sessionId || ownerSession || 'default')
+            const rawContent = Array.isArray(result.content) ? result.content : []
+            const stateText = rawContent.filter((b) => b && b.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('\n')
+            const verdict = progressGuard.observe(sid, code, { ok: result.isError !== true, stateText: /^\s*-\s*\[[^\]]+\]/m.test(stateText) ? stateText : '' })
+            if (!verdict.warning) return decision
+            const content = Array.isArray(decision.content) ? decision.content : result.content
+            if (!Array.isArray(content)) return decision
+            return { ...decision, content: [...content, { type: 'text', text: `\n\n[screen-act · 进度护栏] ${verdict.warning}` }] }
+          } catch { return decision }
+        }), 'screen-act: generic progress guard')
+      } catch { }
+    }
     try {
       if (overlayStatus().running) overlayHeartbeatAtMs = Date.now()
       if (overlayHeartbeatTimer) clearInterval(overlayHeartbeatTimer)
@@ -3963,53 +4366,30 @@ export function apply(ctx, config) {
 }
 
 // 只给测试用：直接驱动 overlay 事件处理（真机由 Ctrl+Alt+Space 输入条发 SUBMIT）。
-export const __overlayTest = { handleOverlayEvent, submitOverlayText, stopFromOverlay, pollAutoStatus, onQuestionRequest, cuaAuthNotices, queueView: _queueView, zipStore, exportDiagnostics, ensureVoiceKws, voiceKwsLocalDir, loadVoiceKwsModules, voiceKwsState, voiceKwsArchiveProblem, VOICE_KWS_ASSET, interruptGate, takeoverTrace, backgroundTasks, recordBackgroundEvidence, shortHintLabel, getCuaSystemInputActive: () => cuaSystemInputActive, runSelfCheck, runCheckHeal, forgetCuaCheckState: () => { ownerAgent = null; lastCuaCheck = null } }
-
-// P15：猫爪旁的小字只显示一句话。模型有时传整段说明，旧代码直接 slice(0,20) 会切在半句中间；
-// 这里优先取整句/完整分句，截断必带省略号，保证气泡里看到的是能读懂的一句。
-function shortHintLabel(raw) {
-  let s = typeof raw === 'string' ? raw.replace(/\s+/g, ' ').trim() : ''
-  if (!s) return ''
-  s = s.replace(/^[\s"'“”‘’「」『』【】()（）]+/, '').replace(/[\s"'“”‘’「」『』【】()（）]+$/, '')
-  const cps = Array.from(s)
-  const MAX = 20
-  if (cps.length <= MAX) return s
-  let out = s
-  const sentence = s.search(/[。！？!?；;]/)
-  if (sentence > 0 && Array.from(s.slice(0, sentence)).length <= MAX) out = s.slice(0, sentence)
-  if (Array.from(out).length > MAX) {
-    const clause = out.search(/[，,、：:]/)
-    if (clause > 0 && Array.from(out.slice(0, clause)).length <= MAX) out = out.slice(0, clause)
-    else out = Array.from(out).slice(0, MAX - 1).join('')
-  }
-  out = out.replace(/[\s，,、：:；;。.!?！？]+$/, '')
-  return out + '…'
-}
+export const __overlayTest = { handleOverlayEvent, handleChatAction, resetUserTakeoverNotice: () => { lastUserTakeoverNoticeAt = 0 }, submitOverlayText, stopFromOverlay, pollAutoStatus, onQuestionRequest, cuaAuthNotices, queueView: _queueView, zipStore, exportDiagnostics, ensureVoiceKws, voiceKwsLocalDir, loadVoiceKwsModules, voiceKwsState, voiceKwsArchiveProblem, VOICE_KWS_ASSET, interruptGate, takeoverTrace,
+  traceSnapshot: (sessionId) => (turnTraces.get(String(sessionId || ownerSession || '')) || []).map((x) => ({ ...x })),
+  traceReset: (sessionId) => resetTurnTrace(sessionId),
+  traceAddForTest: (sessionId, phase, args, outcome) => recordTurnTrace(phase, args, outcome, sessionId),
+  backgroundTasks, recordBackgroundEvidence, getCuaSystemInputActive: () => cuaSystemInputActive, runSelfCheck, runCheckHeal, forgetCuaCheckState: () => { ownerAgent = null; lastCuaCheck = null } }
 
 const HUD = {
   name: 'screen_hud',
   description:
-    '操作可视化（透明叠加层，点击穿透、不抢焦点）。hint/point：猫爪滑到目标点并显示一行小字（只提示、不点击；holdMs 可延长）；status：右下角当前步骤（icon: spin/ok/warn/chat/hand）；clear 清掉；say/mood/hide/show 管圆团；drawer：悬浮会话框（open/close/toggle）；glow：状态光效（ms/mode，多自动，不必手动）；start/stop 管进程。坐标：screenX/screenY 为屏幕物理像素（或 shot+shotX/shotY+window）。真正操作请用官方 CUA（cua_run_code 的 window.click/typeText 等），不要只用 hint 代替点击。',
+    '操作可视化（透明叠加层，点击穿透、不抢焦点）。status：右下角当前步骤（icon: spin/ok/warn/chat/hand）；clear 清掉状态；say/mood/hide/show 管圆团；drawer：悬浮会话框（open/close/toggle）；glow：手动演示任务阶段光环（ms 毫秒；日常动作自动点亮，不必手动）；start/stop 管 overlay 进程。',
   parameters: {
     type: 'object',
     properties: {
       action: {
         type: 'string',
-        enum: ['start', 'stop', 'hint', 'point', 'status', 'clear', 'ripple', 'say', 'mood', 'hide', 'show', 'drawer', 'glow'],
-        description: 'start/stop 管进程；hint 是猫爪提示（不点击，point 为兼容别名）/ripple/status/clear 是绘制指令；say/mood/hide/show 管圆团伙伴；drawer 打开/收起悬浮会话框（text: open/close/toggle）；glow 点亮状态光效 ms 毫秒（测试/演示用；日常不用手动点亮——screen_look→ocr、read_image/inspect→native、hint/point→hint 都是自动的；mode：ocr=本地 OCR / native=原生看图 / hint=提示模式 / takeover=接管警示红）。',
+        enum: ['start', 'stop', 'status', 'clear', 'say', 'mood', 'hide', 'show', 'drawer', 'glow'],
+        description: 'start/stop 管 overlay 进程；status/clear 管右下角状态条；say/mood/hide/show 管圆团；drawer 打开/收起悬浮会话框（text: open/close/toggle）；glow 仅用于手动演示任务阶段光环（日常由 screen_action 自动点亮）。',
       },
-      x: { type: 'number', description: 'hint/point/ripple：屏幕物理 X（或配合 shot 时的截图像素 X）。' },
-      y: { type: 'number', description: 'hint/point/ripple：屏幕物理 Y（或配合 shot 时的截图像素 Y）。' },
-      shot: { type: 'string', description: '可选：CUA 截图路径，配合 window 把截图坐标换算成屏幕坐标。' },
-      window: { type: 'string', description: '可选：窗口标题的一部分（换算坐标时需要）。' },
-      label: { type: 'string', description: 'hint/point 气泡里的一句话：简短易懂、说清「点哪 / 做什么」，约 14 字内，例如「点：保存」。不要粘整段分析。' },
-      holdMs: { type: 'number', description: '可选：hint/point 停留毫秒数，默认 1500，最大 60000；用于演示或让人看清猫爪。' },
       text: { type: 'string', description: 'status 的状态文本，例如「正在操作 Edge · 第 2/4 步」。' },
       icon: { type: 'string', description: '可选，status 的图标：spin / ok / warn / chat / hand（默认 spin）。' },
         mood: { type: 'string', description: '可选，say/mood 用（V2+）：neutral(待机) / happy / thinking / surprised / grateful；V3 另有 sleepy / curious / shy。' },
       emoji: { type: 'string', description: '可选，say 气泡里的小表情：happy / think / shy / idea / wave / cheer，或 - 表示不要。' },
-      ms: { type: 'number', description: '可选，glow 用：状态光效持续毫秒数，默认 15000（上限 60000）。' },
-      mode: { type: 'string', enum: ['ocr', 'native', 'hint', 'takeover'], description: '可选，仅 glow 用：ocr = 本地 OCR（默认），native = 原生看图，hint = 提示模式边光，takeover = 接管警示红（都随「状态光效配色」设置）。' },
+      ms: { type: 'number', description: '可选，glow 用：持续毫秒数，默认 15000（上限 60000）。' },
+      mode: { type: 'string', enum: ['ocr', 'native', 'takeover'], description: '可选，仅 glow 手动演示用：ocr = 观察色，native = 操作色，takeover = 接管警示红。' },
     },
     required: ['action'],
     additionalProperties: false,
@@ -4069,27 +4449,6 @@ const HUD = {
       startAutoStatus()
       scheduleChatPush(30)
     }
-    if (action === 'hint' || action === 'point' || action === 'ripple') {
-      let sx = Number(args?.x)
-      let sy = Number(args?.y)
-      if (!Number.isFinite(sx) || !Number.isFinite(sy)) return { ok: false, text: 'hint/point/ripple 需要 x 和 y' }
-      let via = 'screen'
-      if (typeof args?.shot === 'string' && typeof args?.window === 'string') {
-        const conv = await shotToScreen(args.shot, sx, sy, args.window)
-        sx = conv.x
-        sy = conv.y
-        via = `shot→screen（scale ${conv.scaleX.toFixed(2)}）`
-      }
-      const label = shortHintLabel(args?.label)
-      const holdWanted = Number(args?.holdMs)
-      const holdMs = Number.isFinite(holdWanted) && holdWanted > 0 ? Math.max(500, Math.min(60000, Math.round(holdWanted))) : 0
-      const cmd = action === 'ripple' ? `RIPPLE ${sx} ${sy}` : holdMs > 0 ? `POINTHOLD ${holdMs} ${sx} ${sy}${label ? ` ${label}` : ''}` : `POINT ${sx} ${sy}${label ? ` ${label}` : ''}`
-      // 提示模式：同一停留时长点亮一圈紫罗兰色边光，和 OCR / 原生看图的光色区分。
-      if (action !== 'ripple') sendLookCommand('HINT', Math.min(60000, holdMs > 0 ? holdMs : 1500))
-      const sent = sendOverlay(cmd)
-      const what = action === 'hint' ? '猫爪提示（不点击）' : action === 'point' ? '猫爪提示（不点击，point）' : 'ripple'
-      return { ok: sent, x: sx, y: sy, via, text: sent ? `${what} → (${sx},${sy}) [${via}]${label ? ` 标签「${label}」` : ''}${holdMs > 0 ? ` 停留 ${holdMs}ms` : ''}` : 'overlay 没在运行，指令未发送' }
-    }
     if (action === 'status') {
       const text = typeof args?.text === 'string' ? args.text.replace(/\s+/g, ' ').slice(0, 60) : ''
       const icon = typeof args?.icon === 'string' && ['spin', 'ok', 'warn', 'chat', 'hand'].includes(args.icon) ? args.icon : ''
@@ -4128,8 +4487,8 @@ const HUD = {
 const CHECK_TOOL = {
   name: 'screen_act_check',
   description:
-    '检查 screen-act 的运行环境（只读，不改配置）：平台、DSH Host 接口、已接入的会话、桌面圆团 overlay、本地 OCR 自检、官方 CUA 是否可用，以及当前模型有没有声明支持图片输入。' +
-    '发现「模型没有声明图片输入」时，本地 OCR 仍可用，但原生看图与 OCR 不可靠时的自动补看会用不了。',
+    '检查 screen-act 的运行环境（只读，不改配置）：平台、DSH Host 接口、screen-act unified 模式与 screen_action 动作层、已接入的会话、桌面圆团 overlay、本地 OCR 自检、当前模型有没有声明支持图片输入。新体系不需要官方 CUA。' +
+    '发现「模型没有声明图片输入」时，视觉兜底会用不了；UIA 语义快路仍可用。',
   parameters: { type: 'object', properties: {}, additionalProperties: false },
   output: { schema: {}, render: (_args, value) => [{ type: 'text', text: String(value?.text ?? value) }] },
   timeoutMs: 60_000,
@@ -4144,7 +4503,7 @@ const CHECK_TOOL = {
 const SETUP_TOOL = {
   name: 'screen_act_setup',
   description:
-    '一键部署 screen-act 的运行环境：自动接入当前会话、启动桌面圆团 overlay（必要时打开随 DSH 启动）、预热本地 OCR（第一次会自动下载约 30MB 模型），最后做一次自检。若当前模型没有声明图片输入，会给出修法：DSH 设置 → 模型 → 展开该模型 → Input types 勾上 Image（保留 Text）→ Apply（DeepSeek 写 inputModalities，pi-ai 写 input: [text, image]）。装好插件后调用一次即可，不用先去设置页点自检。',
+    '一键部署 screen-act 的运行环境：检查 screen-act unified 模式与 screen_action 动作层、接入当前会话、启动桌面圆团 overlay（必要时打开随 DSH 启动）、准备可选的本地 OCR 模型（第一次约 30MB），最后做一次自检。若当前模型没有声明图片输入，会给出修法：DSH 设置 → 模型 → 展开该模型 → Input types 勾上 Image（保留 Text）→ Apply。装好插件后调用一次即可；新体系不需要官方 CUA。',
   parameters: { type: 'object', properties: {}, additionalProperties: false },
   output: { schema: {}, render: (_args, value) => [{ type: 'text', text: String(value?.text ?? value) }] },
   timeoutMs: 300_000,

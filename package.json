@@ -1,8 +1,8 @@
 {
   "name": "dsh-screen-act",
-  "version": "0.67.2",
+  "version": "0.69.0",
   "type": "module",
-  "description": "screen-act gives DeepSeek Harness desktop perception: zero-token local OCR reads on-screen text into precise coordinates (find buttons, read dialogs, confirm whether a click worked), while DSH official CUA does the clicking and typing. Together you can ask: “Open Calculator and work out 123 × 456” or “Type this into the search box on this page, hit Search, and read me the first result.” Many expressive companions have joined — from the original little blob to the new doll series — with adjustable style, size and glow. Also includes colour-coded status glow, non-clicking paw hints, and a floating conversation panel with synced questions and approvals, collapsible queued messages, and dismissible review cards.",
+  "description": "screen-act is a gentle desktop helper for DeepSeek Harness. With its own screen_action layer, it reads the window (using UIA when controls can be read directly, or a look at the screen when they can't) and lends a hand — clicking, typing, scrolling — so you can just say what you'd like done. A soft halo and little bubbles tell you what it's up to, while a companion and a floating chat window keep you company. A 3-minute first hello: 1. After installing and enabling, go to Settings → Companion Settings → Environment Deployment and click One-click deploy. Wait until the check is green. 2. Start a new chat, open the mode dropdown above the input box (it may say Standard or Creator), and pick screen-act unified. 3. Just say what you'd like, for example: “Open Calculator and help me work out 123 × 456.” 4. Curious what it did this turn? Click the companion — This turn's footprint sits at the top of the floating chat. If something feels off, don't worry: Settings → Companion Settings → Environment Deployment → Preview diagnostics → Confirm package, and send the zip to the author (451499867@qq.com).",
   "engines": {
     "dsh": "^0.3.0-rc.2"
   },
@@ -10,7 +10,8 @@
     ".": "./index.js",
     "./client": "./client.js",
     "./locale/*.json": "./locale/*.json",
-    "./icon": "./icon.svg"
+    "./icon": "./icon.svg",
+    "./unified": "./unified/index.js"
   },
   "files": [
     "index.js",
@@ -25,7 +26,9 @@
     "icon.svg",
     "README.md",
     "LICENSE",
-    "README.dev.md"
+    "README.dev.md",
+    "unified",
+    "THIRD-PARTY-NOTICES.md"
   ],
   "dsh": {
     "bundle": {
@@ -52,11 +55,12 @@
   },
   "homepage": "https://github.com/zhuanzhuank1ng1103/screen-act#readme",
   "scripts": {
-    "test": "node --test tests/test_coords.mjs tests/test_ocr_snapshot.mjs tests/test_client_build.mjs tests/test_overlay_protocol.mjs tests/test_config_schema.mjs tests/test_voice_manifest.mjs tests/test_voice_status_text.mjs tests/test_diag_zip.mjs tests/test_bench_stats.mjs tests/test_ocr_incremental.mjs tests/test_interrupt_gate.mjs tests/test_interrupt_wiring.mjs tests/test_takeover_trace.mjs tests/test_stability_diag.mjs tests/test_error_classify.mjs tests/test_background_completion.mjs tests/test_status_phrases.mjs tests/test_dual_gate_mirror.mjs tests/test_glow_dual.mjs tests/test_drawer_ui.mjs tests/test_rc4_fixes.mjs tests/test_check_heal.mjs tests/test_companion_v3.mjs tests/test_companion_contract.mjs tests/test_curious_lead.mjs tests/test_auto_self_check_guard.mjs",
+    "test": "node --test tests/test_coords.mjs tests/test_ocr_snapshot.mjs tests/test_client_build.mjs tests/test_overlay_protocol.mjs tests/test_config_schema.mjs tests/test_voice_manifest.mjs tests/test_voice_status_text.mjs tests/test_diag_zip.mjs tests/test_bench_stats.mjs tests/test_ocr_incremental.mjs tests/test_interrupt_gate.mjs tests/test_interrupt_wiring.mjs tests/test_takeover_trace.mjs tests/test_stability_diag.mjs tests/test_error_classify.mjs tests/test_background_completion.mjs tests/test_status_phrases.mjs tests/test_dual_gate_mirror.mjs tests/test_glow_dual.mjs tests/test_drawer_ui.mjs tests/test_rc4_fixes.mjs tests/test_check_heal.mjs tests/test_companion_v3.mjs tests/test_companion_contract.mjs tests/test_curious_lead.mjs tests/test_auto_self_check_guard.mjs tests/test_overlay_performance.mjs tests/test_progress_guard.mjs unified/screen-action.test.mjs tests/test_task_phase.mjs tests/test_turn_trace.mjs tests/test_ambiguity.mjs tests/test_window_memory.mjs tests/test_phase_glow_modes.mjs tests/test_screen_action_yield.mjs tests/test_v1_upgrade.mjs",
     "build:client": "node scripts/build-client.mjs",
     "prepublishOnly": "npm run build:client && npm test && node scripts/verify-release-match.mjs",
     "verify:local": "node scripts/verify-release-match.mjs --require-local",
     "check": "node scripts/check-syntax.mjs",
     "smoke:dsh": "node scripts/dsh-smoke.mjs"
-  }
+  },
+  "author": "zhuanzhuank1ng1103 <451499867@qq.com>"
 }

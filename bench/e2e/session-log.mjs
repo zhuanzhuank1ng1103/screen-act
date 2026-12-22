@@ -18,6 +18,21 @@ import { createReadStream } from 'node:fs'
 import { createInterface } from 'node:readline'
 import * as zlib from 'node:zlib'
 
+/**
+ * 2026-12-21 工作台 three（只动 bench，不动产品运行时）：
+ * 「首次实际操作 t2」= 第一个会改桌面状态的 cua 子调用（tool/ptc-dispatch-start 的 arguments.method）。
+ * 只读方法（getCapabilities/listApps/findApps/getApp/listWindows/getState/listActions/getActionSchema/screenshot）不算。
+ * 名单来自 cua.getCapabilities().methods（25 个）减去只读。
+ */
+export const READ_ONLY_CUA_METHODS = new Set([
+  'getCapabilities', 'listApps', 'findApps', 'getApp', 'listWindows',
+  'getState', 'listActions', 'getActionSchema', 'screenshot',
+])
+export const MUTATING_CUA_METHODS = new Set([
+  'launchApp', 'activate', 'show', 'performAction', 'invoke', 'mouseMove', 'toggleMouse',
+  'click', 'setValue', 'selectText', 'typeText', 'paste', 'pressKey', 'sendKeyEvent', 'scroll', 'drag',
+])
+
 export async function readSessionEvents(file) {
   const lower = String(file).toLowerCase()
   let input = createReadStream(file)
@@ -62,6 +77,10 @@ export function deriveTurns(events, options = {}) {
   const buckets = new Map()
   const order = []
   let cur = null
+  // 2026-12-21 v1.1 口径修订（three）：t0 = 用户消息进入 inbox 的时刻 `agent/inbox/spliced.time`。
+  // 原因：pre-step 里可能先做 pre-step CUA prefetch（~1.5s），`user/message` 事件在它之后才写；
+  // 用 `user/message.time` 会把 pre-step 延迟藏掉。没有 spliced 事件的会话回退到原来的 `user/message.time`。
+  const pendingUserSplices = []
 
   const bucket = (turn) => {
     if (!buckets.has(turn)) {
@@ -71,6 +90,7 @@ export function deriveTurns(events, options = {}) {
         firstAssistantAt: null, assistantCount: 0,
         firstToolAt: null, toolCallCount: 0,
         cuaCalls: 0, firstCuaAt: null,
+        firstActionAt: null, firstActionMethod: null,
         inputTokens: 0, outputTokens: 0, cacheReadTokens: 0,
         toolErrors: 0, retries: 0, pendingToolKeys: new Map(), errorToolKeys: new Set(), imageBlocks: 0, imageBytes: 0,
         tools: {},
@@ -83,10 +103,17 @@ export function deriveTurns(events, options = {}) {
   for (const e of list) {
     if (!e || typeof e !== 'object') continue
     const type = String(e.type || '')
+    if (type === 'agent/inbox/spliced') {
+      const inserted = Array.isArray(e.data?.inserted) ? e.data.inserted : []
+      if (inserted.some((m) => m && m.source && m.source.kind === 'user')) pendingUserSplices.push(Number(e.time))
+      continue
+    }
     if (type === 'turn/start') {
       const tn = e.data && e.data.turn !== undefined ? e.data.turn : `turn-${order.length + 1}`
       cur = bucket(tn)
       cur.startAt = Number(e.time) || null
+      const splicedAt = pendingUserSplices.shift()
+      if (Number.isFinite(splicedAt)) cur.userAt = splicedAt
       continue
     }
     if (!cur) continue
@@ -126,6 +153,13 @@ export function deriveTurns(events, options = {}) {
         cur.cuaCalls++
         if (cur.firstCuaAt === null && Number.isFinite(t)) cur.firstCuaAt = t
       }
+    } else if (type === 'tool/ptc-dispatch-start') {
+      // cua_run_code 里的单个 cua 子调用开始。args.method 才是方法名（e.data.name 是 'cua'）。
+      const method = String(e.data?.arguments?.method ?? e.data?.arguments?.params?.method ?? '')
+      if (MUTATING_CUA_METHODS.has(method) && cur.firstActionAt === null && Number.isFinite(t)) {
+        cur.firstActionAt = t
+        cur.firstActionMethod = method
+      }
     } else if (type === 'tool/result') {
       if (e.data?.message?.isError === true) {
         cur.toolErrors++
@@ -157,7 +191,9 @@ export function deriveTurns(events, options = {}) {
       firstAssistantMs: delta(b.userAt, b.firstAssistantAt),
       firstToolCallMs: delta(b.userAt, b.firstToolAt),
       firstCuaCallMs: delta(b.userAt, b.firstCuaAt),
-      firstActionMs: null,
+      firstActionMs: delta(b.userAt, b.firstActionAt),
+      firstActionMethod: b.firstActionMethod,
+      t0Epoch: b.userAt,
       verifiedMs: null,
       modelCalls: b.assistantCount,
       toolCalls: b.toolCallCount,

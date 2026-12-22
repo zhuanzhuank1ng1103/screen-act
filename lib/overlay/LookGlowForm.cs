@@ -40,11 +40,11 @@ class LookGlowForm : Form
     // v0.33.1 看屏光分色：绿 = 本地 OCR，金 = 原生视觉（蓝 = 官方 CUA 操作窗框，不归我们）。
     const int OCR_R = 52, OCR_G = 211, OCR_B = 153;
     const int NATIVE_R = 255, NATIVE_G = 143, NATIVE_B = 181; // 原生看图=樱花粉 #FF8FB5
-    // v0.43.2 提示模式：独立的紫罗兰边光，告诉用户“猫爪正在指路”。
-    const int HINT_R = 194, HINT_G = 138, HINT_B = 255;
     // v0.55: 用户抢鼠标/抢操作 → 警示红看屏光
     const int TAKEOVER_R = 255, TAKEOVER_G = 77, TAKEOVER_B = 94;
     const int WAITING_R = 168, WAITING_G = 139, WAITING_B = 255;
+    // 任务阶段光环：成 / 这一步完成 → 提示色（经典=紫罗兰；其它主题沿用 themes 里的完成色）
+    const int DONE_R = 194, DONE_G = 138, DONE_B = 255;
     string glowTheme = "classic";
     string lastGlowMode = "ocr";
     int targetR = OCR_R, targetG = OCR_G, targetB = OCR_B;
@@ -182,15 +182,15 @@ class LookGlowForm : Form
             targetR = TAKEOVER_R; targetG = TAKEOVER_G; targetB = TAKEOVER_B;
             return;
         }
-        if (string.Equals(mode, "hint", StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(mode, "done", StringComparison.OrdinalIgnoreCase))
         {
-            lastGlowMode = "hint";
+            lastGlowMode = "done";
             switch (glowTheme)
             {
                 case "sakura": targetR = 230; targetG = 241; targetB = 255; break;
                 case "ocean": targetR = 195; targetG = 203; targetB = 217; break;
                 case "aurora": targetR = 77; targetG = 201; targetB = 255; break;
-                default: targetR = HINT_R; targetG = HINT_G; targetB = HINT_B; break;
+                default: targetR = DONE_R; targetG = DONE_G; targetB = DONE_B; break;
             }
             return;
         }
@@ -312,11 +312,6 @@ class LookGlowForm : Form
         fading = true;
         fadeStart = DateTime.UtcNow;
         fadeFrom = currentVis;
-    }
-
-    public void StopHint()
-    {
-        if (lastGlowMode == "hint") StopOcr();
     }
 
     protected override void OnFormClosed(FormClosedEventArgs e)
@@ -452,15 +447,12 @@ class LookGlowForm : Form
                 double hb = nowSec % 1.5;
                 breathe = 1.0 + 0.14 * Math.Exp(-Math.Pow((hb - 0.12) / 0.08, 2.0)) + 0.08 * Math.Exp(-Math.Pow((hb - 0.36) / 0.10, 2.0));
             }
-            else if (lastGlowMode == "hint")
-                breathe = 1.0 + 0.075 * Math.Sin(nowSec * 2.0 * Math.PI / Math.Max(1.4, 2.1 * lapMs / 4500.0));
             else if (lastGlowMode == "takeover")
                 breathe = 1.0;
             else
                 breathe = 1.0 + 0.07 * Math.Sin(nowSec * 2.0 * Math.PI / Math.Max(2.6, lapMs / 1000.0 * 1.2));
         }
-        double modeGain = lastGlowMode == "hint" ? 1.10 : 1.0;
-        double gain = vis * glowGain * modeGain * breathe;
+        double gain = vis * glowGain * breathe;
         // 清晰亮芯随厚度从 2px 到 4px；bloom 用三层指数衰减覆盖所选厚度。
         int coreW = Math.Max(1, Math.Min(4, (int)Math.Round(1.2 + glowDepth / 36.0)));
         // 原生 CUA 边框在外沿时，状态光效内缩成内圈。内缩量随厚度变化 14–28px。
@@ -566,7 +558,7 @@ class LookGlowForm : Form
     // (MIT License, Copyright (c) 2026 DeepSeek), native/window-border/BorderColor.h.
     // The exact settled/entrance geometry, Gaussian shadow/glow, light falloff,
     // sheen, rim, bloom and surge are kept; colors are derived from the active
-    // screen-act state color so OCR / native / hint / takeover keep their hues.
+    // screen-act state color so OCR / native / takeover / waiting keep their hues.
     // -------------------------------------------------------------------------
     struct GlowColor { public double R, G, B, A; }
     static GlowColor GZero() { return new GlowColor(); }
@@ -690,7 +682,7 @@ class LookGlowForm : Form
     {
         double dpiScale = 1.0;
         try { using (var gr = Graphics.FromHwnd(Handle)) dpiScale = Math.Max(1.0, gr.DpiX / 96.0); } catch { }
-        double gain = glowGain * (lastGlowMode == "hint" ? 1.10 : 1.0);
+        double gain = glowGain;
         double midR = packR / 255.0, midG = packG / 255.0, midB = packB / 255.0;
         GlowColor mid = GRgb(midR, midG, midB, 1.0);
         GlowColor basec = GRgb(midR * 0.72, midG * 0.72, midB * 0.72, 1.0);
@@ -705,7 +697,7 @@ class LookGlowForm : Form
         // 这里不再每帧跑 GBorderPixel。定格局部的几何/色阶/高光/柔光仍是逐项官方公式。
         double[] m0 = GMetrics0(lw, lh, 2.0);
         double[] m1 = GMetrics1(lw, lh, radius);
-        string cacheKey = gw + "x" + gh + "|" + glowDepth + "|" + packR + "," + packG + "," + packB + "|" + (coexistNative ? 1 : 0) + "|" + glowGain.ToString("0.###", CultureInfo.InvariantCulture) + "|" + (lastGlowMode == "hint" ? 1 : 0);
+        string cacheKey = gw + "x" + gh + "|" + glowDepth + "|" + packR + "," + packG + "," + packB + "|" + (coexistNative ? 1 : 0) + "|" + glowGain.ToString("0.###", CultureInfo.InvariantCulture);
         bool cacheHit = p7Cache != null && p7Cache.Length == gpix.Length && p7CacheKey == cacheKey;
         double reveal = reduceMotion ? 1.0 : Math.Min(1.0, 2.0 * GProgress(seconds));
         int drawOp = (int)Math.Round(Math.Min(1.0, vis * reveal) * 32.0);

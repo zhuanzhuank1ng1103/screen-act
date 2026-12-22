@@ -29,20 +29,6 @@ function makeCtx() {
   return { ctx, handlers, cleanups, tools, cancelCalls, services }
 }
 
-test('P15 hint label: 长文本取第一句/分句并带省略号，短句不变', () => {
-  const f = __overlayTest.shortHintLabel
-  assert.equal(f('点：保存'), '点：保存')
-  assert.equal(f('  点： 保存  '), '点： 保存')
-  assert.equal(f('点这里，然后等它打开。'), '点这里，然后等它打开。')
-  const long = '我会帮你把这里的保存按钮点一下，这样就可以保存当前文件。'
-  assert.equal(f(long), '我会帮你把这里的保存按钮点一下…')
-  const noPunct = '把鼠标移到左上角的返回箭头那里然后慢慢地点一下它'
-  const out = f(noPunct)
-  assert.equal(Array.from(out).length, 20)
-  assert.equal(out.endsWith('…'), true)
-  assert.equal(f(''), '')
-})
-
 test('P15 static: 抽屉尺寸按 DPI 的 CSS 逻辑尺寸换算（280 CSS 宽）', () => {
   const src = readFileSync(new URL('../lib/overlay/Overlay.cs', import.meta.url), 'utf8')
   assert.equal(src.includes('float W = 280f * uiScale, PAD = 16f * uiScale'), true)

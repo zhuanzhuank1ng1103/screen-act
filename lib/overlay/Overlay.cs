@@ -1,7 +1,5 @@
 // screen-act overlay · 透明 / 点击穿透 / 不抢焦点
 // 行协议（stdin, UTF-8）：
-//   POINT x y [label]        猫爪光标滑到 (x,y) 并闪一下 + 小字
-//   RIPPLE x y               只画涟漪
 //   STATUS <icon>|<text>     可选 icon：spin / ok / warn / chat / hand
 //   SAY <mood>|<emoji>|<text>  圆团说话；mood（V2+）：neutral(待机) happy thinking surprised grateful，V3 另有 sleepy curious shy；emoji：happy think shy idea wave cheer 或 -
 //   MOOD <mood>              只换圆团表情
@@ -13,7 +11,7 @@
 //
 // 渲染：主 overlay 用 UpdateLayeredWindow 逐像素 alpha（每帧渲染到 Format32bppPArgb 离屏位图再提交），
 // 圆团边缘保留真抗锯齿，光晕是连续半透明渐变；计时器直接驱动 RenderFrame，不依赖 layered window 的 WM_PAINT。
-// 素材：Twemoji（CC-BY 4.0）、Phosphor Icons（MIT）、auki-zy/dsh-cursor-theme paw（MIT）、
+// 素材：Twemoji（CC-BY 4.0）、Phosphor Icons（MIT）、
 //       dhri-yama/blobmates（MIT，seed=piplup#1 生成的形象）。
 using System;
 using System.Collections.Generic;
@@ -58,20 +56,15 @@ class Overlay : Form
     static System.IO.TextReader stdin;
     static System.IO.TextWriter stdout;
     static string assetsDir = "";
-    static Bitmap pawHard;
-    static Bitmap pawShadow;
-    static Bitmap pawPeach;
-    static readonly Dictionary<string, Bitmap> PawVariants = new Dictionary<string, Bitmap>();
-    static readonly Dictionary<string, Bitmap> BlobMoods = new Dictionary<string, Bitmap>();
     static readonly Dictionary<string, Bitmap> CompanionShapes = new Dictionary<string, Bitmap>();
     static readonly Dictionary<string, Bitmap> BlobTinted = new Dictionary<string, Bitmap>();
     static readonly Dictionary<string, Bitmap> CompanionShadows = new Dictionary<string, Bitmap>();
+    static string loadedCompanionFamily = "";
     static readonly Dictionary<string, Bitmap> Emojis = new Dictionary<string, Bitmap>();
     static readonly Dictionary<string, Bitmap> Icons = new Dictionary<string, Bitmap>();
     static PrivateFontCollection bubbleFonts;
     static FontFamily bubbleFamily;
 
-    const float CURSOR_H = 58f;          // 猫爪光标高度（设备像素；paw-128.png 高清渲染再抗锯齿缩放）
     const float COMP_SIZE = 96f;          // 圆团基准尺寸
     const int PROTOCOL_VERSION = 1;       // 行协议版本（v0.58.0 起启动先发 HELLO N 再 READY；改协议就 +1）
     float CSize { get { return COMP_SIZE * cfgCompanionScale; } }
@@ -80,25 +73,15 @@ class Overlay : Form
     Font fontLabel;
     Font fontBubble;
 
-    float curX, curY, fromX, fromY, tgtX, tgtY;
-    DateTime animStart = DateTime.MinValue;
-    TimeSpan animDur = TimeSpan.FromMilliseconds(360);
-
-    DateTime rippleStart = DateTime.MinValue;
-    TimeSpan rippleDur = TimeSpan.FromMilliseconds(620);
-    bool rippleAfterArrive = false;
-    float ripX, ripY;
-
-    string label = "";
-    DateTime labelStart = DateTime.MinValue;
-    TimeSpan labelLife = TimeSpan.FromMilliseconds(1500);
 
     string statusText = "";
     string statusIcon = "spin";
     DateTime statusUntil = DateTime.MinValue;
 
-    bool hasCursor = false;
-    IntPtr hintForeground = IntPtr.Zero;
+    // P5: short-lived target / candidate highlight (screen coordinates, physical pixels).
+    RectangleF[] highlightRects = new RectangleF[0];
+    DateTime highlightUntil = DateTime.MinValue;
+
 
     // 看屏光（v0.20.1）：独立的 per-pixel alpha 分层窗，不共用主 overlay 的颜色键渲染。
     // 颜色键窗做不了平滑半透明，之前的 Bayer 抖动像素边太粗、太像圆团像素风，已弃用。
@@ -150,6 +133,7 @@ class Overlay : Form
     float compCx = 0, compCy = 0;      // 0 表示还没算过 → 用右下角默认位置
     string mood = "neutral";
     static Dictionary<string, Bitmap> emotionSymbols = new Dictionary<string, Bitmap>();
+    static Dictionary<string, Bitmap> emotionSymbolsV1 = new Dictionary<string, Bitmap>();
     static Dictionary<string, Bitmap> emotionSymbolsV3 = new Dictionary<string, Bitmap>();
     static Dictionary<string, Bitmap> emotionSymbolsV4 = new Dictionary<string, Bitmap>();
     Dictionary<string, DateTime> emotionCool = new Dictionary<string, DateTime>();
@@ -217,6 +201,7 @@ class Overlay : Form
     float hoverScale = 1f;
     float hoverLift = 0f;
     float companionTilt = 0f;
+    bool chipHovered = false;
     string lastSeenMood = "";
     DateTime blinkBridgeAt = DateTime.MinValue;
     string blinkFromMood = "";
@@ -232,7 +217,6 @@ class Overlay : Form
     bool cfgTopmostReassert = true;
     bool cfgTrayStatus = true;
     bool cfgLookGlow = true;
-    string cfgPawStyle = "sakura";
     string cfgBubbleMaterial = "cloud";
     int cfgBubbleOpacity = 100;
     string cfgLookGlowTheme = "classic";
@@ -264,6 +248,16 @@ class Overlay : Form
     Bitmap frameBuffer;
     IntPtr layeredDc = IntPtr.Zero, layeredDib = IntPtr.Zero, layeredBits = IntPtr.Zero;
     int layeredWidth, layeredHeight;
+    // 空闲时没有必要 60fps 重绘整张虚拟屏。只有真实动画/交互窗口走 16ms，
+    // 纯待机（只剩很慢的呼吸/眨眼计时）降到 250ms；输入、命令和悬停会立刻提速。
+    const int RENDER_FRAME_MS = 16;
+    const int RENDER_AMBIENT_MS = 33;
+    const int RENDER_IDLE_WATCH_MS = 200;
+    bool idleWatchMode = false;
+    bool gestureActive = false;
+    bool idleEligibleNow = false;
+    DateTime idleWakeAt = DateTime.MaxValue;
+    System.Windows.Forms.Timer renderTimer;
 
     static readonly string[] BUBBLE_LINES = { "我在呢～", "要我做点什么吗？", "有事就叫我" };
 
@@ -280,31 +274,10 @@ class Overlay : Form
             if (args.Length > 0) assetsDir = args[0];
             if (assetsDir.Length > 0)
             {
-                var paw128 = Path.Combine(assetsDir, "paw-128.png");
-                var paw48 = Path.Combine(assetsDir, "paw-48.png");
-                LoadAsset(File.Exists(paw128) ? paw128 : (File.Exists(paw48) ? paw48 : Path.Combine(assetsDir, "paw-default.png")), "paw");
-                pawPeach = pawHard;
-                foreach (var pv in new[] { new KeyValuePair<string, string>("sakura", "paw-sakura.png") })
-                {
-                    var pvPath = Path.Combine(assetsDir, pv.Value);
-                    if (!File.Exists(pvPath)) continue;
-                    using (var pimg = Image.FromFile(pvPath))
-                    {
-                        var praw = new Bitmap(pimg);
-                        PawVariants[pv.Key] = HardAlpha(praw);
-                        praw.Dispose();
-                    }
-                }
-                var pawShadowFile = Path.Combine(assetsDir, "paw-shadow.png");
-                if (File.Exists(pawShadowFile))
-                {
-                    using (var simg = Image.FromFile(pawShadowFile)) pawShadow = new Bitmap(simg);
-                }
-                foreach (var bf in Directory.GetFiles(assetsDir, "blob-*.png")) LoadBlob(bf);
-                foreach (var sf in Directory.GetFiles(assetsDir, "companion-*-*.png")) LoadCompanionShape(sf);
-        foreach (var _ep in new[] { new KeyValuePair<string,string>("thinking","emotion-thinking.png"), new KeyValuePair<string,string>("surprised","emotion-surprised.png"), new KeyValuePair<string,string>("happy","emotion-happy.png"), new KeyValuePair<string,string>("grateful","emotion-grateful.png"), new KeyValuePair<string,string>("sleepy","emotion-sleepy.png"), new KeyValuePair<string,string>("curious","emotion-curious.png"), new KeyValuePair<string,string>("shy","emotion-shy.png") }) { var _epath = Path.Combine(assetsDir, _ep.Value); if (File.Exists(_epath)) { using (var _eimg = Image.FromFile(_epath)) emotionSymbols[_ep.Key] = new Bitmap(_eimg); } }
+                foreach (var _ep in new[] { new KeyValuePair<string,string>("thinking","emotion-thinking.png"), new KeyValuePair<string,string>("surprised","emotion-surprised.png"), new KeyValuePair<string,string>("happy","emotion-happy.png"), new KeyValuePair<string,string>("grateful","emotion-grateful.png"), new KeyValuePair<string,string>("sleepy","emotion-sleepy.png"), new KeyValuePair<string,string>("curious","emotion-curious.png"), new KeyValuePair<string,string>("shy","emotion-shy.png") }) { var _epath = Path.Combine(assetsDir, _ep.Value); if (File.Exists(_epath)) { using (var _eimg = Image.FromFile(_epath)) emotionSymbols[_ep.Key] = new Bitmap(_eimg); } }
                 foreach (var _ep in new[] { new KeyValuePair<string,string>("thinking","emotion-v3-thinking.png"), new KeyValuePair<string,string>("surprised","emotion-v3-surprised.png"), new KeyValuePair<string,string>("happy","emotion-v3-happy.png"), new KeyValuePair<string,string>("grateful","emotion-v3-grateful.png"), new KeyValuePair<string,string>("sleepy","emotion-v3-sleepy.png"), new KeyValuePair<string,string>("curious","emotion-v3-curious.png") }) { var _epath = Path.Combine(assetsDir, _ep.Value); if (File.Exists(_epath)) { using (var _eimg = Image.FromFile(_epath)) emotionSymbolsV3[_ep.Key] = new Bitmap(_eimg); } }
                 foreach (var _ek in new[] { "thinking", "surprised", "happy", "grateful", "sleepy", "curious" }) { var _epath4 = Path.Combine(assetsDir, "emotion-v4-" + _ek + ".png"); if (File.Exists(_epath4)) { using (var _eimg4 = Image.FromFile(_epath4)) emotionSymbolsV4[_ek] = new Bitmap(_eimg4); } }
+                foreach (var _ek1 in new[] { "thinking", "surprised", "happy", "grateful", "sleepy", "curious", "shy" }) { var _epath1 = Path.Combine(assetsDir, "emotion-v1-" + _ek1 + ".png"); if (File.Exists(_epath1)) { using (var _eimg1 = Image.FromFile(_epath1)) emotionSymbolsV1[_ek1] = new Bitmap(_eimg1); } }
                 var emoDir = Path.Combine(assetsDir, "emoji");
                 if (Directory.Exists(emoDir)) foreach (var ef in Directory.GetFiles(emoDir, "*.png")) LoadEmoji(ef);
                 var iconDir = Path.Combine(assetsDir, "icons");
@@ -341,43 +314,6 @@ class Overlay : Form
 
     // ---------- 素材加载（全部硬边 alpha） ----------
 
-    static void LoadAsset(string path, string tag)
-    {
-        if (!File.Exists(path)) return;
-        using (var img = Image.FromFile(path))
-        {
-            var raw = new Bitmap(img);
-            var hard = HardAlpha(raw);
-            if (tag == "paw") { pawHard = hard; pawShadow = Silhouette(raw); }
-            raw.Dispose();
-        }
-    }
-
-    void ApplyPawStyle()
-    {
-        Bitmap pick;
-        if (PawVariants.TryGetValue(cfgPawStyle ?? "", out pick) && pick != null)
-        {
-            pawHard = pick;
-            pawShadow = Silhouette(pick);
-        }
-        else if (pawPeach != null)
-        {
-            pawHard = pawPeach;
-            pawShadow = Silhouette(pawPeach);
-        }
-    }
-
-    static void LoadBlob(string path)
-    {
-        var name = Path.GetFileNameWithoutExtension(path);
-        var key = name.Substring(5);
-        using (var img = Image.FromFile(path))
-        {
-            var raw = new Bitmap(img);
-            BlobMoods[key] = raw;
-        }
-    }
 
     static void LoadCompanionShape(string path)
     {
@@ -394,6 +330,38 @@ class Overlay : Form
         }
     }
 
+    // 只常驻当前形象的一套帧。原来启动时把 9 个形象共四百多张 PNG 全解成位图，
+    // 内存里约 100MB；换颜色/换形象的派生缓存也一起清，避免越逛越大。
+    static void DisposeCompanionDerivedCaches()
+    {
+        foreach (var b in BlobTinted.Values) { try { b.Dispose(); } catch { } }
+        BlobTinted.Clear();
+        foreach (var b in CompanionShadows.Values) { try { b.Dispose(); } catch { } }
+        CompanionShadows.Clear();
+    }
+
+    static void EnsureCompanionFamily(string shapeKey)
+    {
+        if (shapeKey != "star" && shapeKey != "cloud" && !IsModernShapeKey(shapeKey))
+        {
+            if (loadedCompanionFamily.Length > 0)
+            {
+                foreach (var b in CompanionShapes.Values) { try { b.Dispose(); } catch { } }
+                CompanionShapes.Clear();
+                DisposeCompanionDerivedCaches();
+                loadedCompanionFamily = "";
+            }
+            return;
+        }
+        if (loadedCompanionFamily == shapeKey) return;
+        foreach (var b in CompanionShapes.Values) { try { b.Dispose(); } catch { } }
+        CompanionShapes.Clear();
+        DisposeCompanionDerivedCaches();
+        loadedCompanionFamily = shapeKey;
+        if (assetsDir.Length == 0) return;
+        foreach (var sf in Directory.GetFiles(assetsDir, "companion-" + shapeKey + "-*.png")) LoadCompanionShape(sf);
+    }
+
     static double[] EmotionFrames(string k)
     {
         if (k == "surprised") return new double[] { 60, 70, 80 };
@@ -404,14 +372,14 @@ class Overlay : Form
 
     bool MoodKeyAllowed(string m)
     {
-        if (m == "sleepy" || m == "curious" || m == "shy") return IsV2Companion();
-        return BlobMoods.ContainsKey(m);
+        return m == "neutral" || m == "happy" || m == "joyful" || m == "thinking"
+            || m == "surprised" || m == "grateful" || m == "sleepy" || m == "curious" || m == "shy";
     }
 
     void TriggerEmotionSymbol(string k)
     {
         if (!IsModernShapeKey(cfgCompanionShape)) { emotionKey = ""; return; }
-        var symbolsForShape = IsV3ShapeKey(cfgCompanionShape) ? emotionSymbolsV3 : (IsV4ShapeKey(cfgCompanionShape) ? emotionSymbolsV4 : emotionSymbols);
+        var symbolsForShape = IsClassicShapeKey(cfgCompanionShape) ? emotionSymbolsV1 : (IsV3ShapeKey(cfgCompanionShape) ? emotionSymbolsV3 : (IsV4ShapeKey(cfgCompanionShape) ? emotionSymbolsV4 : emotionSymbols));
         if (k == "neutral" || !symbolsForShape.ContainsKey(k)) { emotionKey = ""; return; }
         // V2 / V3 / V4 共用：thinking 情绪符号常驻到思考结束（下一次 MOOD 把它换掉或清掉），不按形状分叉。
         if (k == "thinking") { emotionKey = k; emotionStart = DateTime.Now; emotionUntil = DateTime.MaxValue; return; }
@@ -427,9 +395,20 @@ class Overlay : Form
         emotionUntil = DateTime.Now.AddMilliseconds(k == "surprised" ? 1400 : k == "happy" ? 1800 : 1600);
     }
 
-    // 「现代代际」= V2 起（猫团/小幽灵/猪团 + V3 羊/仓鼠/树懒）。共享 richMood、眨眼、情绪触发等；
-    // V1（blob/star/cloud）已断代，不套新规则。
+    // 「现代代际」= V1 升级版（经典三只）+ V2 起。共享 richMood、眨眼、情绪触发等；
+    // V1 的换色仍走原来的绿色本体 HSV 路径（softTint 只对 V2+ 生效）。
     static bool IsModernShapeKey(string shapeKey)
+    {
+        return shapeKey == "blob" || shapeKey == "star" || shapeKey == "cloud"
+            || shapeKey == "cat" || shapeKey == "ghost" || shapeKey == "pig"
+            || shapeKey == "sheep" || shapeKey == "hamster" || shapeKey == "sloth"
+            || shapeKey == "doll_red" || shapeKey == "doll_gray" || shapeKey == "doll_plum";
+    }
+    static bool IsClassicShapeKey(string shapeKey)
+    {
+        return shapeKey == "blob" || shapeKey == "star" || shapeKey == "cloud";
+    }
+    static bool IsV2PlusShapeKey(string shapeKey)
     {
         return shapeKey == "cat" || shapeKey == "ghost" || shapeKey == "pig"
             || shapeKey == "sheep" || shapeKey == "hamster" || shapeKey == "sloth"
@@ -453,6 +432,8 @@ class Overlay : Form
     // V4「玩偶系列 · 垂耳兔」：交图是 6 张关键姿态，按柔和的节奏铺成约 1.1s / 2.2s。
     static readonly int[] DOLL_IDLE_MS = { 150, 170, 200, 220, 200, 160 };
     static readonly int[] DOLL_LONG_MS = { 250, 300, 400, 500, 450, 300 };
+    // V1 升级：经典三只共用的 12 帧轻待机招牌，约 1.13s（果冻轻弹 / 星星轻摇 / 云朵轻飘）。
+    static readonly int[] CLASSIC_IDLE_MS = { 90, 90, 95, 100, 100, 95, 90, 90, 95, 100, 95, 90 };
     static int TotalMs(int[] arr) { int n = 0; for (int i = 0; i < arr.Length; i++) n += arr[i]; return n; }
     static int IdleFrameAt(double t, int[] arr)
     {
@@ -468,6 +449,7 @@ class Overlay : Form
         if (shapeKey == "sheep") return TotalMs(SHEEP_IDLE_MS);
         if (shapeKey == "hamster") return TotalMs(HAMSTER_IDLE_MS);
         if (shapeKey == "sloth") return TotalMs(SLOTH_IDLE_MS);
+        if (IsClassicShapeKey(shapeKey)) return TotalMs(CLASSIC_IDLE_MS);
         if (IsV4ShapeKey(shapeKey)) return TotalMs(DOLL_IDLE_MS);
         return 0;
     }
@@ -597,21 +579,15 @@ class Overlay : Form
     static Bitmap GetCompanionBitmap(string shapeKey, string moodKey, string colorKey)
     {
         Bitmap src = null;
-        if (shapeKey == "star" || shapeKey == "cloud" || IsModernShapeKey(shapeKey))
-        {
+        EnsureCompanionFamily(shapeKey);
+        if (IsModernShapeKey(shapeKey))
             if (!CompanionShapes.TryGetValue(shapeKey + "|" + moodKey, out src)) CompanionShapes.TryGetValue(shapeKey + "|neutral", out src);
-        }
-        else
-        {
-            shapeKey = "blob";
-            if (!BlobMoods.TryGetValue(moodKey, out src)) BlobMoods.TryGetValue("neutral", out src);
-        }
         // V4 玩偶系列不参与调色：无论当前配置里残留什么配色，都直接画原画。
         if (src == null || colorKey == "original" || IsV4ShapeKey(shapeKey)) return src;
         string cacheKey = shapeKey + "|" + colorKey + "|" + moodKey;
         Bitmap cached;
         if (BlobTinted.TryGetValue(cacheKey, out cached)) return cached;
-        bool softTint = IsModernShapeKey(shapeKey);
+        bool softTint = IsV2PlusShapeKey(shapeKey);
         Color target = softTint ? CompanionV2BodyColor(colorKey) : CompanionBodyColor(colorKey);
         float th, ts, tv;
         RgbToHsv(target, out th, out ts, out tv);
@@ -800,29 +776,6 @@ class Overlay : Form
         return dst;
     }
 
-    /// 把图变成深色剪影（用来看作阴影/描边）
-    static Bitmap Silhouette(Bitmap source)
-    {
-        int w = source.Width, h = source.Height;
-        var dst = new Bitmap(w, h, PixelFormat.Format32bppArgb);
-        var sd = source.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
-        var dd = dst.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
-        try
-        {
-            int n = w * h;
-            var px = new int[n];
-            Marshal.Copy(sd.Scan0, px, 0, n);
-            for (int i = 0; i < n; i++)
-            {
-                int a = (px[i] >> 24) & 0xFF;
-                // v0.44 新提示样式会按各自轮廓重算阴影；用半透明暗影（约等于旧 paw-shadow.png 的 alpha），避免 192px 星宝出现大黑块。
-                px[i] = a >= 128 ? unchecked((int)0x9F18181C) : 0;
-            }
-            Marshal.Copy(px, 0, dd.Scan0, n);
-        }
-        finally { source.UnlockBits(sd); dst.UnlockBits(dd); }
-        return dst;
-    }
 
     // ---------- 生命周期 ----------
 
@@ -842,10 +795,10 @@ class Overlay : Form
         fontBubble = bubbleFamily != null
             ? new Font(bubbleFamily, 10.5f, FontStyle.Regular, GraphicsUnit.Point)
             : new Font("Microsoft YaHei UI", 10.5f, FontStyle.Regular, GraphicsUnit.Point);
-        var t = new System.Windows.Forms.Timer();
-        t.Interval = 16;
-        t.Tick += (s, e) => RenderFrame();
-        t.Start();
+        renderTimer = new System.Windows.Forms.Timer();
+        renderTimer.Interval = RENDER_FRAME_MS;
+        renderTimer.Tick += (s, e) => OnFrameTick();
+        renderTimer.Start();
         // v0.20.0：TopMost 只是"同一层里排前排后"。腾讯会议这类也在 topmost 层的窗口
         // 后来激活时会盖住圆团；不抢焦点地每隔 700ms 把自己重新举到 topmost 层最上面。
         var topmostTimer = new System.Windows.Forms.Timer();
@@ -1029,7 +982,7 @@ class Overlay : Form
         yieldedToFullscreen = yes;
         if (yes)
         {
-            // 让路：连抽屉 / 输入条 / 提示条 / 看屏光 / 猫爪都收起来，不跟外部全屏抢。
+            // 让路：连抽屉 / 输入条 / 提示条 / 看屏光都收起来，不跟外部全屏抢。
             drawerOpen = false;
             drawerAnim = 0f;
             drawerRect = RectangleF.Empty;
@@ -1037,8 +990,6 @@ class Overlay : Form
             chatScrollFromBottom = 0f;
             CloseInputBar();
             HideActionStrip();
-            hasCursor = false;
-            label = "";
             sayText = "";
             try { if (drawerWeb != null) drawerWeb.Visible = false; } catch { }
             try { if (lookGlow != null && lookGlow.Visible) lookGlow.Visible = false; } catch { }
@@ -1057,26 +1008,7 @@ class Overlay : Form
         try
         {
             Icon ic = null;
-            if (pawHard != null)
-            {
-                try
-                {
-                    using (var bmp = new Bitmap(32, 32))
-                    {
-                        using (var g = Graphics.FromImage(bmp))
-                        {
-                            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                            g.Clear(Color.Transparent);
-                            g.DrawImage(pawHard, 1, 1, 30, 30);
-                        }
-                        IntPtr hi = bmp.GetHicon();
-                        ic = (Icon)Icon.FromHandle(hi).Clone();
-                        Native.DestroyIcon(hi);
-                    }
-                }
-                catch { ic = null; }
-            }
-            trayOwnedIcon = ic ?? SystemIcons.Application;
+            trayOwnedIcon = SystemIcons.Application;
             trayIcon = new NotifyIcon();
             trayIcon.Icon = trayOwnedIcon;
             trayIcon.Text = "screen-act";
@@ -1524,7 +1456,7 @@ class Overlay : Form
 
     public void Command(string line)
     {
-        try { BeginInvoke(new Action(() => { Apply(line); Invalidate(); })); }
+        try { BeginInvoke(new Action(() => { Apply(line); Invalidate(); RequestFrame(); })); }
         catch { }
     }
 
@@ -1544,9 +1476,9 @@ class Overlay : Form
                         if (eq <= 0) continue;
                         string k = tok.Substring(0, eq), v = tok.Substring(eq + 1);
                         if (k == "show") { companionVisible = v == "1"; if (!companionVisible) sayText = ""; }
-                        else if (k == "glow") { if (v == "off" || v == "soft" || v == "strong") cfgGlow = v; }
-                        else if (k == "color") { if ((v.Length == 7 && v[0] == '#') || v == "original" || v == "ocean" || v == "lavender" || v == "peach" || v == "amber" || v == "sakura" || v == "cloud" || v == "mint" || v == "butter" || v == "cocoa") cfgCompanionColor = v; }
-                        else if (k == "shape") { if (v == "blob" || v == "star" || v == "cloud" || IsModernShapeKey(v)) { cfgCompanionShape = v; emotionKey = ""; dragging = false; pressedOnCompanion = false; longPressHandled = false; hoverScale = 1f; hoverLift = 0f; companionTilt = 0f; reactKind = ""; hoverInsidePrev = false; wasDraggingPrev = false; nextBlinkAt = DateTime.MinValue; nextIdleAt = DateTime.MinValue; } }
+                        else if (k == "glow") { if ((v == "off" || v == "soft" || v == "strong") && cfgGlow != v) { cfgGlow = v; DisposeCompanionDerivedCaches(); } }
+                        else if (k == "color") { if (((v.Length == 7 && v[0] == '#') || v == "original" || v == "ocean" || v == "lavender" || v == "peach" || v == "amber" || v == "sakura" || v == "cloud" || v == "mint" || v == "butter" || v == "cocoa") && cfgCompanionColor != v) { cfgCompanionColor = v; DisposeCompanionDerivedCaches(); } }
+                        else if (k == "shape") { if (v == "blob" || v == "star" || v == "cloud" || IsModernShapeKey(v)) { cfgCompanionShape = v; emotionKey = ""; dragging = false; pressedOnCompanion = false; gestureActive = false; longPressHandled = false; hoverScale = 1f; hoverLift = 0f; companionTilt = 0f; reactKind = ""; hoverInsidePrev = false; wasDraggingPrev = false; nextBlinkAt = DateTime.MinValue; nextIdleAt = DateTime.MinValue; } }
                         else if (k == "reduce") cfgReduceMotion = v == "1";
                         else if (k == "richness") cfgMoodRichness = v == "quiet" ? "quiet" : "standard";
                         else if (k == "font")
@@ -1567,7 +1499,6 @@ class Overlay : Form
                         else if (k == "topmost") cfgTopmostReassert = v == "1";
                         else if (k == "tray") cfgTrayStatus = v == "1";
                         else if (k == "lookglow") cfgLookGlow = v == "1";
-                        else if (k == "pawstyle") cfgPawStyle = "sakura";
             else if (k == "csize") { float cs; if (float.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out cs)) cfgCompanionScale = Math.Max(1.2f, Math.Min(2.4f, cs)); }
                         else if (k == "bubblemat") cfgBubbleMaterial = v;
                         else if (k == "bubblealpha") { int ba; if (int.TryParse(v, out ba)) cfgBubbleOpacity = Math.Max(40, Math.Min(100, ba)); }
@@ -1586,7 +1517,6 @@ class Overlay : Form
                     }
                     ApplyCapturePrivacy();
                     ApplyHotkeysFromConfig();
-                    ApplyPawStyle();
                     if (lookGlow != null) { lookGlow.SetTheme(cfgLookGlowTheme); lookGlow.SetAppearance(cfgLookGlowWidth, cfgLookGlowSpeed, cfgLookGlowStrength); lookGlow.SetReduceMotion(cfgReduceMotion); }
                     if (cfgLookGlow && lookGlow != null) lookGlow.PrewarmIfIdle();
                     if (!cfgLookGlow && lookGlow != null) lookGlow.StopOcr();
@@ -1597,7 +1527,7 @@ class Overlay : Form
                 {
                     var wa = Screen.PrimaryScreen.WorkingArea;
                     compCx = wa.Right - 86; compCy = wa.Bottom - 170;
-                    glideVelX = 0; glideVelY = 0; dragging = false; settling = false; pressedOnCompanion = false;
+                    glideVelX = 0; glideVelY = 0; dragging = false; settling = false; pressedOnCompanion = false; gestureActive = false;
                     SaveCompanionPosition();
                     toastText = "回到右下角啦";
                     toastUntil = DateTime.Now.AddSeconds(2);
@@ -1612,7 +1542,7 @@ class Overlay : Form
                     if (!cfgLookGlow) { if (lookGlow != null) lookGlow.StopOcr(); return; }
                     var p = arg.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
                     string lookMode = p.Length >= 1 ? p[0].ToUpperInvariant() : "";
-                    if (lookMode == "OCR" || lookMode == "NATIVE" || lookMode == "HINT" || lookMode == "TAKEOVER" || lookMode == "WAITING")
+                    if (lookMode == "OCR" || lookMode == "NATIVE" || lookMode == "TAKEOVER" || lookMode == "WAITING" || lookMode == "DONE")
                     {
                         int ms = 0;
                         if (p.Length >= 2) int.TryParse(p[1], out ms);
@@ -1720,11 +1650,35 @@ class Overlay : Form
                 voiceUiState = arg.Trim().ToLowerInvariant();
                 return;
             case "CLEAR":
-                hasCursor = false; label = ""; statusText = ""; sayText = ""; sayEmoji = ""; rippleStart = DateTime.MinValue;
-                if (lookGlow != null) lookGlow.StopHint();
+                highlightUntil = DateTime.MinValue; highlightRects = new RectangleF[0];
+
+                statusText = ""; sayText = ""; sayEmoji = "";
                 if (lookGlow != null) lookGlow.StopOcr();
                 return;
-            case "TOAST":
+            case "HILITE":
+                {
+                    var parts = arg.Split(new[] { ' ' }, 2, StringSplitOptions.RemoveEmptyEntries);
+                    if (parts.Length < 2) return;
+                    int hms; if (!int.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out hms)) return;
+                    hms = Math.Max(80, Math.Min(5000, hms));
+                    var hrList = new List<RectangleF>();
+                    foreach (var seg in parts[1].Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries))
+                    {
+                        var v = seg.Split(',');
+                        if (v.Length != 4) continue;
+                        float hx, hy, hw, hh;
+                        if (float.TryParse(v[0], NumberStyles.Float, CultureInfo.InvariantCulture, out hx) &&
+                            float.TryParse(v[1], NumberStyles.Float, CultureInfo.InvariantCulture, out hy) &&
+                            float.TryParse(v[2], NumberStyles.Float, CultureInfo.InvariantCulture, out hw) &&
+                            float.TryParse(v[3], NumberStyles.Float, CultureInfo.InvariantCulture, out hh) &&
+                            hw > 0 && hh > 0)
+                            hrList.Add(new RectangleF(hx, hy, hw, hh));
+                    }
+                    if (hrList.Count == 0) return;
+                    highlightRects = hrList.ToArray();
+                    highlightUntil = DateTime.Now.AddMilliseconds(hms);
+                    return;
+                }            case "TOAST":
                 toastText = arg;
                 toastUntil = DateTime.Now.AddMilliseconds(Math.Max(1800, Math.Min(6000, toastText.Length * 110 + 1500)));
                 return;
@@ -1743,55 +1697,6 @@ class Overlay : Form
                 companionVisible = false; sayText = ""; HideActionStrip(); return;
             case "SHOW":
                 companionVisible = true; return;
-            case "POINTHOLD":
-                {
-                    var p = arg.Split(new[] { ' ' }, 4, StringSplitOptions.RemoveEmptyEntries);
-                    if (p.Length < 3) return;
-                    int hold; float x, y;
-                    if (!int.TryParse(p[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out hold)) return;
-                    if (!float.TryParse(p[1], NumberStyles.Float, CultureInfo.InvariantCulture, out x)) return;
-                    if (!float.TryParse(p[2], NumberStyles.Float, CultureInfo.InvariantCulture, out y)) return;
-                    if (!hasCursor) { curX = compCx; curY = compCy; }
-                    fromX = curX; fromY = curY;
-                    tgtX = x; tgtY = y;
-                    animStart = DateTime.Now;
-                    ripX = x; ripY = y; rippleStart = DateTime.MinValue; rippleAfterArrive = true;
-                    label = p.Length > 3 ? p[3] : "";
-                    labelStart = DateTime.Now;
-                    labelLife = TimeSpan.FromMilliseconds(Math.Max(500, Math.Min(60000, hold)));
-                    hintForeground = Native.GetForegroundWindow();
-                    hasCursor = true;
-                    return;
-                }
-            case "POINT":
-                {
-                    var p = arg.Split(new[] { ' ' }, 3, StringSplitOptions.RemoveEmptyEntries);
-                    if (p.Length < 2) return;
-                    float x, y;
-                    if (!float.TryParse(p[0], NumberStyles.Float, CultureInfo.InvariantCulture, out x)) return;
-                    if (!float.TryParse(p[1], NumberStyles.Float, CultureInfo.InvariantCulture, out y)) return;
-                    if (!hasCursor) { curX = compCx; curY = compCy; }
-                    fromX = curX; fromY = curY;
-                    tgtX = x; tgtY = y;
-                    animStart = DateTime.Now;
-                    ripX = x; ripY = y; rippleStart = DateTime.MinValue; rippleAfterArrive = true;
-                    label = p.Length > 2 ? p[2] : "";
-                    labelStart = DateTime.Now;
-                    labelLife = TimeSpan.FromMilliseconds(1500);
-                    hintForeground = Native.GetForegroundWindow();
-                    hasCursor = true;
-                    return;
-                }
-            case "RIPPLE":
-                {
-                    var p = arg.Split(new[] { ' ' }, 2, StringSplitOptions.RemoveEmptyEntries);
-                    float x, y;
-                    if (p.Length >= 2 &&
-                        float.TryParse(p[0], NumberStyles.Float, CultureInfo.InvariantCulture, out x) &&
-                        float.TryParse(p[1], NumberStyles.Float, CultureInfo.InvariantCulture, out y))
-                    { ripX = x; ripY = y; rippleStart = DateTime.Now; }
-                    return;
-                }
             case "STATUS":
                 {
                     if (arg.Length == 0) { statusText = ""; return; }
@@ -1884,6 +1789,20 @@ class Overlay : Form
         finally { if (screenDc != IntPtr.Zero) Native.ReleaseDC(IntPtr.Zero, screenDc); }
     }
 
+    void OnFrameTick()
+    {
+        var now = DateTime.Now;
+        if (idleWatchMode)
+        {
+            // 静止时每 200ms 只做一次便宜的心跳：让路/输入空闲上报仍要活着。
+            // 没有到唤醒时间就不碰整屏位图。
+            MaybeUpdateOcclusionGuard();
+            ReportInputIdle();
+            if (now < idleWakeAt) return;
+        }
+        RenderFrame();
+    }
+
     void RenderFrame()
     {
         try
@@ -1900,6 +1819,149 @@ class Overlay : Form
             if (yieldedToFullscreen) SetWindowClickable(false);
         }
         catch { }
+        var now = DateTime.Now;
+        // 拖动锁：从伙伴上按下开始，到松手后的惯性、落定和 drop/long 反应全部结束前，
+        // 都保持 60fps 档。不能在手势中途因为某个短动画消失就降频。
+        if (gestureActive && !pressedOnCompanion && !dragging && !settling
+            && Math.Abs(glideVelX) + Math.Abs(glideVelY) <= 0.001f && !ReactionActive(now))
+            gestureActive = false;
+        UpdateRenderRate(now);
+    }
+
+    // 直接操作（拖动、悬停反应、开合抽屉、入场）与标准模式待机呼吸/浮动走 60fps
+    //（后者极慢且微小，30fps 会看出顿挫）；小型循环装饰（思考鲸尾、状态 spinner、
+    //开心微动）33ms；只有用户主动选「安静一点」或「表情丰富度：安静」时才真正停画。
+    int DesiredFrameInterval(DateTime now)
+    {
+        if (yieldedToFullscreen) return 0;
+        if (now < highlightUntil) return RENDER_FRAME_MS;
+        if (gestureActive || dragging || settling || pressedOnCompanion) return RENDER_FRAME_MS;
+        if (glideVelX != 0f || glideVelY != 0f) return RENDER_FRAME_MS;
+        if (ReactionActive(now)) return RENDER_FRAME_MS;
+        if (blinkBridgeAt != DateTime.MinValue) return RENDER_FRAME_MS;
+        if (Math.Abs(bobLevel - (dragging ? 0f : 1f)) > 0.01f) return RENDER_FRAME_MS;
+        if (Math.Abs(companionTilt) > 0.01f) return RENDER_FRAME_MS;
+        if (hoverArmAt != DateTime.MinValue && (now - hoverArmAt).TotalMilliseconds < 180) return RENDER_FRAME_MS;
+        if (hoverLastInside != DateTime.MinValue && (now - hoverLastInside).TotalMilliseconds <= 150) return RENDER_FRAME_MS;
+        if (Math.Abs(chipHoverLevel - (chipHovered ? 1f : 0f)) > 0.002f) return RENDER_FRAME_MS;
+        if (drawerAnim != (drawerOpen ? 1f : 0f)) return RENDER_FRAME_MS;
+        if (lastBubbleKey.Length > 0 && (now - bubbleStart).TotalMilliseconds < 170) return RENDER_FRAME_MS;
+        if (emotionKey.Length > 0 && now < emotionUntil)
+        {
+            double[] fr = EmotionFrames(emotionKey);
+            if ((now - emotionStart).TotalMilliseconds < fr[0] + fr[1]) return RENDER_FRAME_MS;
+        }
+
+        bool rich = IsV2Companion() && !cfgReduceMotion && cfgMoodRichness != "quiet";
+        if (rich && companionVisible)
+        {
+            if (mood == "neutral" && nextBlinkAt != DateTime.MinValue
+                && now >= nextBlinkAt && now < nextBlinkAt.AddMilliseconds(400)) return RENDER_FRAME_MS;
+            if (cfgCompanionShape == "pig"
+                && (mood == "neutral" || mood == "happy" || mood == "thinking" || mood == "surprised" || mood == "grateful")
+                && now.TimeOfDay.TotalMilliseconds % 8000 < 600) return RENDER_AMBIENT_MS;
+            if (mood == "happy" || mood == "grateful") return RENDER_AMBIENT_MS;
+            if (mood == "surprised" && (now - moodSince).TotalMilliseconds < 430) return RENDER_AMBIENT_MS;
+            double bounceAge = (now - bounceAt).TotalMilliseconds;
+            if (bounceAge >= 0 && bounceAge < 170) return RENDER_FRAME_MS;
+        }
+
+        if (lastBubbleKey == "busy" && !cfgReduceMotion) return RENDER_AMBIENT_MS;
+        if (lastBubbleKey.StartsWith("status|", StringComparison.Ordinal) && statusIcon == "spin" && !cfgReduceMotion) return RENDER_AMBIENT_MS;
+        // 标准模式保留待机的轻微呼吸/浮动，这是可见的“活着”的反馈。
+        // 这种极慢、幅度很小的位移在 30fps 下会有肉眼可见的顿挫，必须按 60fps 画；
+        // 只有用户自己选的「安静一点」(reduceMotion) 或「表情丰富度：安静」才真的静止。
+        bool calmSetting = cfgReduceMotion || cfgMoodRichness == "quiet";
+        if (!calmSetting && companionVisible) return RENDER_FRAME_MS;
+        return 0;
+    }
+
+    void NoteIdleWake(ref DateTime wake, DateTime candidate, DateTime now)
+    {
+        if (candidate == DateTime.MaxValue || candidate <= now) return;
+        if (candidate < wake) wake = candidate;
+    }
+
+    // idleWatchMode 下不画帧，只等这些真正的“下一次有东西要变”的时刻。
+    DateTime NextIdleWake(DateTime now)
+    {
+        if (yieldedToFullscreen) return now.AddMilliseconds(RENDER_IDLE_WATCH_MS);
+        DateTime wake = DateTime.MaxValue;
+        if (now < highlightUntil) NoteIdleWake(ref wake, highlightUntil, now);
+        if (sayText.Length > 0) NoteIdleWake(ref wake, sayUntil, now);
+        if (statusText.Length > 0) NoteIdleWake(ref wake, statusUntil, now);
+        if (toastText.Length > 0) NoteIdleWake(ref wake, toastUntil, now);
+        if (emotionKey.Length > 0 && emotionUntil != DateTime.MaxValue) NoteIdleWake(ref wake, emotionUntil, now);
+        NoteIdleWake(ref wake, suppressBubbleUntil, now);
+        if (lastBubbleKey == "hover" && !(kwsReady && kwsKeyword.Length > 0))
+        {
+            double quarter = (now.Second * 1000 + now.Millisecond) % 4000;
+            NoteIdleWake(ref wake, now.AddMilliseconds(4000 - quarter), now);
+        }
+        if (moodFromSay) NoteIdleWake(ref wake, moodSince.AddMilliseconds(600), now);
+        bool rich = IsV2Companion() && !cfgReduceMotion && cfgMoodRichness != "quiet";
+        if (rich && companionVisible)
+        {
+            if (mood == "neutral" && nextBlinkAt != DateTime.MinValue) NoteIdleWake(ref wake, nextBlinkAt, now);
+            if (idleEligibleNow && nextIdleAt != DateTime.MinValue) NoteIdleWake(ref wake, nextIdleAt, now);
+            if (cfgCompanionShape == "pig"
+                && (mood == "neutral" || mood == "happy" || mood == "thinking" || mood == "surprised" || mood == "grateful"))
+            {
+                double cycle = now.TimeOfDay.TotalMilliseconds % 8000;
+                if (cycle >= 600) NoteIdleWake(ref wake, now.AddMilliseconds(8000 - cycle), now);
+            }
+        }
+        return wake;
+    }
+
+    void UpdateRenderRate(DateTime now)
+    {
+        if (renderTimer == null) return;
+        int want = DesiredFrameInterval(now);
+        if (want > 0)
+        {
+            idleWatchMode = false;
+            if (renderTimer.Interval != want) renderTimer.Interval = want;
+            return;
+        }
+        idleWatchMode = true;
+        idleWakeAt = NextIdleWake(now);
+        if (renderTimer.Interval != RENDER_IDLE_WATCH_MS) renderTimer.Interval = RENDER_IDLE_WATCH_MS;
+    }
+
+    void RequestFrame()
+    {
+        // 已经在该帧就画的档位（16ms）时绝不再从输入事件里直接/排队画一帧。
+        // 拖动时鼠标事件常到 100+Hz；所有帧只由定时器这一个时钟驱动。
+        if (renderTimer == null) return;
+        try
+        {
+            if (!idleWatchMode && renderTimer.Interval <= RENDER_FRAME_MS) return;
+            idleWatchMode = false;
+            renderTimer.Interval = RENDER_FRAME_MS;
+            if (!renderTimer.Enabled) renderTimer.Start();
+        }
+        catch { }
+    }
+
+    // 全局鼠标钩子只用来唤醒“光标可能碰到小人/气泡/抽屉”的那几帧。
+    // 在桌面别处移动鼠标不应该把空闲的 overlay 又拉回 60fps。
+    void RequestFrameForPointer(int x, int y, int msg)
+    {
+        if (dragging || pressedOnCompanion || hoverLastInside != DateTime.MinValue || chipHoverLevel > 0.002f)
+        { RequestFrame(); return; }
+        if (companionVisible && compCx > 0f && compCy > 0f)
+        {
+            float r = 72f * Math.Max(1.2f, cfgCompanionScale);
+            float dx = x - compCx, dy = y - compCy;
+            if (dx * dx + dy * dy < r * r) { RequestFrame(); return; }
+        }
+        if (bubbleRect.Width > 0 && bubbleRect.Contains(x, y)) { RequestFrame(); return; }
+        if (bubbleChipRect.Width > 0 && bubbleChipRect.Contains(x, y)) { RequestFrame(); return; }
+        if (drawerOpen && drawerRect.Width > 0 && drawerRect.Contains(x, y)) { RequestFrame(); return; }
+        // 抽屉靠“点外面收起”，按下鼠标的那一帧必须醒来；滚轮也走这里。
+        bool buttonOrWheel = msg == 0x0201 || msg == 0x0204 || msg == 0x0207 || msg == 0x020A;
+        if (buttonOrWheel && (drawerOpen || chipHoverLevel > 0.002f || bubbleRect.Width > 0)) RequestFrame();
     }
 
     // v0.33：给宿主提供“用户最近一次输入过了多久”。宿主在 cua_run_code 前据此让路。
@@ -1954,6 +2016,7 @@ class Overlay : Form
             try
             {
                 var info = (Native.MSLLHOOKSTRUCT)Marshal.PtrToStructure(lParam, typeof(Native.MSLLHOOKSTRUCT));
+                RequestFrameForPointer(info.pt.X, info.pt.Y, wParam.ToInt32());
                 if ((info.flags & 0x3) == 0) { lastRealUserInputTick = Environment.TickCount; lastRealUserInputQpc = Stopwatch.GetTimestamp(); }
             }
             catch { }
@@ -2057,13 +2120,14 @@ class Overlay : Form
         }
         else if (reactKind == "idle")
         {
-            // 待机招牌 · 轻柔慢版：V2 + V3 每只都有自己的一套帧与帧时长
+            // 待机招牌 · 轻柔慢版：V1 经典三只、V2、V3 每只都有自己的一套帧与帧时长
             int[] idleFrames = cfgCompanionShape == "cat" ? CAT_IDLE_MS
                 : cfgCompanionShape == "ghost" ? GHOST_IDLE_MS
                 : cfgCompanionShape == "pig" ? PIG_IDLE_MS
                 : cfgCompanionShape == "sheep" ? SHEEP_IDLE_MS
                 : cfgCompanionShape == "hamster" ? HAMSTER_IDLE_MS
                 : cfgCompanionShape == "sloth" ? SLOTH_IDLE_MS
+                : IsClassicShapeKey(cfgCompanionShape) ? CLASSIC_IDLE_MS
                 : IsV4ShapeKey(cfgCompanionShape) ? DOLL_IDLE_MS : null;
             if (idleFrames != null)
             {
@@ -2116,7 +2180,10 @@ class Overlay : Form
         if (inputBar != null && inputBar.Visible) PlaceInputBar(wa);
 
         bobLevel += ((dragging ? 0f : 1f) - bobLevel) * Math.Min(1f, dt * 10f);
-        float bob = cfgReduceMotion ? 0f : (float)Math.Sin(now.Ticks / 10000000.0 * 2 * Math.PI / 3.0) * 2.0f * bobLevel;
+        // 与 V1 完全同一条浮动公式：3 秒一个周期、只上下 ±2px。V2+ 不再叠加“呼吸缩放”。
+        // 缩放会让轮廓每帧做双三次重采样，极小幅度的慢速位移看起来像抖；V1 没有这一层。
+        bool calmSetting = cfgReduceMotion || cfgMoodRichness == "quiet";
+        float bob = calmSetting ? 0f : (float)Math.Sin(now.Ticks / 10000000.0 * 2 * Math.PI / 3.0) * 2.0f * bobLevel;
 
         // ---- hover 意图：先等 180ms；鼠标在气泡里也算 hover ----
         Native.POINT mp = new Native.POINT();
@@ -2130,7 +2197,8 @@ class Overlay : Form
         }
         bool insideBubble = bubbleRect.Width > 0 && gotMouse && bubbleRect.Contains(mp.X, mp.Y);
         bool overChip = bubbleChipRect.Width > 0 && gotMouse && bubbleChipRect.Contains(mp.X, mp.Y);
-        chipHoverLevel += (((overChip && !cfgReduceMotion) ? 1f : 0f) - chipHoverLevel) * Math.Min(1f, dt * 18f);
+        chipHovered = overChip && !cfgReduceMotion;
+        chipHoverLevel += ((chipHovered ? 1f : 0f) - chipHoverLevel) * Math.Min(1f, dt * 18f);
         bool insideHoverArea = hoveringCompanion || insideBubble;
         if (insideHoverArea)
         {
@@ -2181,6 +2249,7 @@ class Overlay : Form
         bool idleEligible = v2Now && !cfgReduceMotion && cfgMoodRichness != "quiet"
             && mood == "neutral" && reactKind.Length == 0 && !dragging && !pressedOnCompanion
             && !hoveringCompanion && !drawerOpen && !(inputBar != null && inputBar.Visible) && !busy;
+        idleEligibleNow = idleEligible;
         if (idleEligible)
         {
             if (nextIdleAt == DateTime.MinValue) nextIdleAt = now.AddMilliseconds(8000 + idleRng.Next(0, 6001));
@@ -2192,20 +2261,22 @@ class Overlay : Form
             }
         }
 
-        // ---- 同一时刻只挑一只气泡：toast > say > 手动 status > 自动 busy > hover ----
+        // ---- 同一时刻只挑一只气泡：手动 status > toast > say > 自动 busy > hover ----
         string kind = null, text = "", emojiKey = null, iconKey = null, chip = null;
         bool chipDanger = false;
-        // 对话抽屉开着的时候，圆团旁边不再冒任何气泡（包括“深度求索中…”和悬停气泡），
-        // 状态与提示统一由抽屉自己的标题区显示，避免两层 UI 互相遮挡。
-        if (!drawerOpen && drawerAnim < 0.05f && companionVisible && !dragging && !(inputBar != null && inputBar.Visible) && now >= suppressBubbleUntil)
+        bool saying = sayText.Length > 0 && now < sayUntil;
+        bool manualStatus = statusText.Length > 0 && now < statusUntil;
+        bool toastOn = toastText.Length > 0 && now < toastUntil;
+        // 对话抽屉开着时，圆团旁边仍显示真正的「提示气泡」（让路、停手、已交给你、新指示等），
+        // 只在抽屉收起或开合动画结束后才显示 busy / hover 这类安静气泡，避免两层 UI 抢空间。
+        bool drawerBubble = drawerOpen && (manualStatus || toastOn || saying);
+        if (companionVisible && !dragging && !(inputBar != null && inputBar.Visible) && now >= suppressBubbleUntil
+            && ((!drawerOpen && drawerAnim < 0.05f) || drawerBubble))
         {
-            bool saying = sayText.Length > 0 && now < sayUntil;
-            bool manualStatus = statusText.Length > 0 && now < statusUntil;
-            bool toastOn = toastText.Length > 0 && now < toastUntil;
             if (manualStatus) { kind = "status|" + statusText + "|" + statusIcon; text = statusText; iconKey = statusIcon; if (busy) { chip = "停"; chipDanger = true; } }
             else if (toastOn) { kind = "toast|" + toastText; text = toastText; }
             else if (saying) { kind = "say|" + sayText; text = sayText; emojiKey = sayEmoji; }
-            else if (busy) { kind = "busy"; text = "深度求索中…" + (busyQueue > 0 ? " · 队列 " + busyQueue + " 条" : ""); iconKey = "dshthink"; chip = "停"; chipDanger = true; }
+            else if (!drawerOpen && busy) { kind = "busy"; text = "深度求索中…" + (busyQueue > 0 ? " · 队列 " + busyQueue + " 条" : ""); iconKey = "dshthink"; chip = "停"; chipDanger = true; }
             else if (hoverReady && !ReactionActive(now) && !drawerOpen && !(inputBar != null && inputBar.Visible))
             {
                 kind = "hover";
@@ -2281,7 +2352,6 @@ class Overlay : Form
                 float dropScale = 1f;
                 double bt = (now - bounceAt).TotalMilliseconds;
                 if (richMood && bt >= 0 && bt < 160) dropScale = 1f + 0.03f * (float)Math.Sin(Math.PI * bt / 160.0);
-                float breath = (richMood && !busy && mood != "thinking") ? 1f + 0.012f * (float)Math.Sin(now.TimeOfDay.TotalSeconds * 1.9) : 1f;
                 float moodAnim = 1f;
                 if (richMood && v2Now)
                 {
@@ -2290,7 +2360,7 @@ class Overlay : Form
                     else if (mood == "grateful") moodAnim = 1f + 0.018f * (float)Math.Sin(msec / 1000.0 * 2.0);
                     else if (mood == "surprised" && msec < 420) moodAnim = 1f + 0.055f * (float)Math.Sin(Math.PI * msec / 420.0);
                 }
-                float totalScale = dropScale * hoverScale * breath * moodAnim;
+                float totalScale = dropScale * hoverScale * moodAnim;
                 float dw = CSize * totalScale * reactSX, dh = CSize * totalScale * reactSY;
                 g.InterpolationMode = InterpolationMode.HighQualityBicubic;
                 g.PixelOffsetMode = PixelOffsetMode.HighQuality;
@@ -2307,7 +2377,8 @@ class Overlay : Form
                 if (emotionKey.Length > 0 && now < emotionUntil && !drawerOpen && !(inputBar != null && inputBar.Visible))
                 {
                     Bitmap emBmp = null;
-                if (IsV3ShapeKey(cfgCompanionShape)) emotionSymbolsV3.TryGetValue(emotionKey, out emBmp);
+                if (IsClassicShapeKey(cfgCompanionShape)) emotionSymbolsV1.TryGetValue(emotionKey, out emBmp);
+                else if (IsV3ShapeKey(cfgCompanionShape)) emotionSymbolsV3.TryGetValue(emotionKey, out emBmp);
                 else if (IsV4ShapeKey(cfgCompanionShape)) emotionSymbolsV4.TryGetValue(emotionKey, out emBmp);
                     if (emBmp == null) emotionSymbols.TryGetValue(emotionKey, out emBmp);
                     if (emBmp != null)
@@ -2349,77 +2420,20 @@ class Overlay : Form
             bubbleChipRect = RectangleF.Empty;
         }
 
-        // ---- 肉垫光标 + 涟漪 + 小字 ----
-        // 提示是一次性的：小字到点后，猫爪和涟漪也一起收掉。
-        // 否则 hint 之后如果没有 clear/stop，爪子会一直留在屏幕上。
-        if (hasCursor && (now - labelStart).TotalMilliseconds >= labelLife.TotalMilliseconds)
+
+        // P5: short-lived candidate/target outline (never clickable, never a mouse pointer).
+        if (now < highlightUntil && highlightRects.Length > 0)
         {
-            hasCursor = false;
-            label = "";
-            animStart = DateTime.MinValue;
-            rippleStart = DateTime.MinValue;
-            hintForeground = IntPtr.Zero;
-        }
-        // v0.43.3：用户已经点到目标附近 = 提示操作完成，立刻收爪并停掉提示模式边光，不等 holdMs 到点。
-        if (hasCursor && gotMouse && (now - labelStart).TotalMilliseconds >= 150
-            && (Native.GetAsyncKeyState(0x01) & 0x8000) != 0)
-        {
-            float hdx = mp.X - tgtX, hdy = mp.Y - tgtY;
-            if (hdx * hdx + hdy * hdy <= 52f * 52f)
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            foreach (var hr in highlightRects)
             {
-                hasCursor = false;
-                label = "";
-                animStart = DateTime.MinValue;
-                rippleStart = DateTime.MinValue;
-                hintForeground = IntPtr.Zero;
-                if (lookGlow != null) lookGlow.StopHint();
+                float hrRad = Math.Min(10f, Math.Min(hr.Width, hr.Height) * 0.24f);
+                using (var hp = RoundRect(hr.X, hr.Y, hr.Width, hr.Height, hrRad))
+                using (var hf = new SolidBrush(Color.FromArgb(30, 255, 122, 158)))
+                using (var hpen = new Pen(Color.FromArgb(225, 255, 122, 158), 3.0f))
+                { g.FillPath(hf, hp); g.DrawPath(hpen, hp); }
             }
         }
-        // 目标窗口被关掉 / 用户切走（例如 CUA 以非物理输入完成点击）→ 也算操作完成，马上收爪。
-        if (hasCursor && hintForeground != IntPtr.Zero && (now - labelStart).TotalMilliseconds >= 150
-            && Native.GetForegroundWindow() != hintForeground)
-        {
-            hasCursor = false;
-            label = "";
-            animStart = DateTime.MinValue;
-            rippleStart = DateTime.MinValue;
-            hintForeground = IntPtr.Zero;
-            if (lookGlow != null) lookGlow.StopHint();
-        }
-        if (hasCursor)
-        {
-            if (animStart != DateTime.MinValue)
-            {
-                double p = Math.Min(1.0, (now - animStart).TotalMilliseconds / animDur.TotalMilliseconds);
-                double ease = 1 - Math.Pow(1 - p, 3);
-                curX = (float)(fromX + (tgtX - fromX) * ease);
-                curY = (float)(fromY + (tgtY - fromY) * ease);
-                if (p >= 1.0) { animStart = DateTime.MinValue; if (rippleAfterArrive) { rippleAfterArrive = false; rippleStart = now; } }
-            }
-
-
-            DrawCursor(g);
-
-            if (rippleStart != DateTime.MinValue)
-            {
-                double rp = (now - rippleStart).TotalMilliseconds / rippleDur.TotalMilliseconds;
-                if (rp >= 1.0) rippleStart = DateTime.MinValue;
-                else
-                {
-                    g.SmoothingMode = SmoothingMode.AntiAlias;
-                    float r = 8f + (float)(34f * rp);
-                    using (var pen = new Pen(Color.FromArgb((int)(220 * (1 - rp)), 255, 156, 196), 2.8f))
-                        g.DrawEllipse(pen, ripX - r, ripY - r, r * 2, r * 2);
-                    float r2 = 5f + (float)(16f * rp);
-                    using (var pen = new Pen(Color.FromArgb((int)(240 * (1 - rp)), 255, 248, 251), 2.1f))
-                        g.DrawEllipse(pen, ripX - r2, ripY - r2, r2 * 2, r2 * 2);
-                }
-            }
-
-            if (label.Length > 0 && (now - labelStart).TotalMilliseconds < labelLife.TotalMilliseconds)
-                DrawPill(g, label, curX, curY);
-        }
-
         // ---- 对话抽屉（圆团右侧/左侧滑出；位置跟着圆团，不挡屏幕中心）----
         DrawChatDrawer(g, now, wa, dt);
         SyncDrawerWeb();
@@ -2447,34 +2461,6 @@ class Overlay : Form
         }
     }
 
-    void DrawCursor(Graphics g)
-    {
-        g.SmoothingMode = SmoothingMode.AntiAlias;
-        g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-        g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-        float pop = 1f;
-        try
-        {
-            double age = (DateTime.Now - labelStart).TotalMilliseconds;
-            if (age >= 0 && age < 190) pop = 0.84f + 0.16f * (float)Math.Sin(Math.Min(1.0, age / 190.0) * Math.PI * 0.5);
-        }
-        catch { }
-        float h = CURSOR_H * pop;
-        if (pawHard != null)
-        {
-            float w = h * pawHard.Width / pawHard.Height;
-            if (pawShadow != null)
-            {
-                g.DrawImage(pawShadow, curX + 1.5f, curY + 2.5f, w, h);
-            }
-            g.DrawImage(pawHard, curX, curY, w, h);
-        }
-        else
-        {
-            var pts = new[] { new PointF(curX, curY), new PointF(curX, curY + h), new PointF(curX + h * 0.62f, curY + h * 0.72f) };
-            using (var b = new SolidBrush(Color.FromArgb(250, 250, 252))) g.FillPolygon(b, pts);
-        }
-    }
 
     // v0.35 前端元素面板：气泡材质（底色/描边/文字）+ 底色不透明度。
     Color BubbleBaseFill()
@@ -2589,6 +2575,7 @@ class Overlay : Form
 
     void OnOverlayMouseDown(object sender, MouseEventArgs e)
     {
+        RequestFrame();
         if (e.Button != MouseButtons.Left) return;
         Point sp = PointToScreen(e.Location);
         if (drawerRect.Width > 0 && drawerRect.Contains(sp.X, sp.Y))
@@ -2649,6 +2636,7 @@ class Overlay : Form
         double dx = sp.X - compCx, dy = sp.Y - compCy;
         if (dx * dx + dy * dy < (60f * cfgCompanionScale) * (60f * cfgCompanionScale))
         {
+            gestureActive = true;
             pressedOnCompanion = true;
             dragging = false;
             pressStartedAt = DateTime.Now; longPressHandled = false;
@@ -2662,6 +2650,7 @@ class Overlay : Form
 
     void OnOverlayMouseMove(object sender, MouseEventArgs e)
     {
+        RequestFrame();
         if (!pressedOnCompanion) return;
         Point sp = PointToScreen(e.Location);
         if (!dragging)
@@ -2680,6 +2669,7 @@ class Overlay : Form
 
     void OnOverlayMouseUp(object sender, MouseEventArgs e)
     {
+        RequestFrame();
         if (e.Button != MouseButtons.Left) return;
         drawerPointerDown = false;
         if (!pressedOnCompanion) return;
@@ -2701,6 +2691,7 @@ class Overlay : Form
 
     void OnOverlayMouseWheel(object sender, MouseEventArgs e)
     {
+        RequestFrame();
         if (drawerRect.Width <= 0) return;
         Point sp = PointToScreen(e.Location);
         if (!drawerRect.Contains(sp.X, sp.Y)) return;
@@ -2817,9 +2808,6 @@ class Overlay : Form
     void DrawCompanionBubble(Graphics g, string text, string emojiKey, string iconKey, string chip, bool chipDanger, float anchorX, float anchorY, DateTime now, Rectangle wa)
     {
         var fmt = StringFormat.GenericTypographic;
-        var lines = WrapText(g, text, fontBubble, 300f);
-        float tw = 0f;
-        foreach (var l in lines) tw = Math.Max(tw, g.MeasureString(l, fontBubble, 4000, fmt).Width);
         Bitmap em = null;
         if (!string.IsNullOrEmpty(emojiKey)) Emojis.TryGetValue(emojiKey, out em);
         Bitmap ic = null;
@@ -2831,6 +2819,19 @@ class Overlay : Form
         float gap = leftSize > 0 ? 8f : 0f;
         float lineH = fontBubble.GetHeight(g) + 2f;
         float padX = 18f, padY = softStyle ? 18f : 12f;
+        // 抽屉打开时，气泡只占圆团这一侧的空位，避开 WebView2 抽屉窗（否则会被挡在下面）。
+        float wrapW = 300f;
+        bool drawerOpenNow = drawerOpen && drawerRect.Width > 0;
+        if (drawerOpenNow)
+        {
+            float avail = 0f;
+            if (drawerRect.Right <= anchorX) avail = (wa.Right - 10f) - (drawerRect.Right + 8f);
+            else if (drawerRect.Left >= anchorX) avail = (drawerRect.Left - 8f) - (wa.Left + 10f);
+            if (avail > 0f) wrapW = Math.Max(72f, Math.Min(300f, avail - padX * 2f - leftSize - gap - 2f));
+        }
+        var lines = WrapText(g, text, fontBubble, wrapW);
+        float tw = 0f;
+        foreach (var l in lines) tw = Math.Max(tw, g.MeasureString(l, fontBubble, 4000, fmt).Width);
         float chipH = 26f;
         float chipW = 0f, chipGap = 0f, chipTextW = 0f;
         if (!string.IsNullOrEmpty(chip))
@@ -2845,6 +2846,13 @@ class Overlay : Form
         float x = anchorX - w / 2f;
         if (x < wa.Left + 10) x = wa.Left + 10;
         if (x + w > wa.Right - 10) x = wa.Right - 10 - w;
+        if (drawerOpenNow)
+        {
+            if (drawerRect.Right <= anchorX) x = Math.Max(x, drawerRect.Right + 6f);
+            else if (drawerRect.Left >= anchorX) x = Math.Min(x, drawerRect.Left - 6f - w);
+            if (x + w > wa.Right - 10) x = wa.Right - 10 - w;
+            if (x < wa.Left + 10) x = wa.Left + 10;
+        }
         float emLift = (emotionKey.Length > 0 && now < emotionUntil) ? 22f : 0f;
         float y = anchorY - CSize / 2f - 12f - h - emLift;
         bool above = true;
@@ -2872,7 +2880,7 @@ class Overlay : Form
         bool dshLight = cfgBubbleMaterial != "dsh";
         Color bodyFill = BubbleFill();
         Color bodyLine = BubbleBorder();
-        // v0.33：柔影 + 暖白底 + 淡粉细边；尾巴改成两颗圆点，和猫爪提示气泡同款。
+        // v0.33：柔影 + 暖白底 + 淡粉细边；尾巴改成两颗圆点。
         float br = softStyle ? Math.Min(16f, h / 2f) : Math.Min(26f, h / 2f);
         using (var shadow = RoundRect(x - 2f, by + 4f, w + 4f, h + 4f, Math.Min(28f, h / 2f + 2f)))
         using (var sh = new SolidBrush(Color.FromArgb(18, 22, 28, 40))) g.FillPath(sh, shadow);
@@ -3115,43 +3123,6 @@ class Overlay : Form
         using (var pen = new Pen(BubbleBorder(), 1f)) g.DrawEllipse(pen, cx - r, cy - r, r * 2, r * 2);
     }
 
-    // 肉垫旁的提示气泡（v0.33）：猫爪小图标 + 软圆角 + 轻阴影 + 双圆点尾巴
-    void DrawPill(Graphics g, string text, float anchorX, float anchorY)
-    {
-        var fmt = StringFormat.GenericTypographic;
-        var sz = g.MeasureString(text, fontBubble, 4000, fmt);
-        float iconSize = pawHard != null ? 22f : 0f;
-        float gap = pawHard != null ? 7f : 0f;
-        float padX = 13f, padY = 8f;
-        float w = sz.Width + padX * 2 + iconSize + gap, h = Math.Max(36f, sz.Height + padY * 2);
-        float x = anchorX - w / 2, y = anchorY - CURSOR_H - 10f - h;
-        bool below = false;
-        if (y < 8) { y = anchorY + CURSOR_H + 6f; below = true; }
-        if (x < 8) x = 8;
-        if (x + w > vs.Width - 8) x = vs.Width - 8 - w;
-
-        g.SmoothingMode = SmoothingMode.AntiAlias;
-        float radius = h / 2f;
-        using (var shadow = RoundRect(x + 0.5f, y + 2.5f, w, h, radius))
-            using (var sb = new SolidBrush(Color.FromArgb(28, 24, 16, 24))) g.FillPath(sb, shadow);
-        using (var path = RoundRect(x, y, w, h, radius))
-        {
-            using (var bg = new SolidBrush(BubbleFill())) g.FillPath(bg, path);
-            using (var border = new Pen(BubbleBorder(), 1.2f)) g.DrawPath(border, path);
-        }
-
-        if (pawHard != null)
-        {
-            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-            g.DrawImage(pawHard, x + padX, y + (h - iconSize) / 2f, iconSize, iconSize);
-        }
-        g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
-        using (var txt = new SolidBrush(BubbleInk()))
-            g.DrawString(text, fontBubble, txt, x + padX + iconSize + gap, y + (h - sz.Height) / 2f, fmt);
-
-        float tailX = Math.Max(x + 20f, Math.Min(x + w - 20f, anchorX));
-        DrawBubbleTail(g, tailX, below ? y : y + h, !below);
-    }
 
     void DrawStatus(Graphics g, string text, string icon, Rectangle wa, DateTime now)
     {

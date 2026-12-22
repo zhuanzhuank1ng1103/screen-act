@@ -1,3 +1,35 @@
 - insert:
     - id: screen-act
       name: 'dsh-screen-act'
+
+# screen-act unified (own loop): our own screen_action action layer, UIA semantic fast path first,
+# vendored orb visual fallback on demand. Models exposed one screen_action; no official CUA dependency.
+# General non-UI tools are listed explicitly because a DSH agent preset only has its listed plugins.
+- insert:
+    - id: preset-screen-act-unified
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: screen-act-unified
+        name: screen-act unified
+        description: screen-act 统一动作层：UIA 语义快路优先，视觉兜底
+        order: 9
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: "You are a desktop GUI agent powered by the {{model}} model. When a request needs tools, first write one short sentence of normal reply text in the user's language saying what you will do, then make the first tool call in that same response. For any desktop UI action use screen_action; cua_run_code is disabled in this preset and must not be called."
+          - id: tool-pwsh
+            name: '@deepseek-ai/dsh-tool-pwsh'
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+          - id: tool-jobs
+            name: '@deepseek-ai/dsh-tool-jobs'
+          - id: screen-act-unified-actions
+            name: 'dsh-screen-act/unified'
+            config:
+              inheritDeny: ['cua_run_code', 'skill', 'screen_look', 'screen_hud', 'screen_act_check', 'screen_act_setup', 'screen_act_voice', 'screen_act_background']
+              guardDeny: ['cua_run_code']

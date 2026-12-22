@@ -392,3 +392,15 @@ html[data-theme="dark"] { background-color: #17181c; color-scheme: dark; }
 .q-queue-actions .gate-primary { border-color: var(--line); background: transparent; color: var(--ink); font-weight: 500; box-shadow: none; }
 .q-queue-actions .gate-primary:hover:not(:disabled) { border-color: var(--accent); background: var(--hover); color: var(--ink); filter: none; }
 .q-queue-actions button { height: 32px; padding: 0 10px; border-radius: 8px; font-size: 11.5px; }
+
+/* P4 own-loop: this turn's compact action receipt lives inside the existing drawer (not a new window). */
+.turn-trace { margin: 6px 12px 2px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 10px; font-size: 12px; color: var(--muted); max-height: 128px; overflow: auto; }
+.turn-trace summary { cursor: pointer; user-select: none; font-weight: 600; color: var(--accent); }
+.turn-trace ol { margin: 6px 0 0 18px; padding: 0; display: grid; gap: 2px; }
+.turn-trace li { line-height: 1.5; overflow-wrap: anywhere; }
+.turn-trace li.trace-error { color: var(--danger-ink); }
+
+/* P5: user-clicked actions inside the existing turn-trace section. */
+.turn-trace-actions { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+.turn-trace-actions[hidden] { display: none; }
+.turn-trace-actions button { font: inherit; font-size: 11px; line-height: 1.4; padding: 3px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--ink); cursor: pointer; }

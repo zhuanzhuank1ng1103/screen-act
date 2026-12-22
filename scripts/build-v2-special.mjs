@@ -61,16 +61,18 @@ await withFace('ghost', 'curious', ghostCurious)
 await withFace('ghost', 'shy', ghostShy)
 
 const pigBlush = '<ellipse cx="28.5" cy="56.5" rx="5" ry="3" fill="#F4A5B6" opacity=".32"/><ellipse cx="71.5" cy="56.5" rx="5" ry="3" fill="#F4A5B6" opacity=".32"/>'
+const pigMouth = '<path d="M46.5 68Q48.2 70 50 68Q51.8 70 53.5 68" fill="none" stroke="#32231E" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>'
 const pigSleepy = `
   <path d="M33.2 45.6Q37 44.8 40.8 45.6Q40.4 50.4 37 50.4Q33.6 50.4 33.2 45.6Z" fill="#32231E"/>
   <path d="M59.2 45.6Q63 44.8 66.8 45.6Q66.4 50.4 63 50.4Q59.6 50.4 59.2 45.6Z" fill="#32231E"/>
-  <circle cx="35.6" cy="47.6" r=".65" fill="#FFF7E5" opacity=".85"/><circle cx="61.6" cy="47.6" r=".65" fill="#FFF7E5" opacity=".85"/>`
+  <circle cx="35.6" cy="47.6" r=".65" fill="#FFF7E5" opacity=".85"/><circle cx="61.6" cy="47.6" r=".65" fill="#FFF7E5" opacity=".85"/>
+  ${pigMouth}`
 const pigCurious = `
   <circle cx="37" cy="46.5" r="3.7" fill="#32231E"/><circle cx="63" cy="46.5" r="3.7" fill="#32231E"/>
-  ${star4(36, 44.8, 1.7)}${star4(62, 44.8, 1.7)}`
+  ${star4(36, 44.8, 1.7)}${star4(62, 44.8, 1.7)}${pigMouth}`
 const pigShy = `
   <path d="M32.7 43.3L40 46.5L32.7 49.7M67.3 43.3L60 46.5L67.3 49.7" fill="none" stroke="#32231E" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
-  ${pigBlush}`
+  ${pigMouth}${pigBlush}`
 await withFace('pig', 'sleepy', pigSleepy)
 await withFace('pig', 'curious', pigCurious)
 await withFace('pig', 'shy', pigShy)
