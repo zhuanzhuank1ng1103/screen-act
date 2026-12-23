@@ -1,5 +1,5 @@
-// screen-act visual fallback adapter (isolated prototype, not live).
-// Reuses the vendored dsh-orb (MIT) Windows desktop backend/capture from the ISOLATED profile.
+// screen-act visual fallback adapter.
+// Reuses the vendored dsh-orb (MIT) Windows desktop backend/capture from the bundled vendor directory.
 // The orb tool layer itself is NOT registered here; only backend primitives + observeDesktop are used.
 import { readdirSync } from 'node:fs'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -132,7 +132,24 @@ export function createOrbVisualAdapter({ ctx, orbDir = DEFAULT_ORB_DIR, postActi
           meta = { keys }
         }
         if (postActionWaitMs > 0) await (await L()).delay(postActionWaitMs, signal)
-        const obs = await snapshot(signal)
+        const { delay } = await L()
+        let obs = await snapshot(signal)
+        // S2 auto-settle: a click/key often starts a transition. Wait for the first stable frame
+        // (same block signature twice) but never longer than ~700ms; the model rarely needs a wait turn now.
+        if (obs.screens.length > 0) {
+          const deadline = Date.now() + 700
+          const sigOf = (o) => JSON.stringify(o.blocks || []).slice(0, 4000)
+          let lastSig = sigOf(obs)
+          while (Date.now() < deadline && !signal?.aborted) {
+            await delay(120, signal)
+            const nextObs = await snapshot(signal)
+            if (nextObs.screens.length === 0) break
+            obs = nextObs
+            const nowSig = sigOf(nextObs)
+            if (nowSig === lastSig) break
+            lastSig = nowSig
+          }
+        }
         if (obs.screens.length === 0) {
           return { ok: true, act, ...meta, blocks: [], foreground: obs.foreground, observationMode: 'screenshot', note: '动作已执行，但动作后没有可抓取的前台窗口' }
         }

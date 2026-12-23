@@ -1,4 +1,4 @@
-param(
+﻿param(
   [string]$TitleLike = '',
   [string]$Out = ''
 )
@@ -81,15 +81,22 @@ public static class GdiCaptureHelper
             return f == IntPtr.Zero ? null : InfoOf(f, true);
         }
         WinInfo best = null;
+        int bestScore = -1;
+        string needle = titleLike.ToLowerInvariant();
         EnumWindows((h, lp) =>
         {
             if (!IsWindowVisible(h) || IsIconic(h)) return true;
             string t = TextOf(h);
             if (t.Length == 0) return true;
-            if (!t.ToLowerInvariant().Contains(titleLike.ToLowerInvariant())) return true;
+            string tl = t.ToLowerInvariant();
+            // Exact title beats prefix, prefix beats a loose contains.
+            // Without this a window titled "QQ" lost to a bigger DSH window whose session title
+            // merely contained "QQ" —— clickText then OCR'd the wrong window's text.
+            int score = tl == needle ? 3 : (tl.StartsWith(needle) ? 2 : (tl.Contains(needle) ? 1 : 0));
+            if (score == 0) return true;
             WinInfo wi = InfoOf(h, false);
             if (wi == null || wi.W < 80 || wi.H < 60) return true;
-            if (best == null || (long)wi.W * wi.H > (long)best.W * best.H) best = wi;
+            if (best == null || score > bestScore || (score == bestScore && (long)wi.W * wi.H > (long)best.W * best.H)) { best = wi; bestScore = score; }
             return true;
         }, IntPtr.Zero);
         return best;

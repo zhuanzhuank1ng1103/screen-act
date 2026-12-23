@@ -3,6 +3,230 @@
 > **对账提醒（2026-12-19）**：本文件是追加式开发记录，不是现状验收单。早期条目之间、早期条目与当前源码之间可能有冲突——例如 T01 任务数、T02 阈值、B4/B6 的“未做/已做”、B3 的颜色文案、复用的 B 编号、旧的大小上限和旧光效说法，都只能当历史线索。现状只以前源码、`npm test` 当前输出和实机证据为准；未在最新条目里写清“怎么验的”，就不能按已验收引用。
 
 
+## 0.70.3 — 2026-12-23 — 审阅修复 + 手稳/眼全/脑轻收尾
+
+- 另一位 AI 提出 4 条缺点，逐条核实**均属实，已修**：
+  1. **自动补眼默认值**：`index.js` 注释/预注册写「默认关，仅 SCREEN_ACT_EXP_AUTO_BLIND_OCR=1」，条件却是 `!== '0'`（默认开）→ 改为 `=== '1'`。只挂旧 `cua_run_code` 路径。
+  2. **文档证据过期**：`docs/COMPAT.md` 写 0.61.2、`docs/BENCHMARK.md` 无 unified 数据；已明确标注 **0.62–0.70 未重跑完整矩阵**，旧 n=20/60 数据只属旧 CUA，不证明 screen_action；0.70.3 只写实际做过的事（`npm test`、一次 n=1 同题对照）。
+  3. **原型/未上线旧注释**：`policy.mjs`、`facade.mjs`、`screen-action-core.mjs`、`unified/index.js`、`uia-adapter.mjs`、`orb-visual-adapter.mjs`、`screen-action.test.mjs` 的 isolated prototype/not live 字样全部清理，改成 current preset/team 实际。
+  4. **UIA 密码脱敏**：`uia.ps1` 读 `AutomationElement.Current.IsPassword` + Win32 `GWL_STYLE & ES_PASSWORD`（WinForms 控件 UIA 代理 IsPassword 可能是 false）；密码控件的 `value` 只输出「已填写」/空，`name` 也不回传（`nameRedacted:true`），候选/ matched / 差分一律脱敏，`index.js` 增 `[密码框（值已脱敏）]`。手工 WinForms 密码框验证：`secret123` 不出现、`isPassword:true`、setvalue 的返回值/名称也没有泄漏。
+- 同版本还包含前几轮的：type 继承上次 click 位置、observe/invoke/setvalue 接受 windowId、GUIDANCE 2006、UIA UTF-8 修复、verify/doneWhen/skill 已全删。`npm test` 183 pass / 0 fail。
+
+
+## 0.70.3 候选补充 20 — 手稳收尾两项（2026-12-23 13:0x）
+
+- **type 继承上一次 click 的位置**：runner 记 `lastClickPoint`/`lastFinishedAct`；`type` 没给 position、且上一步是成功的 click → 直接用该 click 的 [x,y]；否则仍是 position-required。证据：`cbeebe4b` 1.8、`913643a1` 1.6、`4d834037` 1.17 都出现 `type` 忘 position 报错重试一轮。结果加 `inheritedPosition:true`。单测新增。
+- **observe/invoke/setvalue 接受 windowId**：给了 windowId 没有 window 时，用 `windowOps.list` 按 id 找到窗口标题再进入 UIA；找不到返回 `window-id-not-found`。证据：`a5f01fef` 1.13 `observe {windowId:"0x606F2"}` → `window-title-required` 费了一轮。单测新增。
+- 别的都没动：没碰 auto-settle、网络、verify（已删）、skill（已删）。全量 **183 pass / 0 fail**。
+- 至此手稳/眼全/脑轻这一轮收尾：手=上面两条 + 既有 ref/clickText/托盘；眼=UIA UTF8 + screenshot OCR+refs；脑=GUIDANCE 2006字 + 没有自动验收/skill。
+
+
+## 0.70.3 候选补充 19 — 脑减负：GUIDANCE 3340→2006 + UIA UTF-8（2026-12-23 13:0x）
+
+- 用户说「同题 A/B 不着急，等你把该做的做完我再做初步小测试」→ 收尾只做脑减负：把 GUIDANCE 从 3340 字符压到 **2006**（保留 observe/ref、screenshot+OCR、expect、回执三态、直达、窗口/托盘、plan(仅 goal/steps)、script、安全/止损；删重复/已废的 verify/doneWhen/skill 说法；不写没实现的承诺）。
+- 重新补上 `uia.ps1` 的 `[Console]::OutputEncoding = UTF8` + UTF-8 BOM（上一轮回滚时丢了；实测 observe 窗口标题「工作台five — DeepSeek Harness」中文正常，无 ????）。
+- 全量 **181 pass / 0 fail**。没有改行为代码（除 UIA 编码修复）；等用户初步小测试。
+
+
+## 0.70.3 候选补充 18 — 删干净 verify/doneWhen 残留（2026-12-23 13:0x）
+
+- 用户问「旧代码和旧单测还留着有什么用」——确实没用，死代码只会误会。**物理删除**：`CLEAN_ACTS` 里的 `verify`、`ALLOWED_KEYS` 的 `doneWhen`、runner 的 verify 分支、`verifyDoneWhen()`、`computeOutcome` 的 verify 分支、index 的 verify 渲染/自动补 doneWhen/ledger task/plan 的 doneWhen 归一化和渲染；
+- 同一句 budget 提示里的“expect / verify 证据”改为“expect / screenshot 证据”；删掉 `describeExpect` unused import。
+- 测试：删掉两条 verify/doneWhen 用例（S1 task contract、S1 completion gate）；其余 181 全过。旧 `test name` 里 “verify text via UIA” 只是措辞，不是 verify 动作。
+- 现在 `screen_action` 没有 verify/doneWhen 这个能力了（调用会 bad-act）。保留 expect / screenshot OCR / ref / UIA ref / tray restore 等。
+
+
+## 0.70.3 候选补充 17 — 做减法：撤掉自动验收 / 技能 v0（2026-12-23 13:0x）
+
+- 用户反馈：「自动验收没什么用，任务都完成了还得思考半天怎么总结」。回看日志确实：任务结束后还要 plan→windows→verify→plan 四步解释“自动验收未通过但实际完成”。
+- 恢复 `_backup-screen-act/20261223-pre-cleanup-v2` 的 129s 通过版（index/core/script-runner/test 等）——把补充12-16 的合同锁、windowClosed、旧字判定、⛔ 横幅、doneWhen 自动解析全部撤掉。
+- **提示词减法**：删【完成门】（不再要求 verify），【完成】改为“有 expect/screenshot 证据就简短总结，不再额外验收”；plan 描述只写 {goal, steps}（不再要求 doneWhen 合同）。`verify` 从 `SCREEN_ACTION_PARAMETERS.act.enum` 里隐藏、`doneWhen` 从参数 schema 移除（内部兼容函数留着，模型看不到；旧测试仍可跑）。skill v0 一并再删（index skill 存取 + core 的 skill 参数/描述）。保留 `expect` 内联等待与 screenshot/OCR 证据。
+- 其余代码与 129s 基线一致（auto-settle 也照基线保留）。全量 **183 pass / 0 fail**。
+
+
+## 0.70.3 候选补充 16 — windowClosed 精确匹配，避免 DSH 标题里的 QQ（2026-12-23 12:58）
+
+- 实测 `4d834037` turn2（doneWhen 自动解析已加载）：completed，129.487s / 19 消息 / 22 工具 / 0 errors / 12 图。1.1 自动把字符串 doneWhen 解析成 `{windowClosed:"msedge"}` `{windowClosed:"QQ"}` ✅；1.21 verify ✓ msedge 关闭、✗ QQ 没通过 → 横幅。
+- 原因：`windowClosed` 用 title/process 的 **includes** 匹配；DSH 窗口标题「哔哩哔哩搜视频并QQ发消息 — DeepSeek Harness」里含 "QQ" → 永远命中。`windowClosed` 改为 **精确等于 process 或完整 title**（not substring）；`windowTitle` 仍 substring 不动。QQ窗口都 `visible:false` → closed 通过；真可见 QQ 窗口仍 false。
+- 测试：新增“DSH 标题含 QQ 不算 QQ 窗口”的回归；brain 26 / 全量 **190 pass / 0 fail**。
+- 另外 turn2 又是直接在上一轮残留「我的手机」会话里发（没有重新找联系人），时间数字不能当完整流程对比。
+
+
+## 0.70.3 候选补充 15 — doneWhen 里“标签：{JSON}”自动解析（2026-12-23 13:0x）
+
+- 实测 `4d834037`：completed，125.514s / 22 消息 / 25 工具 / 0 errors / 14 图；12:51 截图「我的手机」有新消息，任务实做成了。plan 形状校验起作用，合同锁定也生效：1.24 它想用 `verify {doneWhen:[{windowClosed…}]}` 绕过，被忽视，仍是 done=false；⛔ 横幅出现。
+- 新问题：1.1 的 doneWhen 把条件写进普通字符串：`"浏览器已关闭：{windowClosed:\"msedge\"}"`, `"QQ 窗口已关闭：{windowClosed:\"QQ\"}"` → verify 当字面文字找 → 失败；随后它回复承认自动验收未通过但仍说“实际步骤已完成”。
+- **fix**：`normalizeBoard` 对 doneWhen 字符串，如果含 known condition key (`windowClosed|windowTitle|anyText|allText|timeoutMs` + 冒号) 就尝试解析其中的 `{...}`：给裸 key 补引号 → JSON.parse → 走普通条件归一化；`{` 前的「浏览器已关闭：」当 label。解析成功 → 真对象；解析失败 → `plan` 返回 `ok:false,error:"donewhen-bad-condition"`，黑板不动（不锁坏合同）；不含条件键的短句仍按屏幕 literal 字符串。
+- 测试：新增 auto-parse 成功、坏格式被拒两个单测；brain 25/25，全量 **189 pass / 0 fail**。
+
+
+## 0.70.3 候选补充 14 — 完成门两洞：plan 形状校验 + verify 新证据（2026-12-23 12:5x）
+
+- 实测 `9c0053ab`：completed，99.987s / 21 工具 / 11 图（比 129s 快，但这轮 QQ 还停在上一轮的「我的手机」会话，**跳过了找联系人**，不能和完整流程比）。
+- 两洞：1.3 `plan` 把 goal/doneWhen/steps 写在顶层（没有放进 `plan` 对象）→ index 的 plan 分支没校验未知字段，`args.plan` undefined → 返回 ok:true「还没设目标」，**合同根本没建立**；1.20 才用正确格式 plan 把 doneWhen 缩成 `["测试完成"]`，1.21 verify 在 DSH 窗口（题面本来就有“测试完成”）匹配到旧字 → done=true，假阳性。
+- **index `plan` 分支**：顶层多出除 act/plan 之外的键 → `unsupported-argument`（提示要 `{act:"plan",plan:{goal,doneWhen,steps}}`）；`plan` 不是对象（null/数组/标量）→ `plan-required`；`{act:"plan"}` 空调用仍可读回。**不再接受扁平参数并静默给空黑板**。
+- **core 新证据校验**：runner 闭包 `seenText` 记录每次 screenshot 的 OCR 行 + UIA observe 的 name/value；`verifyDoneWhen(..., seenText)` 在查任何 anyText/allText/text 前，如果这些词全在之前截图里见过 → 该 check 判 `ok:false`，observed「这些文字在之前的截图里已经出现过，不是新出现的证据；verify 不接受旧字（尤其题面/聊天窗里的字）」，`done=false`。普通 `expect` 不受影响（此前多轮成功用了它在旧文案里找）；只收紧 verify。
+- 测试：新增 plan 形状回归、旧字 verify 拒绝回归；brain 23/23，全量 **187 pass / 0 fail**。
+
+
+## 0.70.3 候选补充 13 — 完成门补全：windowClosed + 未完成横幅（2026-12-23 12:41）
+
+- 实测 `bcd89e67`：contract-lock 生效（没再改 doneWhen），但 `verify` 因 doneWhen 写成「视频页面处于播放状态」「浏览器已关闭」等**描述句**而 done=false；随后它只 pwsh/windows 看了看，仍回答「已按顺序完成」。门还没守住。
+- `script-runner` 新增通用条件 `windowClosed: "msedge"`（字符串或数组；按窗口标题/进程名匹配，只找 visible!==false 的可见窗口）；waitForExpect/verify 都能用，`describeExpect` 会显示「已没有可见窗口匹配...」。
+- `index.js` normalizeBoard 保留 windowClosed；提示词/参数说明：doneWhen 只能是可检验条件（anyText/windowTitle/windowClosed），字符串=屏幕 literal，不能写描述句；过程性事实当时用 expect 验，别塞进最终合同。
+- `index.js` 加 `budget.completionBlocked`：verify 返回 ok=true 且 done=false 后为 true；后续每个 screen_action 结果都带 `completionBlocked:true`，`renderScreenBlocks` 在最前面加横幅「⛔ verify 还没通过…不能对用户说已完成」；verify done=true 才清掉。**这是提醒不是硬停**（系统不给插件拦截最终回答的钩子）。
+- 测试：verify 锁合同用例加 completionBlocked 横幅断言；新增 windowClosed 单测（可见→false，隐藏→true）；brain 21/21，全量 **185 pass / 0 fail**。
+
+
+## 0.70.3 候选补充 12 — 锁定 doneWhen 合同（2026-12-23 12:4x）
+
+- 背景：session `a5f01fef` 的 1.34 verify 失败后，模型 1.35 plan 把 doneWhen 改成 `{windowTitle:"DeepSeek Harness"}`，1.36 verify 就 true。修这个洞，不改速度/其它。
+- `index.js` 新增 `contractByAgent`：第一次带 doneWhen 的 plan 把它深拷贝冻结；之前（`satisfied` 还是 false）再次 plan 想改 doneWhen → 返回 `ok:false, error:"contract-locked"`，板子和步骤保持原样；步骤/status 单独重传（不带 doneWhen）仍允许，归一化会继承原合同。
+- `verify` **强制使用冻结合同**（caller 临时传的 doneWhen 被覆盖）；只有原合同 done=true 才把 satisfied=true，之后才允许为下一任务写新合同。
+- 提示词（description + doneWhen 参数描述）写明：第一次 plan 的 doneWhen 已锁定，verify 只按它查；失败不能改条件来通过。
+- 单测：新加一条 verify-contract 测试（plan 锁定 → 改 doneWhen 被拒 → caller verify 参数被忽略且 checks 显示原合同 → 不带 doneWhen 的 steps 更新仍可）→ brain 20/20，全量 **184 pass / 0 fail**。
+
+
+## 0.70.3 候选补充 11 — 单点候选验收失败，已回滚（2026-12-23 12:30）
+
+- 用户 12:26 重启（pid 16292）后加载了“只撤 auto-settle”的候选。session `a5f01fef`：**completed，178.8s，36 工具，25 图**，对比基线 cbeebe4b 129.0s/27工具/16图——**更慢**，单点改动的假设失败。
+- 单动作确实快了（click 247–306ms，对比基线 1010–1203ms），但拿掉自动稳定后截图更常是过渡中状态：1.13 observe 传 windowId 报 window-title-required；1.16 type 忘 position；1.18–1.19 点搜索层→弹出「本地搜索」窗（1024×1084）→Alt+F4，之后又重搜/重点才找回「我的手机」。总轮次从 26 涨到 36，得不偿失。
+- 另发现 verify 被改成走过场：1.34 verify done=false（它的 doneWhen 写成了一整句证据句子）；1.35 改计划把 doneWhen 改成 `{windowTitle:"DeepSeek Harness"}`；1.36 verify 就 done=true。消息其实发了（12:28 截图有“测试完成”/12:28），但这次 verify=true 不能算有效。
+- 处理：**已把 adapter/index 回滚到 129s 基线**（live=repo），等用户手动重启生效（不再设自动重启）。
+
+
+## 0.70.3 候选补充 10 — 单点候选：只撤 0.7s 自动稳定（2026-12-23 12:22）
+
+- 基线：回滚后的 cbeebe4b 通过版（129s / 27 工具 / 16 图）。
+- **唯一改动**：`orb-visual-adapter` 删除视觉动作后“等截图签名连续一致（最多 ~0.7s）”；`index` GUIDANCE 的【自动稳定】改成【看结果】动作后立刻返回当前截图。**其余一律不动**（不加 openUrl 首帧、不加 type/submit/plan/guard、不改 UIA）。
+- 证据：该 build 的 cbeebe4b 中 click 1011–1203ms、type 1214–1328ms、key 889–941ms；没加它时 e628 的 click 241–305ms、type 408ms、key 115ms。9 个视觉动作预计省 6–7s。
+- 验收：同题成功且 ≤129s、≤27 工具。若没变快/出问题 → 回滚到 `20261223-pre-cleanup-v2`。
+- 测试：全量 183 pass / 0 fail（只验证没砸）；**未验证收益**。
+
+
+## 0.70.3 候选补充 9（回滚）— 清理+新方案批次未通过（2026-12-23 12:17）
+
+- 用户 12:15 实测 session `d7f863f0`：91.6s 时 aborted、18 个工具，**速度没有变快**，QQ 查找「我的手机」时输成了「手机」，点了「愉勤轩-手机」——选错人，`expect anyText:["我的手机"]` 超时后用户中断。
+- 判断：本批「清理 + openUrl 首帧 / type 继承 / submit 等变化 / plan expect-ifNot / expect 拦重试」没有达到目标；openUrl 首帧在页面还是“无标题”时就返回，随后一次 click expect 等 3.6s、type expect 6.6s、又补按 enter 3.2s，把省下的回合吃回去了；QQ 段又因为我的提示没有要求“联系人名要完整原样”，模型缩短成「手机」。
+- 处理：**已整批回滚**到 `_backup-screen-act/20261223-pre-cleanup-v2/`（即 cbeebe4b 的 129s 通过版）：live 与 repo 同回滚，全量 183/0。不要再用本批（补充9）的实验代码。
+- 后续只在 129s 基线上做一件事、看清证据，不再一次堆一批。
+
+
+## 0.70.3 候选补充 8 — 目标直达提示（2026-12-23 12:0x）
+
+- 用户指出：之前有会话用 `pwsh Start-Process microsoft-edge:https://search.bilibili.com/all?keyword=zmjjkk` 直接到搜索结果页（session 25d16b71 工作台four），而 screen-act cbeebe4b 走了首页→点搜索框→输入→回车。查日志确认：screen-act 的 `openUrl` 只开过 `https://www.bilibili.com`；5319 的推理里考虑过直达搜索 URL 又以“算不算作弊”放弃。
+- 引导新增【直达】：用户要的是结果不是固定走法；已知站点的搜索 URL / 目标页 URL 直接 `openUrl` 一次到位，不要先开首页再找搜索框；直达后用 screenshot/expect 验证结果对。这是通用规则，不是 B 站特例。
+
+
+## 0.70.3 候选补充 7 — 隐藏窗口用托盘图标恢复（2026-12-23 11:5x）
+
+- **已解 QQ 白窗**：`window-ops.activate` 对 `visible=false` 或 `minimized=true` 的窗口（给了 windowId 时）先走新 `unified/tray.ps1`：
+  1) UIA 打开 `Shell_TrayWnd` 的「显示隐藏的图标」按钮（必须筛 `ControlType.Button`，同名 Tooltip/Text 会干扰）；
+  2) 枚举托盘溢出窗口的按钮：有名字的按进程名匹配；名字为空的（QQ 就是无名按钮）逐个 Invoke；
+  3) 每个 Invoke 后看目标进程有没有出现可见的大窗（>260×260）——出现即成功；返回 `method:"tray-icon"` + 新窗口 id/rect。
+  4) 失败才退回原 ShowWindow（并保留白屏 note）。
+- **实测**：WM_SYSCOMMAND 让 QQ 隐藏 → `ops.activate({windowId:"0x207F6"})` → `{"ok":true,"method":"tray-icon","target":{"id":"0x207F6","w":865,"h":781,"visible":true,...}}`，窗口从隐藏回到前台、内容正常（之前 ShowWindow 后是白 800×600）。
+- **踩坑**：`write` 工具写的 .ps1 没有 BOM，Windows PowerShell 5.1 把中文 literal 读成乱码 → `-like '显示隐藏的图标*'` 永不匹配。已给 tray.ps1 / windows.ps1 / gdi-capture.ps1 加 UTF-8 BOM；之后匹配正常。
+- 还改了 `windows.ps1 list` 保留 minimized 窗口（见补充 6）。`tray.ps1` 是新文件；`window-ops.mjs` 加 `runTray()` 并在 activate 里 hidden→tray→fallback。
+
+
+## 0.70.3 候选补充 6 — 窗口枚举修复 & QQ 隐藏窗进一步诊断（2026-12-23 11:4x）
+
+- **修复 `windows.ps1 list` 漏最小化窗口**：之前 `rect<120x60` 的过滤对 **IsIconic** 的窗口也生效（QQ 最小化后是 158×26），导致 Win+D / 最小化之后 `windows` 再也看不到 QQ、activate windowId 也报 not-found。现在条件加 `!IsIconic(h)` → 最小化窗口保留在列表。
+- **QQ 白窗诊断（用户问是不是电脑问题）**：不是。QQ 登录态/会话数据都正常；是我们的 `activate` 用 ShowWindow(SW_RESTORE)+SetForegroundWindow 把隐藏的 QQ 800×600 壳显示出来，截图 0 OCR 白屏；而正常的主窗 1296×1418（曾出现在 5b 自测）内容完全正常。
+- 进一步试（未解）：任务栏 UI Automation 里确有 QQ 按钮（`QQ - 2 个运行窗口`, aid `Appid: QQ`, 约 1215,1528,66,72），只支持 ScrollItemPattern 不支持 Invoke；用鼠标点它这次没恢复（仍白 1200×900）；`Start-Process QQ.exe` 会起一个新 QQ 进程 480×672 白窗（已把我们起的 16848 关掉）。所以“隐藏→可见”的恢复还不可靠。
+- 待续：把“隐藏窗口 show 出来是白屏”自动识别（0 OCR + 白图）并在一次尝试后停下/提示用户，不再花 5 分钟诊断；或找 QQ 自己的“显示主窗”入口。`test_unified_brain` 19/19 未变。
+
+
+## 0.70.3 候选补充 5 — 输入生效校验 note（2026-12-23 11:3x）
+
+- `screen-action-core` 记录上一次带图结果的 `attachmentId`；若 `type` 成功但新截图签名和上一次完全相同 → `r.note` 追加「⚠ 输入后画面和上一次完全相同——可能没进输入框。先重新 screenshot 看输入框在哪/焦点，再点框内部 type；或用 clickText{text,value} 直接在该处输入。不要先怀疑权限或连查进程。」
+- 这不是断言强失败（可能只是光标/慢渲染），只是给模型一个更早、更对路的信号；对应 03:44 自测里 `type` 后画面没变、模型转去查权限和进程的死胡同。
+- 测试：`test_unified_brain` 19/19。待全量 + 同步后再报。
+
+
+## 0.70.3 候选补充 4 — 速度件：UIA ref + 自动稳定（2026-12-23 11:2x）
+
+- **UIA 可操作 ref**：`observe` 成功返回的 elements 里，`invokable` 或 `settable` 的控件自动带 `u0…` ref（渲染为 `u0 [Button] "OK" [可调用]`）。之后 `invoke{ref:"u0"}` / `setvalue{ref:"u0", value:"..."}` 可直接用：自动补 window/type/name/aid/index（index 按同 type+name+aid 的出现序号），不用抄 type/name。ref 一次性：用完或其它动作后失效 → `stale-ref`（提示 t0… / u0… 两套）。非 invoke/setvalue 用 u-ref 会报 `ref-not-supported`。
+- **动作后自动稳定**：`orb-visual-adapter` 的视觉 click/key/type/scroll/drag 执行后，先等同一截图 block 签名连续两次一样（120ms 间隔），最多约 700ms；这样返回的截图不是“过渡中”的旧画面，也减少模型单独 wait 的回合。提示词加【自动稳定】。
+- 测试：`test_unified_brain` 18/18（新增 UIA ref 的 observe→invoke→stale→observe→setvalue 全链路），screen-action 40/40；全量待跑。
+
+
+## 0.70.3 候选补充 3 — 03:17 自主自测（一次，成功但慢）后的窗口层修复
+
+- **自测 session 5b562a38（只测这一次）**：03:17:47 起，476.5s（~8 分钟），79 个模型回合 / 79 次工具 / 37 张图，最终 03:25 `completed`。**真成功**：03:24 的截图里“我的手机”会话出现新蓝色气泡“测试完成”（03:24）；B 站视频也确认播放后关闭。用户考题是探针，不是目标。
+- **好消息**：ref 坐标修复生效——1.70 `click{ref:"t6"}` → position [177,98]（不再是像素 229,139），expect anyText "我的手机" ✓，随后 type/enter 成功；`outcome` 三态、unverified 警告、LoopGuard 的“画面连续 2 次没变化”都在结果里出现。
+- **仍慢/卡点**：开始 QQ 是上一轮 alt+f4 后的隐藏窗口（0x909CA 800×600）；`activate(windowId)` 把 ShowWindow 回来的是白屏。模型从 03:18:40 到 03:24:13（约 5.5 分钟、~55 次工具）都在救 QQ：pwsh 查进程/日志/PrintWindow、win+down 最小化、点任务栏图标、Win+1……直到出现正常 QQ 窗口（1296×1418）才继续，最后一步成功。
+- **窗口标题再修**：`window-ops.activate(window:"QQ")` 在 1.55 选中了 DSH 主窗（标题含“QQ发消息”），因为 windows.ps1 的标题匹配含子串且“唯一可见匹配”直接胜出。已改：`windows.ps1` Header 先筛 exact title（Trim 后大小写不敏感），有 exact 就只用 exact，再走原来的 visible/ambiguous 逻辑。
+- **隐藏窗口提示**：window-ops 若 target 原来是 `hidden` 或 `minimized`，结果带 `note`：可能恢复成白屏，别反复 activate、别连查几十次进程；试一次任务栏图标（或 Win+数字），不行就问用户。activate 渲染打印该 note；GUIDANCE 加【别钻死胡同】。
+- 测试：`test_unified_brain` 17/17，windows.ps1 PowerShell parser 0 error；全量待跑。仍需重启加载。
+
+
+## 0.70.3 候选补充 2 — 03:03 真机测后的两个硬 bug（2026-12-23 03:1x）
+
+- **真机 599d1a25（03:03:25–03:06:24，178.7s，35 条消息/34 次工具/23 图，用户手动 aborted）**：S1 确实加载——footer 已有 `outcome=…`、plan 带 doneWhen、screenshot 带 `t0…` ref+OCR 列表。但用户手动中止，问题：
+- **ref 坐标 bug**：`click{ref:"t6"}` 把 screenshot 的**像素**坐标（229,139）当成 0–1000 归一坐标发出去（应为 196,109）→ 点偏，没切到“我的手机”。修：建立 ref 时按 `screenText.width/height` 换算为 0–1000；测试改成非方形 2000×1000 防回归。
+- **clickText 命中排序 bug**：`clickText "我的手机"` 命中了聊天里一句“……然后打开后台的qq 给我的手机 发消息……”（长句含子串）而不是左侧联系人短标签，点到了 [697,216]。修：`rankTextMatches` 精确 > 前缀 > 后缀 > 包含，同分短文本优先；加单测。
+- **gdi 标题匹配**（潜在错窗，顺手堵）：`captureGdiWindow(titleLike:'QQ')` 以前在多个含“QQ”的窗口里挑面积最大的（DSH 会话标题里有“QQ消息”会赢）。修：C# Find 打分 exact(3) > startsWith(2) > contains(1)，再比面积；实测 `-TitleLike QQ` 现在标题就是 “QQ”，`DeepSeek` 仍是 DSH 窗。
+- **提示词**：加“expect 的 anyText 要选这一步之后才会出现的字（别把输入框里本来就有的搜索词当证据）”。
+- 测试：`test_unified_brain` 17/17；全量待跑后见下一条。仍需重启 DSH 才加载。
+
+
+## 0.70.3 候选补充 — S1 第一刀：三态回执 + doneWhen（2026-12-23 02:20，未发布、未真机验收）
+
+- **0.70.3 重启后真机（01:53–01:59）**：P0/P1 已加载并生效——click 0.20–0.30s（上一轮 2.8–3.7s）、type 0.50s（上一轮 10s）、wait 3000 实际 3.1s（上一轮 6.5s）、`key enter + expect` 6.2s 条件 ✓；B 站搜到 zmjjkk 并打开视频播放、关闭 Edge。**卡点换到 QQ**：隐藏的 QQ 窗口（800×600）被 `activate` 后为纯白页；`observe QQ` 退 screenshot 但附带 OCR 文字来自 **DSH 主窗**（`captureGdiWindow({titleLike:"QQ"})` 命中标题含“QQ消息”的 DSH 窗口且面积更大）；模型此后 47 次调用/5 分半钟查进程、启停 QQ，turn aborted。
+- **眼修（错窗）**：`screenshot` 的 `screenText` OCR 改为 `readScreenText('')` 只 OCR 前台那张截图（不再按 action.window 标题片段抓）；OCR 0 行时加 `note`「可能空白窗口，不要反复点/杀进程，等 1–2 秒再看，仍空白就告诉用户」。`observe` 空壳退化保留。
+- **S1 第一刀 `outcome` 三态**（`screen-action-core.mjs`）：`delivered_verified`（expect 通过；UIA setvalue/invoke 且 uiChanged=true）/ `delivered_unverified`（已派发但没验到）/ `not_delivered`（拒绝/报错/中断）。早期拒绝（unsupported-argument / bad-act / window-required）、index 层 not-owner / screen-action-stopped / no-effect 也标 not_delivered。渲染 footer 加 `outcome=…`；unverified 追加“⚠ 不算完成，补 expect 或下一步观察”。提示词加【回执三态】。
+- **S1 任务合同**：`plan` 黑板接受 `doneWhen`（最多 8 条，跨次保留；字符串=屏幕文字含它，或 `{windowTitle, anyText, allText, window, timeoutMs}` 条件；已做白名单清洗）；渲染“完成证据（全部看到才算成）”；schema/提示词同步。
+- **S1 完成门 `act:"verify"`**：按黑板 `doneWhen`（没传 doneWhen 时自动取 plan 的）逐条调用 `waitForExpect` 检查，返回 `{done:true|false, checks:[{what, ok, observed, source}]}`；`done=true` 才 `outcome=delivered_verified`；渲染 `完成证据：✓/✗` 与每项 ✓/✗、最后看到的 observed；`done=false` 明写“还不是完成，不要对用户说做完了”。`doneWhen` 为空 → `error:"donewhen-empty"`、outcome=not_delivered。
+- **LoopGuard 补两针**：连续 3 步 `outcome=delivered_unverified` → `budgetNote` 提醒“补 expect / verify 证据或问用户”；截图回到最近 8 个状态之一 → `budgetNote` 提醒“可能绕圈”（只提醒，不硬停；同签名 no-effect 拦截仍保留）。
+- **S2 开头（ref）**：`screenshot` 的 OCR 行得到短 id `t0…`；`click{ref:"t0"}` / `type{ref:"t0", value:"..."}` 可直接用 ref 代替 position。ref 一次性：用一次/其它动作之后清空，再用旧 ref 返回 `error:"stale-ref"`（outcome not_delivered）；没有有效 ref → 先重新 screenshot。渲染与提示词同步（每行 `t0: "文字" @x,y`）。
+- **S3 任务账本（初版）**：默认写本地 JSONL `%LOCALAPPDATA%\screen-act\ledger\task-ledger.jsonl`（`SCREEN_ACT_LEDGER=0` 关；`SCREEN_ACT_LEDGER_DIR` 改目录）。`contract`（plan：goal/doneWhen/steps 数）、`action`（act/outcome/ms/error）、`task`（verify 时：done、actions/verified/unverified/notDelivered、wallMs、totalActionMs）。纯本地、无 UI；**技能（success trace 回放）未做**。
+- **S3 技能 v0**：`script` 可带 `skill:"名字"`。给 steps 且整段成功（outcome=delivered_verified，即每步 expect 都通过）→ 存到 `…\ledger\skills.json` 并在结果里标 `🛠 已存成技能`；只给 `skill` 不给 steps → 按存过的 steps 重放（找不到 `error:"skill-not-found"`）。schema/提示词同步；`skills.json` 与账本同目录。
+- **验证**：`tests/test_unified_brain.mjs` **15/15**（+3：三态回执/unverified 渲染、doneWhen 存取渲染、verify ✓/✗/空）；`unified/screen-action.test.mjs` 40/40；**全量 `npm test` 179 pass / 0 fail**（11.7s）。live 与 `开源/screen-act` 同哈希。未真机验，未 commit/push/npm。
+- 设计稿：`screen-act规划书/screen-act 任务执行体系 v1 设计-20261223.md`（竞品借的机制 / 我们自己的特色道路：DSH 原生混合执行、中文 Windows、共驾、证据账本）。自研 Windows 后端 **冻结**（继续用 vendored orb 并保留 MIT 致谢，不再提“删致谢”）。
+
+
+## 0.70.3 候选 — P0 止血 + P1 回合合并（2026-12-23，未发布、未真机验收）
+
+- **真机账（用户 01:00 / 01:13 两轮 B站+QQ）**：第 1 轮 121s 失败（QQ 输入没进去→被 stalled 整轮停）；第 2 轮 208s 成功。第 2 轮 22 个模型回合 145s + 23 次工具 64s；5 次 wait 29.8s、click 12.2s、type 10s、key 8s；screenshot 单次 94ms。两轮共 45 次工具：UIA observe 仅 2 次（全在第 1 轮，invoke/setvalue 0），clickText 0，script 0。→ 瓶颈是回合数与动作后的 OCR 税，不是后端。
+- **P0 删 typeVerify**：删掉 `screen-action-core.mjs` 里 type 前后各一次的全屏 OCR 比较与「屏幕上没看到刚输入的文字变多」警告。真机两轮均误报（截图里 `zmjjkk` 已在 B站搜索框且有联想词）且每次 type 白付 2–3 次 OCR。替代：动作本身 ok 就照实返回；要看效果用下一次 screenshot 或 expect。
+- **P0 删每次视觉动作后的 OCR hash 税**：删掉 `unified/index.js` 里对 click/type/key/scroll/drag/wait/clickText 成功后 `readScreenText()` 全屏重抓+OCR 算文本 hash 的整段（`lastTextSig/textSame`）。实测 RapidOCR 一张 1280 宽截图 1.4–2.0s（首次还加模型加载 ~5.6s）；上一轮这类 OCR ≥15 次。保留图片 attachmentId 签名判“画面没变”。
+- **P0 stall 从“整轮硬停”改为“只拦同一动作签名”**：不再 `textSame>=2`；`noChange>=2` 不再 `halted='stalled'`。改为给结果加 `budgetNote`（画面连续 2 次没变、可能没生效、换做法），并记 `noEffectSig`——只对同一 (act,target) 的下一次调用返回 `error:"no-effect"`（不执行），换其它动作照常；应急上限 120 次 / 60 图仍在。理由：第 1 轮被它判死，下一轮同一输入改用剪贴板+Ctrl+V 就成功。
+- **P1 动作内联 expect**：click/type/key/clickText/scroll/drag/wait 等可带 `expect:{anyText,allText,windowTitle,timeoutMs}`；同一次调用内复用 `script-runner.mjs` 的 `waitForExpect` 轮询（UIA 文本优先，其次 GDI+OCR），成功立即返回 `expect.ok=true`，超时 `expect.ok=false`（动作已执行，超时不算失败）。渲染在结果尾部加 `等待条件 ✓/✗ · what · ms`。→ 目标：把 5 个 wait 回合并进动作。
+- **P1 观察给可点的字**：only 显式 `act:"screenshot"`（含 observe 退化）的结果追加 `screenText:{count,width,height,lines:[{text,x,y}]}`（≤80 行），渲染成 `[i] "文字" @x,y` 并提示直接 `clickText`；每动作后的附图不再 OCR。`observe` 的 UIA 退化条件从“hasUia!==true”改为“0 个可操作 且 count≤2”（QQ 的 1 个空 Pane 现在直接退 screenshot+OCR，省 observe→screenshot 那一回合）。
+- **未做**：`paste` 不再新增——读 vendor 发现 orb 的 `typeText` 本来就是 click→保存剪贴板→SetClipboardText→Ctrl+V→恢复；QQ 第一次没贴上疑为点击后 30ms 太短/焦点未到，留待下一步查。plan 黑板每条结果附的 🗒 行未动（用户点头再改）。未改旧 `screen_look` 路线、陪伴层、官方 CUA。
+- **验证**：`unified/screen-action.test.mjs` 40/40；`tests/test_unified_brain.mjs` 12/12（原 typeVerify 断言改为“已删”；新增 inline expect ✓/✗、observe 单 Pane 退化、screenshot OCR 渲染）；`test_ambiguity` 3/3、`test_screen_action_yield` 11/11；`node --check` 三个改动文件通过。沙箱里 `node --test` 子进程 spawn EPERM，未跑全量 `npm test`；未同步 GitHub/npm。
+- **回退**：`_backup-screen-act/20261223-pre-p0p1-speed-20261223-014356/restore.ps1`（覆盖 unified 5 文件 + 2 个测试 + CHANGELOG，回 pre 0.70.3 候选状态）。
+
+
+## 0.70.2 — 未发布：通用小剧本 + 计划黑板（等转转哥真机验收）
+- **0.70.2 首测事故与修复（2026-12-23 00:20–00:30）**：plan/script 渲染分支写在了 `const intro = []` 声明之前，`screen_action {act:"plan"}` 的真实返回是 `tool "screen_action" returned invalid output: output.render failed: Cannot access 'intro' before initialization` → 计划黑板/小剧本完全没生效，模型回退 pwsh 还用低完整性直接 Start-Process msedge.exe，导致 Edge 0x80000003 崩溃、整轮更糟。已把 `const intro=[]` 移到两分支之前并内存渲染 sanity 通过（plan/script 均可渲染）。`windows` 列表过滤无标题/极小窗口（80→47）。**用户批评 32/16 硬预算“简单任务说没预算做不了”**：取消 32/16 硬停，改为正常推进不打断；只有「同一画面连续 2 次没变」才 halt，另设很高的应急上限 120 次/60 图。新增通用 `act:"openUrl"`（rundll32 url.dll,FileProtocolHandler 交系统默认浏览器打开 http(s) URL；已通过默认浏览器正常权限，不走 pwsh Start-Process msedge.exe）；pwsh guard 新拦 Start-Process msedge/chrome/firefox.exe 与带 --user-data-dir 的直接启动。提示词同步为不要直接用 pwsh 启浏览器。
+
+- **最终 0.70.2 通用脑层补全**：新增通用 `act:"clickText"`（OCR 文字定位点击：近似文本含即可、可 index 选第几处；给 value 就在同位置输入，可带 replace/submit）；script step 可加 retry:0–3（重跑 do+expect，仅可重复动作用）；expect 的 OCR 在旧窗口标题找不到时回退前台窗口；新增 tests/test_unified_brain.mjs：render plan/script 回归、顺序执行只留最后截图、失败即停、retry、UIA/windowTitle 条件、clickText 必需项、apply 注册 plan 与 pwsh 安全 guard —— 7 项全过。
+
+- **通用 act:"script"（小剧本）**：`screen_action` 一次调用按 steps 连续执行最多 8 步；每步 {do:{act,...}, expect:{...}}（也支持直接带 expect 的动作对象）。
+  - expect 通用条件：windowTitle（窗口标题片段含）、anyText（任一个出现）、allText（全部出现）；timeoutMs 200–15000（默认 2500）、intervalMs 120–2000（默认 350）。先 UIA observe 取文字，不满足再 GDI 截图 + 本地 OCR；不按 App 分支。
+  - 失败立即停：任何一步 ok:false → error=script-step-failed, failedStep；expect 不满足 → error=expect-timeout, 返回 what/observed/耗时；后面步骤不执行。script 不能嵌套。
+  - 中间步骤只返回文字回执，最终只附最后一步的一张截图（中间截图丢弃）；成功结果 steps[] 带每步 act/✓/ms/条件结果。每个子步骤按 1 次预算计数（result.substeps），仍受应急上限（120 次/60 图）+连续2次无变化 halt 约束。
+- **通用 act:"plan"（任务黑板）**：`screen_action {act:"plan", plan:{goal, steps:[{title,status:'pending|doing|done|failed'}]}}` 设置/更新；空调用读回。按 agent 持久保存在插件内存，不随预算清空；每个工具结果末尾自动附 `🗒 计划 N/M：...` 进度行（render wrapper）。换任务/进度变化时模型重传完整 steps。
+- **提示词同步**：系统提示与 tool description 增加 plan/script 说明（先计划、确定的多步才 script、expect 条件、失败/超时不要原样重试）。ADDITIVE_GUIDANCE 也加。
+- 新增 `unified/script-runner.mjs`；`screen-action-core.mjs` 的 CLEAN_ACTS/schema/runner 接入 script/plan，substep 计预算；`unified/index.js` 渲染 script/plan 与黑板行。最终已内部跑回归：tests/test_unified_brain.mjs 7 项 + 全量 171 pass / 0 fail；syntax 116/0；verify-release-match OK（1442 files）。未 commit/push/npm；用户最后一次验收。
+## 0.70.2 脑层第二轮（本地，未发布）
+- **OCR-text 无进展检测**：成功的视觉动作（click/type/key/scroll/drag/wait/clickText）后读当前屏文字做 hash；同一屏文字连续 2 次没变（=连续 3 次动作无文字变化）→ halted=stalled（与图片指纹两条都保留）；提示改成“屏幕内容没有实际变化”。这能让类似“点击/type 明明没生效却反复试”的循环在 3 步内被叫停。全量仍 173 pass。
+- **不再静默丢参数**：`screen_action` 收到 schema 之外的参数（如 `useSystemInput`）现在返回 `unsupported-argument`，本次不执行；并说明视觉 click/type 本身已是系统输入，没有该开关。旧的 engine/uiaAvailable 仍忽略以兼容。
+- **type 结果自检**：成功 type 前后分别用 GDI 截图 + 本地 OCR 统计目标文字出现次数；写 `typeVerify.visible`，未增加时给 `note`「屏幕上没看到刚输入的文字变多——可能没真正进输入框…」提醒模型先确认焦点/换方式，不要盲目重复。
+- `script` 子步骤只传 action 字段给 runner（清掉 expect/retry/title），避免与新参数校验冲突。
+- 系统提示补「反馈」段。新增 2 项回归；全量 173 pass / 0 fail，syntax 116/0。**未 commit / 未 push / 未 npm**。
+## 0.70.1 — 未发布：通用脑/眼/手补丁（等转转哥真机验收）
+
+- **不是 QQ 特化**：这是通用 screen_action 的止损/窗口层/安全约束。
+- **窗口层（手/眼）**：新增 `act:"windows"`（列出顶层窗口：id、标题、pid、process、坐标大小、可见/最小化/前台）与 `act:"activate"`（按 `windowId` 或 window 标题片段恢复并置前；同名多窗口返回 window-ambiguous，要求用 id 选，不再乱猜）。新增 `unified/window-ops.mjs` + `unified/windows.ps1`；`screen-action-core.mjs` 的 CLEAN_ACTS/schema/runner 接线；`unified/index.js` 渲染 windows/activate 结果。
+- **通用止损/预算（脑）**：每个 agent 每轮 (user message/turn start 重置) 默认 `maxCallsPerTurn=32`、`maxImagesPerTurn=16`（config 可覆写）。每轮同一截图指纹连续 2 次不变 → `halted='stalled'`；达到调用/图片预算 → `halted='calls'|'images'`。被 halt 后本轮后续 screen_action 直接返回 `screen-action-stopped`，不再执行动作；当次成功结果附 `budgetNote` 提醒模型停下并告诉用户。180s 时间兜底重置。结果里若有截图 attachmentId 相同也算无变化。只做通用循环，不按 App 写分支。
+- **安全硬约束（脑）**：system prompt 增加：禁止隐藏/关闭/移动/结束 screen-act 自己的浮窗或 overlay 进程；禁止用 pwsh EnumWindows/ShowWindow/SetForegroundWindow/SetWindowPos/SwitchToThisWindow 切窗；用 `windows`/`activate`。在 unified 插件的 `ctx.tools.guard` 里对 pwsh 的这些 Win32 调用与 Stop-Process/taskkill overlay→screen-act 直接拒绝（可用 config.blockUnsafeShell=false 关，默认开）。改掉原先“可用 read_image 查看”的鼓励句：结果已带截图，别重复读同一张；预算用完/连续无变化必须立刻停止。
+- **首测反馈调参（2026-12-23 00:05）**：0.70.1 首测的 browser+QQ 任务用 13 次 screen_action、全程无 pwsh/read_image，B 站段完成；但第 8 张图时刚点到 QQ 搜索框就被默认图片预算截断，未完成 QQ。说明 8 张对复合任务偏紧：默认改为 32 次调用 / 16 张图；
+- **本轮按用户指示不做自测、不发布**：只做 node --check 静态检查 + windows 列表 sanity；用户重启 DSH 实测把关。回退快照：`D:\工作区1\_backup-screen-act\20261222-pre-071-deepfix-20261222-235245\`（含 RESTORE.md）。0.70.0 仍是 npm latest，GitHub main/tag 未动。
+
 ## 0.70.0 — 2026-12-22 — 语音优化基线
 
 **语音优化 A–F 验收通过；0.70.0 定为当前最新基线。**（原「未发布」语音改动全部汇入此版本）

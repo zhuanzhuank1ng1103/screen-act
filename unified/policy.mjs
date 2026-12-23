@@ -1,4 +1,4 @@
-// screen-act adaptive multi-engine action policy (isolated prototype; not live).
+// screen-act unified adaptive multi-engine action policy (used by the screen-act unified preset).
 // Goal: UIA/semantic fast path first; screenshots are fallback, not default after every action.
 export function chooseEngine(features = {}) {
   const { uiaAvailable = false, actionableCount = 0, visualOnly = false, taskNeedsVision = false } = features

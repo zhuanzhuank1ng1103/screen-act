@@ -1,4 +1,4 @@
-// Pure, no-desktop contract tests for the isolated screen_action prototype.
+// Pure, no-desktop contract tests for the screen_action action layer.
 import assert from 'node:assert/strict'
 import { createScreenActionRunner, SCREEN_ACTION_PARAMETERS, CLEAN_ACTS } from './screen-action-core.mjs'
 import { renderScreenBlocks, apply } from './index.js'

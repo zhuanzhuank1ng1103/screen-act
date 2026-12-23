@@ -1,4 +1,4 @@
-// screen-act unified multi-engine action facade (isolated prototype; not live).
+// screen-act unified multi-engine action facade (used by the screen-act unified preset).
 // Adapters: uia = native UIA semantic primitive; visual = orb-derived own action engine.
 import { chooseEngine, chooseObservation } from './policy.mjs'
 export function createActionFacade({ uia, visual }) {

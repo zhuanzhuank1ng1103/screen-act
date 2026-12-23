@@ -9,6 +9,7 @@
   [switch]$RequireUnambiguous
 )
 $ErrorActionPreference = 'Stop'
+try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false) } catch { }
 Add-Type -AssemblyName UIAutomationClient | Out-Null
 Add-Type -AssemblyName UIAutomationTypes | Out-Null
 if (-not ('ScreenActUiaWin32' -as [type])) {
@@ -23,6 +24,12 @@ public static class ScreenActUiaWin32 {
   public static extern IntPtr SendMessage(IntPtr hWnd, uint Msg, IntPtr wParam, string lParam);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)]
   public static extern int GetWindowText(IntPtr hWnd, StringBuilder text, int maxCount);
+  [DllImport("user32.dll", EntryPoint = "GetWindowLongW")]
+  public static extern int GetWindowLong(IntPtr hWnd, int nIndex);
+  public static bool IsPasswordEdit(IntPtr hWnd) {
+    if (hWnd == IntPtr.Zero) return false;
+    return (GetWindowLong(hWnd, -16) & 0x0020) != 0; // GWL_STYLE & ES_PASSWORD
+  }
   public static string GetText(IntPtr hWnd) {
     var sb = new StringBuilder(2048);
     GetWindowText(hWnd, sb, sb.Capacity);
@@ -92,6 +99,9 @@ function Get-Elements($win) {
         $p = $e.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)
         if ($p) { $inv = $true }
       } catch {}
+      $isPassword = $false
+      try { $isPassword = [bool]$c.IsPassword } catch {}
+      if (-not $isPassword -and $hwnd -ne 0) { try { $isPassword = [ScreenActUiaWin32]::IsPasswordEdit([IntPtr]$hwnd) } catch {} }
       if ($type -eq 'Edit' -and $hwnd -ne 0 -and $cls -match '\.EDIT\.') {
         $settable = $true
         if (-not $val) { try { $val = [string][ScreenActUiaWin32]::GetText([IntPtr]$hwnd) } catch {} }
@@ -112,6 +122,7 @@ function Get-Elements($win) {
         h = [int]$r.Height
         invokable = $inv
         settable = $settable
+        isPassword = $isPassword
       })
     } catch {}
   }
@@ -126,10 +137,26 @@ function Fingerprint($els) {
   return ($lines -join "`n")
 }
 
+function Out-Element($el) {
+  $masked = [bool]$el.isPassword
+  $v = ''
+  $nm = ''
+  if ($masked) { if ([string]$el.value) { $v = '已填写' } }
+  else { $v = [string]$el.value }
+  if ($masked) { $nm = '' } else { $nm = [string]$el.name }
+  return [pscustomobject]@{
+    type = [string]$el.type; rawType = [string]$el.rawType; cls = [string]$el.cls; hwnd = [int]$el.hwnd;
+    name = $nm; nameRedacted = $masked; aid = [string]$el.aid; value = $v; enabled = [bool]$el.enabled;
+    x = [int]$el.x; y = [int]$el.y; w = [int]$el.w; h = [int]$el.h;
+    invokable = [bool]$el.invokable; settable = [bool]$el.settable; isPassword = $masked
+  }
+}
 function Info-Of($els, [int]$max = 80) {
   $take = $els
   if ($els.Count -gt $max) { $take = @($els | Select-Object -First $max) }
-  return $take
+  $out = @()
+  foreach ($el in $take) { $out += (Out-Element $el) }
+  return $out
 }
 
 try {
@@ -174,7 +201,8 @@ try {
     }
     if ($RequireUnambiguous -and $cands.Count -gt 1) {
       $candidateInfo = @($cands | Select-Object -First 8 | ForEach-Object {
-        [pscustomobject]@{ type = $_.type; name = $_.name; aid = $_.aid; x = $_.x; y = $_.y; w = $_.w; h = $_.h }
+        $ciName = if ([bool]$_.isPassword) { '' } else { [string]$_.name }
+        [pscustomobject]@{ type = $_.type; name = $ciName; aid = $_.aid; x = $_.x; y = $_.y; w = $_.w; h = $_.h; isPassword = [bool]$_.isPassword }
       })
       Out-Json ([pscustomobject]@{ ok = $false; op = $Op; error = 'ambiguous'; window = $winTitle; targetCount = $cands.Count; candidates = $candidateInfo })
       exit
@@ -240,7 +268,7 @@ try {
       }
     } catch { $patternError = [string]$_.Exception.Message }
     if ($patternError) {
-      Out-Json ([pscustomobject]@{ ok = $false; op = $Op; error = 'pattern-failed'; detail = $patternError; matched = $info })
+      Out-Json ([pscustomobject]@{ ok = $false; op = $Op; error = 'pattern-failed'; detail = $patternError; matched = (Out-Element $info) })
       exit
     }
     Start-Sleep -Milliseconds 80
@@ -256,13 +284,15 @@ try {
         }
         if ($null -eq $a) { continue }
         if ([string]$b.value -ne [string]$a.value) {
-          $sensitive = ([string]$b.name -match '密码|口令|password|passwd|验证码|token|secret|pin')
+          $sensitive = [bool]$b.isPassword -or [bool]$a.isPassword -or ([string]$b.name -match '密码|口令|password|passwd|验证码|token|secret|pin')
+          $dispName = if ($sensitive) { '密码框' } else { [string]$b.name }
           $fromVal = if ($sensitive) { if ([string]$b.value) { '已填写' } else { '' } } else { [string]$b.value }
           $toVal = if ($sensitive) { if ([string]$a.value) { '已填写' } else { '' } } else { [string]$a.value }
-          $changes += [pscustomobject]@{ type = [string]$b.type; name = [string]$b.name; aid = [string]$b.aid; field = 'value'; from = $fromVal; to = $toVal }
+          $changes += [pscustomobject]@{ type = [string]$b.type; name = $dispName; aid = [string]$b.aid; field = 'value'; from = $fromVal; to = $toVal }
         }
         if ([bool]$b.enabled -ne [bool]$a.enabled) {
-          $changes += [pscustomobject]@{ type = [string]$b.type; name = [string]$b.name; aid = [string]$b.aid; field = 'enabled'; from = [string]$b.enabled; to = [string]$a.enabled }
+          $ename = if ([bool]$b.isPassword -or [bool]$a.isPassword -or ([string]$b.name -match '密码|口令|password|passwd|验证码|token|secret|pin')) { '密码框' } else { [string]$b.name }
+          $changes += [pscustomobject]@{ type = [string]$b.type; name = $ename; aid = [string]$b.aid; field = 'enabled'; from = [string]$b.enabled; to = [string]$a.enabled }
         }
       }
     } catch { $changes = @() }    Out-Json ([pscustomobject]@{
@@ -270,7 +300,7 @@ try {
       op = $Op
       action = $Op
       window = $winTitle
-      matched = $info
+      matched = (Out-Element $info)
       via = $via
       targetCount = $cands.Count
       uiChanged = $changed

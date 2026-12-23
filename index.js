@@ -4324,7 +4324,7 @@ export function apply(ctx, config) {
     // 2026-12-21 one · 自动补眼（默认关，仅 SCREEN_ACT_EXP_AUTO_BLIND_OCR=1）：
     // cua_run_code 的 UIA 树里出现「窗口壳 + 标题栏，无任何可读正文」时，自动抓窗+本地 OCR，
     // 把 OCR 文本追加进同一条 tool result（不新增工具、不靠模型想起来调 screen_look）。
-    if (process.env.SCREEN_ACT_EXP_AUTO_BLIND_OCR !== '0') {
+    if (process.env.SCREEN_ACT_EXP_AUTO_BLIND_OCR === '1') {
       try {
         const autoBlindLog = (obj) => { try { const p = process.env.SCREEN_ACT_EXP_AUTO_BLIND_OCR_LOG; if (p) appendFileSync(p, JSON.stringify({ t: Date.now(), ...obj }) + '\n', 'utf8') } catch { } }
         const autoBlindLast = new Map()

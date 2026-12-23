@@ -1,4 +1,4 @@
-// screen-act UIA semantic adapter (isolated prototype, not live).
+// screen-act UIA semantic adapter.
 // Uses Windows UI Automation through PowerShell; no screenshots, no model calls.
 import { execFile } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
@@ -13,7 +13,7 @@ export function actionableCountOf(elements = []) {
   return elements.filter((e) => e && (e.invokable === true || e.settable === true)).length
 }
 
-// Stable-ish state token for before/after comparison (prototype: fields that exist today).
+// Stable-ish state token for before/after comparison (fields that exist today).
 export function fingerprint(elements = []) {
   return elements.map((e) => [e.type, e.name, e.aid, e.value, e.enabled === false ? 0 : 1].join('|')).join('\n')
 }
